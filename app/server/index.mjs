@@ -32,7 +32,7 @@ if (fs.existsSync(GUIDE_MEDIA_DIR)) {
   app.use('/guide-media', express.static(GUIDE_MEDIA_DIR, { maxAge: '7d', immutable: true }));
 }
 
-// Zero-dependency Gzip compression for JSON API payloads >= 1 KB (cuts mobile 4G wire size 75-85%)
+// Zero-dependency async Gzip compression for JSON API payloads >= 1 KB (cuts mobile 4G wire size 75-85% without blocking event loop)
 app.use((req, res, next) => {
   const acceptsGzip = /\bgzip\b/i.test(req.headers['accept-encoding'] || '');
   if (!acceptsGzip) return next();
@@ -43,12 +43,18 @@ app.use((req, res, next) => {
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       return res.send(raw);
     }
-    const gz = zlib.gzipSync(raw, { level: 6 });
-    res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.setHeader('Content-Encoding', 'gzip');
-    res.setHeader('Vary', 'Accept-Encoding');
-    res.setHeader('Content-Length', String(gz.length));
-    return res.end(gz);
+    zlib.gzip(raw, { level: 6 }, (err, gz) => {
+      if (err) {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        return res.send(raw);
+      }
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.setHeader('Content-Length', String(gz.length));
+      return res.end(gz);
+    });
+    return res;
   };
   next();
 });
@@ -2391,38 +2397,82 @@ app.post('/api/orders/:id/generate-handover', requireRoles('ADMIN', 'EDITOR', 'K
   res.json({ id: r.lastInsertRowid, doc_no: docNo, doc_type: docType });
 }));
 
-// ─── 4. HANDOVERS (BM-01 / BM-05 Mobile + CSAT, LAZY MEDIA) ────
+// ─── 4. HANDOVERS (BM-01 / BM-05 Mobile + CSAT, PAGINATED + LEAN LIST) ────
 app.get('/api/handovers', wrap(async (req, res) => {
-  // Lightweight list query: omit heavy Base64 signature_data & photos_json blobs for fast 4G/Turso loads
-  const list = await dbAll(`
-    SELECT id, doc_no, doc_type, order_id, invoice_no, handover_date, warehouse_code,
-           customer_name, customer_phone, address, carrier, driver_name, driver_phone, vehicle_plate,
-           install_mode, ktv1_name, ktv1_code, ktv2_name, ktv2_code, ktvs_json,
-           check_1, check_2, check_3, check_4, issue_note, due_date,
-           csat_rating, csat_comment, status, created_at,
-           CASE WHEN signature_data IS NOT NULL AND signature_data != '' THEN 1 ELSE 0 END as has_signature,
-           CASE WHEN photos_json IS NOT NULL AND photos_json != '' AND photos_json != '[]' THEN 1 ELSE 0 END as has_photos
-    FROM handovers
-    ORDER BY id DESC LIMIT 100
-  `);
-  const orderIds = Array.from(new Set(list.map(h => h.order_id).filter(Boolean)));
-  const [allItems, linkedOrders] = await Promise.all([
-    batchQueryByIds(`SELECT * FROM order_items WHERE order_id IN`, orderIds),
-    batchQueryByIds(`SELECT id, merged_invoices FROM orders WHERE id IN`, orderIds),
-  ]);
-  const itemMap = new Map();
-  for (const it of allItems) {
-    const arr = itemMap.get(it.order_id) || [];
-    arr.push(it);
-    itemMap.set(it.order_id, arr);
+  const q = String(req.query.q || '').trim();
+  const docType = String(req.query.doc_type || '').trim();
+  const status = String(req.query.status || '').trim();
+  const limit = Math.max(1, Math.min(200, Number(req.query.limit) || 60));
+  const offset = Math.max(0, Number(req.query.offset) || 0);
+
+  let where = ` WHERE 1=1`;
+  const params = [];
+  if (docType) {
+    where += ` AND doc_type = ?`;
+    params.push(docType);
   }
+  if (status) {
+    where += ` AND status = ?`;
+    params.push(status);
+  }
+  if (q) {
+    where += ` AND (doc_no LIKE ? OR invoice_no LIKE ? OR customer_name LIKE ? OR customer_phone LIKE ? OR address LIKE ?)`;
+    params.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
+  }
+
+  // Lightweight list query: omit heavy Base64 signature_data, photos_json & full item rows for fast 4G/Turso loads
+  const [countRow, list] = await Promise.all([
+    dbGet(`SELECT COUNT(*) as c FROM handovers${where}`, params),
+    dbAll(`
+      SELECT id, doc_no, doc_type, order_id, invoice_no, handover_date, warehouse_code,
+             customer_name, customer_phone, address, carrier, driver_name, driver_phone, vehicle_plate,
+             install_mode, ktv1_name, ktv1_code, ktv2_name, ktv2_code, ktvs_json,
+             check_1, check_2, check_3, check_4, issue_note, due_date,
+             csat_rating, csat_comment, status, created_at,
+             CASE WHEN signature_data IS NOT NULL AND signature_data != '' THEN 1 ELSE 0 END as has_signature,
+             CASE WHEN photos_json IS NOT NULL AND photos_json != '' AND photos_json != '[]' THEN 1 ELSE 0 END as has_photos
+      FROM handovers
+      ${where}
+      ORDER BY id DESC LIMIT ? OFFSET ?
+    `, [...params, limit, offset]),
+  ]);
+  res.setHeader('X-Total-Count', String(countRow?.c || list.length));
+
+  const orderIds = Array.from(new Set(list.map(h => h.order_id).filter(Boolean)));
+  const itemSummaryMap = new Map();
+  let linkedOrders = [];
+  if (orderIds.length > 0) {
+    const summaryPromise = (async () => {
+      const rows = [];
+      for (let i = 0; i < orderIds.length; i += 200) {
+        const slice = orderIds.slice(i, i + 200);
+        const ph = slice.map(() => '?').join(',');
+        rows.push(...await dbAll(
+          `SELECT order_id, COUNT(*) as cnt, GROUP_CONCAT(product_name, ' | ') as summary FROM order_items WHERE order_id IN (${ph}) GROUP BY order_id`,
+          slice
+        ));
+      }
+      return rows;
+    })();
+    const [sumRows, ordRows] = await Promise.all([
+      summaryPromise,
+      batchQueryByIds(`SELECT id, merged_invoices FROM orders WHERE id IN`, orderIds),
+    ]);
+    for (const r of sumRows) itemSummaryMap.set(r.order_id, r);
+    linkedOrders = ordRows;
+  }
+
   const mergedMap = new Map(linkedOrders.map(o => [o.id, o.merged_invoices || '']));
-  res.json(list.map(h => ({
-    ...h,
-    ktvs: parseKtvs(h),
-    merged_invoices: h.order_id ? (mergedMap.get(h.order_id) || '') : '',
-    items: h.order_id ? (itemMap.get(h.order_id) || []) : [],
-  })));
+  res.json(list.map(h => {
+    const sum = h.order_id ? itemSummaryMap.get(h.order_id) : null;
+    return {
+      ...h,
+      ktvs: parseKtvs(h),
+      merged_invoices: h.order_id ? (mergedMap.get(h.order_id) || '') : '',
+      items_count: Number(sum?.cnt || 0),
+      items_summary: sum?.summary || '',
+    };
+  }));
 }));
 
 app.get('/api/handovers/:id', wrap(async (req, res) => {
@@ -2709,7 +2759,10 @@ async function computeAllowance(monthInput, scopeInput = 'completed') {
 app.get('/api/allowance', wrap(async (req, res) => {
   const month = (req.query.month ?? 'LATEST').toString().trim();
   const scope = (req.query.scope ?? 'completed').toString().trim();
-  res.json(await computeAllowance(month, scope));
+  const cacheKey = `allowance:${month}:${scope}`;
+  const cached = getServerCache(cacheKey);
+  if (cached) return res.json(cached);
+  res.json(setServerCache(cacheKey, await computeAllowance(month, scope), 45000));
 }));
 
 app.post('/api/allowance/lock', requireRoles('ADMIN'), wrap(async (req, res) => {
@@ -2836,12 +2889,15 @@ app.post('/api/slips', requireRoles('ADMIN', 'EDITOR'), wrap(async (req, res) =>
     b.ref_invoice || '', b.ref_po || '', b.status || 'Sent', warning, b.notes || ''
   ]);
   const sid = r.lastInsertRowid;
-  for (const it of (b.items || [])) {
-    const p = await dbGet('SELECT name_vn FROM products WHERE barcode = ?', [it.barcode || '']);
-    await dbRun(
-      `INSERT INTO warehouse_slip_items (slip_id, barcode, product_name, unit, qty, actual_qty, note) VALUES (?,?,?,?,?,?,?)`,
-      [sid, it.barcode || '', it.product_name || p?.name_vn || '', it.unit || 'Thùng', num(it.qty) || 1, null, it.note || '']
-    );
+  const slipItems = Array.isArray(b.items) ? b.items : [];
+  if (slipItems.length > 0) {
+    const barcodes = Array.from(new Set(slipItems.map(it => String(it.barcode || '').trim()).filter(Boolean)));
+    const prodRows = await batchQueryByIds(`SELECT barcode, name_vn FROM products WHERE barcode IN`, barcodes);
+    const prodNameMap = new Map(prodRows.map(p => [p.barcode, p.name_vn]));
+    await dbBatch(slipItems.map(it => ({
+      sql: `INSERT INTO warehouse_slip_items (slip_id, barcode, product_name, unit, qty, actual_qty, note) VALUES (?,?,?,?,?,?,?)`,
+      args: [sid, it.barcode || '', it.product_name || prodNameMap.get(String(it.barcode || '').trim()) || '', it.unit || 'Thùng', num(it.qty) || 1, null, it.note || ''],
+    })));
   }
   res.json({ id: sid, slip_no: slipNo, cutoff_warning: warning });
 }));
@@ -3104,7 +3160,7 @@ app.get('/api/warranty/counts', wrap(async (req, res) => {
     bm04: b4?.c || 0,
     qc_units: qc?.u || 0,
     support_hours: Number((sup?.h || 0).toFixed(1)),
-  }, 30000));
+  }, 45000));
 }));
 
 app.get('/api/warranty', wrap(async (req, res) => {
@@ -3625,7 +3681,10 @@ async function buildDeliveryReport(monthFilter) {
 
 app.get('/api/delivery-tracking', wrap(async (req, res) => {
   const month = String(req.query.month || 'LATEST').trim();
-  res.json(await buildDeliveryReport(month));
+  const cacheKey = `delivery:${month}`;
+  const cached = getServerCache(cacheKey);
+  if (cached) return res.json(cached);
+  res.json(setServerCache(cacheKey, await buildDeliveryReport(month), 45000));
 }));
 
 app.get('/api/delivery-tracking/lookup-pos', wrap(async (req, res) => {

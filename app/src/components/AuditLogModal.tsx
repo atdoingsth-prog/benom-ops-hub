@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { History, Search, X } from 'lucide-react';
 import { apiGet } from '../api';
+import { useI18n } from '../i18n';
 
 interface Props {
   onClose: () => void;
   onToast: (msg: string, tone?: 'ok' | 'err') => void;
 }
 
-const ENTITY_OPTIONS = [
+const ENTITY_OPTIONS_VI = [
   ['', 'Tất cả phân hệ'],
   ['ALLOWANCE', 'Chốt / Mở khóa Phụ cấp KTV'],
   ['DELIVERY_3PL', 'Phí 3PL (POS)'],
@@ -24,7 +25,26 @@ const ENTITY_OPTIONS = [
   ['SYSTEM', 'Hệ thống / Sao lưu'],
 ];
 
+const ENTITY_OPTIONS_EN = [
+  ['', 'All Modules'],
+  ['ALLOWANCE', 'Tech Allowance Lock/Unlock'],
+  ['DELIVERY_3PL', '3PL Fees (POS)'],
+  ['3PL', '3PL POS Upload / Merge'],
+  ['ORDER', 'Orders & Dispatch'],
+  ['WAREHOUSE_SLIP', 'Warehouse Slips 9005 (NK/XK)'],
+  ['ERP', 'ERP CSV Upload'],
+  ['PRODUCT', 'Master SKU Settings'],
+  ['BM03', 'BM-03 Level 3 Inspection'],
+  ['BM04', 'BM-04 3PL Incident / Claim'],
+  ['QC_RETURN', 'QC Supplier Returns'],
+  ['SPARE_PART', 'Spare Parts Inventory'],
+  ['USER', 'Users & Permissions'],
+  ['SYSTEM', 'System / Backup'],
+];
+
 export default function AuditLogModal({ onClose, onToast }: Props) {
+  const { lang, t } = useI18n();
+  const entityOptions = lang === 'en' ? ENTITY_OPTIONS_EN : ENTITY_OPTIONS_VI;
   const [logs, setLogs] = useState<any[]>([]);
   const [entityType, setEntityType] = useState('');
   const [q, setQ] = useState('');
@@ -50,8 +70,8 @@ export default function AuditLogModal({ onClose, onToast }: Props) {
           <div className="flex items-center gap-2">
             <History className="w-5 h-5 text-[#D6BCA5]" />
             <div>
-              <div className="font-bold text-sm">Nhật Ký Kiểm Toán & Thay Đổi Dữ Liệu (Audit Trail)</div>
-              <div className="text-[11px] text-[#D6BCA5]">Ghi nhận tự động ai sửa gì, lúc nào (GMT+7) phục vụ đối soát Kế toán (ACC) & Quản trị nội bộ.</div>
+              <div className="font-bold text-sm">{t('Nhật Ký Kiểm Toán & Thay Đổi Dữ Liệu (Audit Trail)', 'Audit Trail & Data Change Logs')}</div>
+              <div className="text-[11px] text-[#D6BCA5]">{t('Ghi nhận tự động ai sửa gì, lúc nào (GMT+7) phục vụ đối soát Kế toán (ACC) & Quản trị nội bộ.', 'Automatically logs all mutations with timestamps (GMT+7) for Accounting & governance.')}</div>
             </div>
           </div>
           <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/15 cursor-pointer"><X className="w-5 h-5" /></button>
@@ -64,7 +84,7 @@ export default function AuditLogModal({ onClose, onToast }: Props) {
               <input
                 value={q}
                 onChange={e => setQ(e.target.value)}
-                placeholder="Tìm mã chứng từ, tên nhân sự, nội dung thay đổi..."
+                placeholder={t('Tìm mã chứng từ, tên nhân sự, nội dung thay đổi...', 'Search doc ID, staff name, summary...')}
                 className="w-full pl-9 pr-3 py-2 rounded-lg border border-[#D6BCA5] bg-white text-xs"
               />
             </div>
@@ -73,17 +93,17 @@ export default function AuditLogModal({ onClose, onToast }: Props) {
               onChange={e => setEntityType(e.target.value)}
               className="px-3 py-2 rounded-lg border border-[#D6BCA5] bg-white text-xs font-semibold"
             >
-              {ENTITY_OPTIONS.map(([val, lbl]) => <option key={val} value={val}>{lbl}</option>)}
+              {entityOptions.map(([val, lbl]) => <option key={val} value={val}>{lbl}</option>)}
             </select>
-            <button type="submit" className="px-4 py-2 rounded-lg bg-[#3B281A] text-white text-xs font-semibold cursor-pointer">Lọc</button>
+            <button type="submit" className="px-4 py-2 rounded-lg bg-[#3B281A] text-white text-xs font-semibold cursor-pointer">{t('Lọc', 'Filter')}</button>
           </form>
         </div>
 
         <div className="flex-1 overflow-y-auto p-4">
           {loading ? (
-            <div className="py-10 text-center text-xs text-[#6e5543]">Đang tải nhật ký kiểm toán...</div>
+            <div className="py-10 text-center text-xs text-[#6e5543]">{t('Đang tải nhật ký kiểm toán...', 'Loading audit logs...')}</div>
           ) : logs.length === 0 ? (
-            <div className="py-10 text-center text-xs text-[#6e5543]">Chưa có bản ghi kiểm toán nào phù hợp bộ lọc.</div>
+            <div className="py-10 text-center text-xs text-[#6e5543]">{t('Chưa có bản ghi kiểm toán nào phù hợp bộ lọc.', 'No audit logs match your filter.')}</div>
           ) : (
             <div className="divide-y divide-[#F0E9DF] border border-[#E6DDD1] rounded-xl overflow-hidden text-xs">
               {logs.map(l => (

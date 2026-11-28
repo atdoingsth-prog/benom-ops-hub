@@ -3,6 +3,7 @@ import {
   Building2, Check, Copy, Edit3, Factory, Package, PackagePlus, PhoneCall, Save, ShoppingBag, Store, X
 } from 'lucide-react';
 import { apiGet, apiSend, fmtNum } from '../api';
+import { useI18n } from '../i18n';
 import type { PoPrefillPayload } from './PurchaseOrderFormModal';
 
 export type PurchaseSeason = 'NORMAL' | 'PEAK_BF' | 'PEAK_TET';
@@ -30,6 +31,7 @@ export default function SupplierOrderModal({
   onPartnerUpdated,
   onCreatePo,
 }: Props) {
+  const { t } = useI18n();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
@@ -196,9 +198,9 @@ export default function SupplierOrderModal({
           <div className="flex items-center gap-2.5">
             <ShoppingBag className="w-5 h-5 text-amber-300 shrink-0" />
             <div>
-              <h3 className="text-base font-bold">Thông Tin Nhà Cung Cấp — Đặt Hàng (PO)</h3>
+              <h3 className="text-base font-bold">{t('Thông Tin Nhà Cung Cấp — Đặt Hàng (PO)', 'Supplier Profile & Purchase Ordering (PO)')}</h3>
               <p className="text-[11px] text-[#D6BCA5]">
-                Tra cứu nhanh liên hệ Nhà Cung Cấp & số lượng đề xuất theo Tồn Kho An Toàn.
+                {t('Tra cứu nhanh liên hệ Nhà Cung Cấp & số lượng đề xuất theo Tồn Kho An Toàn.', 'Quick supplier contact lookup & Safety Stock order recommendations.')}
               </p>
             </div>
           </div>
@@ -210,9 +212,9 @@ export default function SupplierOrderModal({
         {/* Body */}
         <div className="p-5 overflow-y-auto space-y-4 text-xs">
           {loading ? (
-            <div className="py-10 text-center text-[#6e5543]">Đang tải thông tin Nhà Cung Cấp & tồn kho...</div>
+            <div className="py-10 text-center text-[#6e5543]">{t('Đang tải thông tin Nhà Cung Cấp & tồn kho...', 'Loading supplier profile & stock...')}</div>
           ) : !data ? (
-            <div className="py-10 text-center text-[#9A2B26]">Không tải được thông tin Nhà Cung Cấp.</div>
+            <div className="py-10 text-center text-[#9A2B26]">{t('Không tải được thông tin Nhà Cung Cấp.', 'Failed to load supplier profile.')}</div>
           ) : (
             <>
               {/* Supplier Info Card */}
@@ -222,19 +224,19 @@ export default function SupplierOrderModal({
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-base font-bold text-[#3B281A]">{sup?.name || supplierName}</span>
                       <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-white border border-[#D6BCA5] text-[#6e5543]">
-                        Mã: {sup?.code || supplierCode || 'CHƯA CÓ MÃ'}
+                        {t('Mã:', 'Code:')} {sup?.code || supplierCode || t('CHƯA CÓ MÃ', 'NO CODE')}
                       </span>
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold inline-flex items-center gap-1 ${
                         isFactory ? 'bg-purple-100 text-purple-900' : 'bg-blue-100 text-blue-900'
                       }`}>
                         {isFactory ? <Factory className="w-3 h-3" /> : <Building2 className="w-3 h-3" />}
-                        {isFactory ? 'FACTORY (Xưởng SX)' : 'TRADING (Thương mại/Ký gửi)'}
+                        {isFactory ? t('FACTORY (Xưởng SX)', 'FACTORY') : t('TRADING (Thương mại/Ký gửi)', 'TRADING / CONSIGNMENT')}
                       </span>
                     </div>
                     <div className="text-[11px] text-[#6e5543] mt-1 flex flex-wrap gap-3">
-                      <span>Ngành hàng: <strong className="text-[#3B281A]">{sup?.category || 'Chưa phân loại'}</strong></span>
-                      <span>• Số SKU đang quản lý: <strong className="text-[#3B281A]">{sup?.sku_count || 0} mã</strong></span>
-                      <span>• Lead time dự kiến: <strong className="text-[#3B281A]">{sup?.lead_time_days || 21} ngày</strong></span>
+                      <span>{t('Ngành hàng:', 'Category:')} <strong className="text-[#3B281A]">{sup?.category || t('Chưa phân loại', 'Uncategorized')}</strong></span>
+                      <span>• {t('Số SKU:', 'SKUs:')} <strong className="text-[#3B281A]">{sup?.sku_count || 0}</strong></span>
+                      <span>• Lead time: <strong className="text-[#3B281A]">{sup?.lead_time_days || 21} {t('ngày', 'days')}</strong></span>
                     </div>
                   </div>
                   {canEdit && (
@@ -243,7 +245,7 @@ export default function SupplierOrderModal({
                       onClick={() => setEditing(e => !e)}
                       className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-[11px] font-semibold text-[#3B281A] hover:bg-[#EFE7DC] flex items-center gap-1 cursor-pointer"
                     >
-                      <Edit3 className="w-3.5 h-3.5" /> {editing ? 'Hủy sửa' : 'Cập nhật liên hệ NCC'}
+                      <Edit3 className="w-3.5 h-3.5" /> {editing ? t('Hủy sửa', 'Cancel') : t('Cập nhật liên hệ NCC', 'Edit Supplier Info')}
                     </button>
                   )}
                 </div>
@@ -254,20 +256,20 @@ export default function SupplierOrderModal({
                       <PhoneCall className="w-4 h-4 text-[#234E36] shrink-0 mt-0.5" />
                       <div className="space-y-1">
                         <div className="text-[10px] uppercase tracking-wider font-semibold text-[#6e5543]">
-                          Thông tin liên hệ (SĐT / Email / Zalo / PIC)
+                          {t('Thông tin liên hệ (SĐT / Email / Zalo / PIC)', 'Contact Information (Phone / Email / PIC)')}
                         </div>
                         <div className={`text-xs font-semibold ${sup?.contact_info ? 'text-[#3B281A]' : 'text-amber-700 italic'}`}>
-                          {sup?.contact_info || 'Chưa cập nhật thông tin liên hệ NCC — bấm "Cập nhật liên hệ NCC" để bổ sung.'}
+                          {sup?.contact_info || t('Chưa cập nhật thông tin liên hệ NCC — bấm "Cập nhật liên hệ NCC" để bổ sung.', 'No contact info yet — click "Edit Supplier Info" to add.')}
                         </div>
                       </div>
                     </div>
                     {(sup?.legal_name || sup?.tax_code || sup?.bank_account || sup?.contract_no) && (
                       <div className="rounded-lg bg-white border border-[#E6DDD1] px-3 py-2 text-[11px] text-[#3B281A] grid grid-cols-1 sm:grid-cols-2 gap-1">
-                        {sup.legal_name && <div className="sm:col-span-2"><strong>Pháp lý:</strong> {sup.legal_name}</div>}
-                        {sup.tax_code && <div><strong>MST:</strong> <span className="font-mono">{sup.tax_code}</span></div>}
-                        {sup.contract_no && <div><strong>HĐ khung:</strong> <span className="font-mono">{sup.contract_no}</span></div>}
-                        {sup.bank_account && <div className="sm:col-span-2"><strong>TK NH:</strong> <span className="font-mono">{sup.bank_account}</span> {sup.bank_name ? `(${sup.bank_name})` : ''}</div>}
-                        {sup.address && <div className="sm:col-span-2"><strong>Địa chỉ:</strong> {sup.address}</div>}
+                        {sup.legal_name && <div className="sm:col-span-2"><strong>{t('Pháp lý:', 'Legal Name:')}</strong> {sup.legal_name}</div>}
+                        {sup.tax_code && <div><strong>{t('MST:', 'Tax ID:')}</strong> <span className="font-mono">{sup.tax_code}</span></div>}
+                        {sup.contract_no && <div><strong>{t('HĐ khung:', 'Contract:')}</strong> <span className="font-mono">{sup.contract_no}</span></div>}
+                        {sup.bank_account && <div className="sm:col-span-2"><strong>{t('TK NH:', 'Bank Acct:')}</strong> <span className="font-mono">{sup.bank_account}</span> {sup.bank_name ? `(${sup.bank_name})` : ''}</div>}
+                        {sup.address && <div className="sm:col-span-2"><strong>{t('Địa chỉ:', 'Address:')}</strong> {sup.address}</div>}
                       </div>
                     )}
                   </div>
@@ -478,7 +480,7 @@ export default function SupplierOrderModal({
         {/* Footer */}
         <div className="px-5 py-3 bg-[#F8F4EC] border-t border-[#E6DDD1] flex flex-wrap items-center justify-between gap-2">
           <span className="text-[11px] text-[#6e5543]">
-            Chọn các mã cần gộp đơn rồi bấm <strong>+ Tạo PO chính thức</strong> hoặc Copy nháp.
+            {t('Chọn các mã cần gộp đơn rồi bấm + Tạo PO chính thức hoặc Copy nháp.', 'Select SKUs to bundle, then click + Create Official PO or Copy List.')}
           </span>
           <div className="flex flex-wrap items-center gap-2">
             {data && (
@@ -487,7 +489,7 @@ export default function SupplierOrderModal({
                 onClick={handleCopyDraft}
                 className="px-3 py-2 rounded-lg bg-amber-400 text-[#2A1E15] text-xs font-bold flex items-center gap-1.5 hover:bg-amber-300 cursor-pointer"
               >
-                <Copy className="w-3.5 h-3.5" /> Copy danh sách
+                <Copy className="w-3.5 h-3.5" /> {t('Copy danh sách', 'Copy List')}
               </button>
             )}
             {data && canEdit && onCreatePo && (
@@ -496,7 +498,7 @@ export default function SupplierOrderModal({
                 onClick={handleCreateOfficialPo}
                 className="px-3.5 py-2 rounded-lg bg-[#234E36] text-white text-xs font-bold flex items-center gap-1.5 hover:bg-[#1b3d2a] cursor-pointer"
               >
-                <PackagePlus className="w-3.5 h-3.5" /> + Tạo PO chính thức
+                <PackagePlus className="w-3.5 h-3.5" /> {t('+ Tạo PO chính thức', '+ Create Official PO')}
               </button>
             )}
             <button
@@ -504,7 +506,7 @@ export default function SupplierOrderModal({
               onClick={onClose}
               className="px-4 py-2 rounded-lg bg-[#3B281A] text-white text-xs font-semibold hover:bg-[#563C28] cursor-pointer"
             >
-              <Check className="w-3.5 h-3.5 inline mr-1" /> Đóng
+              <Check className="w-3.5 h-3.5 inline mr-1" /> {t('Đóng', 'Close')}
             </button>
           </div>
         </div>

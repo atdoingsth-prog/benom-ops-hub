@@ -2,11 +2,11 @@ import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpRight, BarChart3, Calculator, Check, Download, GitMerge, Plus, Search, Sparkles, Trash2, Truck, UploadCloud, X
 } from 'lucide-react';
-import {
-  Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis
-} from 'recharts';
 import { apiDownload, apiGet, apiSend, apiUpload, AuthUser, fmtMonth, fmtVnd, NavIntent } from '../api';
+import NumberInput from '../components/NumberInput';
+import { useI18n } from '../i18n';
 
+const Delivery3plChart = lazy(() => import('../components/Delivery3plChart'));
 const SlipDetailModal = lazy(() => import('../components/SlipDetailModal'));
 const MergeModal = lazy(() => import('../components/MergeModal'));
 const ShippingQuotePanel = lazy(() => import('../components/ShippingQuotePanel'));
@@ -22,6 +22,7 @@ interface Props {
 const CARRIERS = ['', 'Ahamove', 'Xanh SM', '247 Express', 'Sagawa', 'Toàn Nhất Logistics', 'Nhất Tín Logistics', 'Kỹ thuật Benom', 'Benom staff', 'Lalamove', 'Viettel Post', 'Khác'];
 
 export default function DeliveryTrackingView({ user, onToast, onNavigate, navIntent, onConsumeIntent }: Props) {
+  const { t, tr } = useI18n();
   const canEdit = user.role === 'ADMIN' || user.role === 'EDITOR';
   const [subTab, setSubTabState] = useState<'report' | 'quote'>(() =>
     localStorage.getItem('benom_3pl_subtab') === 'quote' ? 'quote' : 'report'
@@ -286,7 +287,7 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
               subTab === 'report' ? 'bg-[#3B281A] text-white shadow-sm' : 'text-[#3B281A] hover:bg-white/60'
             }`}
           >
-            <BarChart3 className="w-4 h-4" /> Theo dõi 3PL (POS)
+            <BarChart3 className="w-4 h-4" /> {t('Theo dõi 3PL (POS)', '3PL Tracking (POS)')}
           </button>
           <button
             type="button"
@@ -295,7 +296,7 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
               subTab === 'quote' ? 'bg-[#3B281A] text-white shadow-sm' : 'text-[#3B281A] hover:bg-white/60'
             }`}
           >
-            <Calculator className="w-4 h-4" /> Tính phí & Báo giá Ship (Sales)
+            <Calculator className="w-4 h-4" /> {t('Tính phí & Báo giá Ship (Sales)', 'Shipping Quote Calculator (Sales)')}
           </button>
         </div>
       </div>
@@ -304,7 +305,7 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
         <Suspense
           fallback={
             <div className="p-10 text-center text-xs text-[#6e5543] bg-white rounded-2xl border border-[#E6DDD1]">
-              Đang tải công cụ tính phí & báo giá vận chuyển...
+              {t('Đang tải công cụ tính phí & báo giá vận chuyển...', 'Loading shipping quote calculator...')}
             </div>
           }
         >
@@ -315,9 +316,12 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
           {/* Header */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div>
-              <h1 className="text-2xl font-bold text-[#3B281A]">Theo Dõi Giao Hàng 3PL (Từ POS Transaction Detail)</h1>
+              <h1 className="text-2xl font-bold text-[#3B281A]">{t('Theo Dõi Giao Hàng 3PL (Từ POS Transaction Detail)', '3PL Delivery Tracking (From POS Transaction Detail)')}</h1>
               <p className="text-xs text-[#6e5543] mt-0.5">
-                Thay thế hoàn toàn Google Sheets: nạp <code>transaction_detail_*.csv</code> để tự tách Phí giao/lắp & Net Sales (Tax excl.), điền 3PL & Fee trực tiếp và tự xuất bảng Pivot.
+                {t(
+                  'Thay thế hoàn toàn Google Sheets: nạp transaction_detail_*.csv để tự tách Phí giao/lắp & Net Sales (Tax excl.), điền 3PL & Fee trực tiếp và tự xuất bảng Pivot.',
+                  'Replaces Google Sheets: upload transaction_detail_*.csv to auto-split delivery/install fees & Net Sales (Tax excl.), enter 3PL & Fee inline, and export Pivot reports.'
+                )}
               </p>
             </div>
 
@@ -327,7 +331,7 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
                 onChange={e => setMonth(e.target.value)}
                 className="px-3 py-2 rounded-lg border border-[#D6BCA5] bg-white text-xs font-bold text-[#3B281A]"
               >
-                <option value="ALL">Tất cả các tháng (2026)</option>
+                <option value="ALL">{t('Tất cả các tháng (2026)', 'All Months (2026)')}</option>
                 {(data?.available_months || []).map((m: string) => (
                   <option key={m} value={m}>{fmtMonth(m)}</option>
                 ))}
@@ -337,23 +341,23 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
                 <>
                   <label className="px-3.5 py-2 rounded-lg bg-[#3B281A] text-[#F8F4EC] text-xs font-semibold flex items-center gap-1.5 hover:bg-[#563C28] cursor-pointer">
                     <UploadCloud className="w-4 h-4" />
-                    {uploading ? 'Đang nạp CSV...' : 'Nạp transaction_detail CSV'}
+                    {uploading ? t('Đang nạp CSV...', 'Importing CSV...') : t('Nạp transaction_detail CSV', 'Import transaction_detail CSV')}
                     <input type="file" accept=".csv" className="hidden" onChange={handleUploadPos} />
                   </label>
 
                   <button
                     onClick={() => setMergeModal({ open: true, masterKey: null, childKeys: [] })}
                     className="px-3 py-2 rounded-lg border border-purple-700 text-purple-900 bg-purple-50 text-xs font-semibold flex items-center gap-1 hover:bg-purple-100 cursor-pointer"
-                    title="Gộp bill thu phí ship / bill mua thêm giao chung 1 chuyến"
+                    title={t('Gộp bill thu phí ship / bill mua thêm giao chung 1 chuyến', 'Merge shipping-fee slips / add-on orders onto one trip')}
                   >
-                    <GitMerge className="w-4 h-4" /> Gộp đơn
+                    <GitMerge className="w-4 h-4" /> {t('Gộp đơn', 'Merge Slips')}
                   </button>
 
                   <button
                     onClick={() => { setNewSlip({ ...newSlip, sales_month: month === 'ALL' ? (data?.month || '2026-11') : month }); setShowAdd(true); }}
                     className="px-3 py-2 rounded-lg border border-[#3B281A] text-[#3B281A] bg-white text-xs font-semibold flex items-center gap-1 hover:bg-[#F8F4EC] cursor-pointer"
                   >
-                    <Plus className="w-4 h-4" /> Thêm đơn Freeship
+                    <Plus className="w-4 h-4" /> {t('Thêm đơn Freeship', 'Add Freeship Order')}
                   </button>
 
                   <button
@@ -363,7 +367,7 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
                       try {
                         const m = data?.month || month;
                         await apiDownload(`/api/delivery-tracking/export?month=${encodeURIComponent(m)}`, `Benom_3PL_Delivery_Report_${m}.xlsx`);
-                        onToast(`Đã xuất Excel Báo cáo 3PL (${m === 'ALL' ? '2026' : fmtMonth(m)})!`);
+                        onToast(t(`Đã xuất Excel Báo cáo 3PL (${m === 'ALL' ? '2026' : fmtMonth(m)})!`, `Exported 3PL Excel Report (${m === 'ALL' ? '2026' : fmtMonth(m)})!`));
                       } catch (e: any) {
                         onToast(e.message, 'err');
                       } finally {
@@ -372,7 +376,7 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
                     }}
                     className="px-3.5 py-2 rounded-lg bg-[#234E36] text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-[#1b3d2a] cursor-pointer disabled:opacity-60"
                   >
-                    <Download className="w-4 h-4" /> {exporting ? 'Đang xuất...' : 'Xuất Excel Pivot'}
+                    <Download className="w-4 h-4" /> {exporting ? t('Đang xuất...', 'Exporting...') : t('Xuất Excel Pivot', 'Export Pivot Excel')}
                   </button>
                 </>
               )}
@@ -380,35 +384,35 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
           </div>
 
           {loading || !data ? (
-            <div className="p-8 text-center text-[#6e5543] text-sm">Đang tải báo cáo giao hàng 3PL...</div>
+            <div className="p-8 text-center text-[#6e5543] text-sm">{t('Đang tải báo cáo giao hàng 3PL...', 'Loading 3PL delivery report...')}</div>
           ) : (
         <>
           {/* KPI Summary */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white rounded-xl p-4 border border-[#E6DDD1]">
-              <div className="text-xs text-[#6e5543] font-medium">Tổng Đơn Giao ({month === 'ALL' ? '2026' : fmtMonth(month)})</div>
-              <div className="text-2xl font-bold text-[#3B281A] mt-1.5">{gt.slip_count} đơn</div>
-              <div className="text-[11px] text-[#6e5543] mt-1">Theo hóa đơn POS (No Slip.)</div>
+              <div className="text-xs text-[#6e5543] font-medium">{t('Tổng Đơn Giao', 'Total Shipments')} ({month === 'ALL' ? '2026' : fmtMonth(month)})</div>
+              <div className="text-2xl font-bold text-[#3B281A] mt-1.5">{gt.slip_count} {t('đơn', 'orders')}</div>
+              <div className="text-[11px] text-[#6e5543] mt-1">{t('Theo hóa đơn POS (No Slip.)', 'By POS Invoice (Slip No.)')}</div>
             </div>
             <div className="bg-white rounded-xl p-4 border border-[#E6DDD1]">
-              <div className="text-xs text-[#6e5543] font-medium">SUM of Fee (Thực chi 3PL)</div>
+              <div className="text-xs text-[#6e5543] font-medium">{t('SUM of Fee (Thực chi 3PL)', 'SUM of 3PL Fee (Actual)')}</div>
               <div className="text-2xl font-bold text-[#9A2B26] mt-1.5">{fmtVnd(gt.sum_fee)}</div>
               <div className="text-[11px] font-semibold text-[#3B281A] mt-1">
-                Tỷ lệ Fee / Net Sales: <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900">{gt.fee_to_sales_pct}%</span>
+                {t('Tỷ lệ Fee / Net Sales:', 'Fee / Net Sales Ratio:')} <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900">{gt.fee_to_sales_pct}%</span>
               </div>
             </div>
             <div className="bg-white rounded-xl p-4 border border-[#E6DDD1]">
-              <div className="text-xs text-[#6e5543] font-medium">Khách Thanh Toán (Giao + Lắp)</div>
+              <div className="text-xs text-[#6e5543] font-medium">{t('Khách Thanh Toán (Giao + Lắp)', 'Customer Paid (Deliv. + Install)')}</div>
               <div className="text-2xl font-bold text-[#234E36] mt-1.5">{fmtVnd(gt.sum_delivery_cust + gt.sum_install_cust)}</div>
               <div className="text-[11px] text-[#6e5543] mt-1">
-                Giao: {fmtVnd(gt.sum_delivery_cust)} • Lắp: {fmtVnd(gt.sum_install_cust)}
+                {t('Giao:', 'Deliv.:')} {fmtVnd(gt.sum_delivery_cust)} • {t('Lắp:', 'Install:')} {fmtVnd(gt.sum_install_cust)}
               </div>
             </div>
             <div className="bg-white rounded-xl p-4 border border-[#E6DDD1]">
               <div className="text-xs text-[#6e5543] font-medium">SUM of Net Sales (Tax excl.)</div>
               <div className="text-2xl font-bold text-[#224B85] mt-1.5">{fmtVnd(gt.sum_net_sales)}</div>
               <div className={`text-[11px] mt-1 font-semibold ${gt.net_ship_gap >= 0 ? 'text-[#234E36]' : 'text-[#9A2B26]'}`}>
-                Bù lỗ / Dư ship: {gt.net_ship_gap >= 0 ? '+' : ''}{fmtVnd(gt.net_ship_gap)}
+                {t('Bù lỗ / Dư ship:', 'Shipping Net Gap:')} {gt.net_ship_gap >= 0 ? '+' : ''}{fmtVnd(gt.net_ship_gap)}
               </div>
             </div>
           </div>
@@ -418,16 +422,16 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
             <div className="lg:col-span-2 bg-white rounded-xl border border-[#E6DDD1] overflow-hidden">
               <div className="px-4 py-3 bg-[#F8F4EC] border-b border-[#E6DDD1] flex items-center justify-between">
                 <span className="font-bold text-sm text-[#3B281A] flex items-center gap-1.5">
-                  <BarChart3 className="w-4 h-4 text-[#3B281A]" /> Bảng Tổng Hợp Pivot Theo Đơn Vị 3PL
+                  <BarChart3 className="w-4 h-4 text-[#3B281A]" /> {t('Bảng Tổng Hợp Pivot Theo Đơn Vị 3PL', '3PL Carrier Pivot Summary')}
                 </span>
-                <span className="text-[11px] text-[#6e5543]">Tự động cập nhật khi bạn sửa Fee / 3PL bên dưới</span>
+                <span className="text-[11px] text-[#6e5543]">{t('Tự động cập nhật khi bạn sửa Fee / 3PL bên dưới', 'Auto-updates when you edit Fee / 3PL below')}</span>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs text-left">
                   <thead>
                     <tr className="bg-[#FAF7F2] border-b border-[#E6DDD1] text-[#6e5543]">
                       <th className="py-2.5 px-3">3PL</th>
-                      <th className="py-2.5 px-2 text-center">Số đơn</th>
+                      <th className="py-2.5 px-2 text-center">{t('Số đơn', 'Slips')}</th>
                       <th className="py-2.5 px-3 text-right">SUM of Fee</th>
                       <th className="py-2.5 px-3 text-right">Delivery Cust.</th>
                       <th className="py-2.5 px-3 text-right">Install Cust.</th>
@@ -438,7 +442,7 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
                   <tbody className="divide-y divide-[#F0E9DF]">
                     {data.pivot.map((p: any) => (
                       <tr key={p.carrier_3pl} className="hover:bg-[#FAF7F2]">
-                        <td className="py-2.5 px-3 font-bold text-[#3B281A]">{p.carrier_3pl}</td>
+                        <td className="py-2.5 px-3 font-bold text-[#3B281A]">{tr(p.carrier_3pl)}</td>
                         <td className="py-2.5 px-2 text-center font-semibold">{p.slip_count}</td>
                         <td className="py-2.5 px-3 text-right font-semibold text-[#9A2B26]">{fmtVnd(p.sum_fee)}</td>
                         <td className="py-2.5 px-3 text-right text-[#234E36]">{fmtVnd(p.sum_delivery_cust)}</td>
@@ -467,23 +471,9 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
               </div>
             </div>
 
-            <div className="bg-white rounded-xl p-4 border border-[#E6DDD1]">
-              <h3 className="font-bold text-sm text-[#3B281A] mb-1">Phí 3PL vs Khách Đóng (Nghìn đ)</h3>
-              <p className="text-[11px] text-[#6e5543] mb-3">So sánh chi phí thực trả & thu hộ theo hãng</p>
-              <div className="h-56">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={chartData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#EFE7DC" />
-                    <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#3B281A' }} />
-                    <YAxis tick={{ fontSize: 10, fill: '#6e5543' }} />
-                    <Tooltip formatter={(v: any) => [`${v}k đ`, '']} />
-                    <Legend wrapperStyle={{ fontSize: 11 }} />
-                    <Bar dataKey="fee" name="Fee 3PL (k đ)" fill="#9A2B26" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="cust" name="Khách trả (k đ)" fill="#234E36" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
+            <Suspense fallback={<div className="bg-white rounded-xl p-6 border border-[#E6DDD1] text-xs text-[#6e5543] flex items-center justify-center">{t('Đang tải biểu đồ...', 'Loading chart...')}</div>}>
+              <Delivery3plChart chartData={chartData} />
+            </Suspense>
           </div>
 
           {/* Smart Auto-Detected Merge Suggestions */}
@@ -492,9 +482,9 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="font-bold text-xs text-purple-950 flex items-center gap-1.5">
                   <Sparkles className="w-4 h-4 text-purple-700" />
-                  Gợi ý gộp đơn tự động ({data.merge_suggestions.length} cặp phát hiện theo Ghi chú / Mã vận đơn)
+                  {t('Gợi ý gộp đơn tự động', 'Smart Auto Merge Suggestions')} ({data.merge_suggestions.length})
                 </div>
-                <span className="text-[11px] text-purple-800">Gộp để cộng dồn phí ship/lắp vào 1 chuyến duy nhất (có thể tách lại bất cứ lúc nào)</span>
+                <span className="text-[11px] text-purple-800">{t('Gộp để cộng dồn phí ship/lắp vào 1 chuyến duy nhất (có thể tách lại bất cứ lúc nào)', 'Merge to roll shipping/install fees into 1 trip (can be unmerged anytime)')}</span>
               </div>
               <div className="space-y-1.5">
                 {data.merge_suggestions.slice(0, 6).map((s: any) => {
@@ -503,7 +493,7 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
                     <div key={sKey} className="bg-white rounded-lg border border-purple-200/80 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div className="min-w-0 flex-1">
                         <span className="font-mono font-bold text-purple-900">{s.child_slip_no}</span>
-                        <span className="mx-1.5 text-[#6e5543]">→ gộp vào →</span>
+                        <span className="mx-1.5 text-[#6e5543]">→ {t('gộp vào', 'merge into')} →</span>
                         <span className="font-mono font-bold text-[#3B281A]">{s.master_slip_no}</span>
                         <span className="ml-2 text-[11px] text-[#6e5543]">({s.reason})</span>
                       </div>
@@ -513,7 +503,7 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
                           onClick={() => setMergeModal({ open: true, masterKey: s.master_slip_no, childKeys: [s.child_slip_no] })}
                           className="px-2.5 py-1 rounded-lg border border-purple-300 text-purple-900 text-[11px] font-semibold hover:bg-purple-50 cursor-pointer"
                         >
-                          Xem trước
+                          {t('Xem trước', 'Preview')}
                         </button>
                         <button
                           type="button"
@@ -521,7 +511,7 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
                           onClick={() => quickAcceptSuggestion(s)}
                           className="px-2.5 py-1 rounded-lg bg-purple-700 text-white text-[11px] font-semibold hover:bg-purple-800 cursor-pointer inline-flex items-center gap-1 disabled:opacity-50"
                         >
-                          <GitMerge className="w-3 h-3" /> {quickMergingKey === sKey ? 'Đang gộp...' : 'Gộp ngay'}
+                          <GitMerge className="w-3 h-3" /> {quickMergingKey === sKey ? t('Đang gộp...', 'Merging...') : t('Gộp ngay', 'Merge Now')}
                         </button>
                       </div>
                     </div>
@@ -535,14 +525,14 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
           <div className="bg-white rounded-xl border border-[#E6DDD1] overflow-hidden">
             <div className="p-4 bg-[#F8F4EC] border-b border-[#E6DDD1] flex flex-wrap items-center justify-between gap-3">
               <div className="font-bold text-sm text-[#3B281A] flex items-center gap-1.5">
-                <Truck className="w-4 h-4" /> Chi Tiết Từng Hóa Đơn Giao Hàng ({filteredRows.length} đơn)
+                <Truck className="w-4 h-4" /> {t('Chi Tiết Từng Hóa Đơn Giao Hàng', 'Delivery Slip Breakdown')} ({filteredRows.length})
               </div>
               <div className="relative w-64">
                 <Search className="w-3.5 h-3.5 text-[#6e5543] absolute left-3 top-2.5" />
                 <input
                   value={searchQ}
                   onChange={e => setSearchQ(e.target.value)}
-                  placeholder="Lọc No Slip, 3PL, sản phẩm..."
+                  placeholder={t('Lọc No Slip, 3PL, sản phẩm...', 'Filter Slip No., 3PL, product...')}
                   className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs"
                 />
               </div>
@@ -552,7 +542,7 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
               <table className="w-full text-xs text-left">
                 <thead>
                   <tr className="bg-[#FAF7F2] border-b border-[#E6DDD1] text-[#6e5543]">
-                    <th className="py-2.5 px-3">No Slip. / Ngày</th>
+                    <th className="py-2.5 px-3">{t('No Slip. / Ngày', 'Slip No. / Date')}</th>
                     <th className="py-2.5 px-2 text-right">Delivery Cust.</th>
                     <th className="py-2.5 px-2 text-right">Install Cust.</th>
                     <th className="py-2.5 px-2 text-right">Net Sales (Excl.)</th>
@@ -560,8 +550,8 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
                     <th className="py-2.5 px-2">Fee (3PL)</th>
                     <th className="py-2.5 px-2">Area</th>
                     <th className="py-2.5 px-2">Note</th>
-                    <th className="py-2.5 px-2 text-center">Điều phối</th>
-                    {canEdit && <th className="py-2.5 px-2 text-center">Lưu</th>}
+                    <th className="py-2.5 px-2 text-center">{t('Điều phối', 'Dispatch')}</th>
+                    {canEdit && <th className="py-2.5 px-2 text-center">{t('Lưu', 'Save')}</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F0E9DF]">
@@ -615,12 +605,12 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
                         </td>
                         <td className="py-2 px-2">
                           {canEdit ? (
-                            <input
-                              type="number"
+                            <NumberInput
+                              min={0}
                               value={ed.fee_3pl}
-                              onChange={e => setField(r.slip_no, 'fee_3pl', e.target.value)}
+                              onChange={v => setField(r.slip_no, 'fee_3pl', v)}
                               onKeyDown={e => e.key === 'Enter' && saveRow(r.slip_no)}
-                              className="w-24 px-2 py-1 rounded border border-[#D6BCA5] bg-white text-right font-semibold text-[#9A2B26]"
+                              className="w-28 px-2 py-1 rounded border border-[#D6BCA5] bg-white text-right font-semibold text-[#9A2B26]"
                             />
                           ) : (
                             <span className="font-semibold text-[#9A2B26]">{fmtVnd(r.fee_3pl)}</span>
@@ -644,7 +634,7 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
                               value={ed.note}
                               onChange={e => setField(r.slip_no, 'note', e.target.value)}
                               onKeyDown={e => e.key === 'Enter' && saveRow(r.slip_no)}
-                              placeholder="Ghi chú..."
+                              placeholder={t('Ghi chú...', 'Note...')}
                               className="w-28 px-2 py-1 rounded border border-[#D6BCA5] bg-white"
                             />
                           ) : (
@@ -663,9 +653,9 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
                                 })
                               }
                               className="px-2 py-1 rounded-full bg-emerald-50 text-[#234E36] text-[10px] font-bold hover:bg-emerald-100 cursor-pointer inline-flex items-center gap-0.5"
-                              title="Mở popup Biên bản / Phiếu giao hàng (BM-01/BM-05)"
+                              title={t('Mở popup Biên bản / Phiếu giao hàng (BM-01/BM-05)', 'Open Handover / Delivery Note popup (BM-01/BM-05)')}
                             >
-                              ✓ {r.linked_order_status || 'Đã ĐP'} <ArrowUpRight className="w-3 h-3" />
+                              ✓ {r.linked_order_status ? tr(r.linked_order_status) : t('Đã ĐP', 'Dispatched')} <ArrowUpRight className="w-3 h-3" />
                             </button>
                           ) : canEdit ? (
                             <button
@@ -673,9 +663,9 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
                               disabled={pushingSlip === r.slip_no}
                               onClick={() => pushToDispatch(r.slip_no)}
                               className="px-2 py-1 rounded-lg bg-[#224B85] text-white text-[10px] font-semibold hover:bg-[#1a3a68] cursor-pointer disabled:opacity-60"
-                              title="Tạo đơn giao/lắp bên Điều phối & tự đồng bộ 3PL"
+                              title={t('Tạo đơn giao/lắp bên Điều phối & tự đồng bộ 3PL', 'Create dispatch order & auto-sync 3PL')}
                             >
-                              {pushingSlip === r.slip_no ? '...' : '+ Đẩy ĐP'}
+                              {pushingSlip === r.slip_no ? '...' : t('+ Đẩy ĐP', '+ Dispatch')}
                             </button>
                           ) : (
                             <span className="text-[10px] text-[#6e5543]">—</span>
@@ -686,14 +676,14 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
                             <button
                               onClick={() => saveRow(r.slip_no)}
                               className={`p-1.5 rounded-lg cursor-pointer ${ed.dirty ? 'bg-[#234E36] text-white' : 'bg-[#F8F4EC] text-[#3B281A] hover:bg-[#EFE7DC]'}`}
-                              title="Lưu dòng này"
+                              title={t('Lưu dòng này', 'Save row')}
                             >
                               <Check className="w-3.5 h-3.5" />
                             </button>
                             <button
                               onClick={() => deleteRow(r.slip_no)}
                               className="p-1.5 rounded-lg bg-red-50 text-[#9A2B26] hover:bg-red-100 cursor-pointer"
-                              title="Xóa khỏi bảng theo dõi"
+                              title={t('Xóa khỏi bảng theo dõi', 'Delete from tracking table')}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -707,13 +697,13 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
             </div>
             {filteredRows.length > visibleLimit && (
               <div className="p-3 bg-[#FAF7F2] border-t border-[#E6DDD1] flex items-center justify-between text-xs">
-                <span className="text-[#6e5543]">Đang hiển thị <strong>{visibleLimit}</strong> / {filteredRows.length} hóa đơn</span>
+                <span className="text-[#6e5543]">{t('Đang hiển thị', 'Showing')} <strong>{visibleLimit}</strong> / {filteredRows.length} {t('hóa đơn', 'slips')}</span>
                 <button
                   type="button"
                   onClick={() => setVisibleLimit(v => v + 50)}
                   className="px-4 py-1.5 rounded-lg bg-[#3B281A] text-white font-semibold hover:bg-[#563C28] cursor-pointer"
                 >
-                  Hiển thị thêm {Math.min(50, filteredRows.length - visibleLimit)} hóa đơn
+                  {t('Hiển thị thêm', 'Show more')} {Math.min(50, filteredRows.length - visibleLimit)} {t('hóa đơn', 'slips')}
                 </button>
               </div>
             )}
@@ -758,17 +748,17 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-3">
           <form onSubmit={submitManualSlip} className="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden border border-[#E6DDD1]">
             <div className="px-5 py-3.5 bg-[#3B281A] text-[#F8F4EC] flex items-center justify-between">
-              <div className="font-bold text-sm">Thêm Hóa Đơn Giao Hàng (Freeship / Không quẹt mã phí ship)</div>
+              <div className="font-bold text-sm">{t('Thêm Hóa Đơn Giao Hàng (Freeship / Không quẹt mã phí ship)', 'Add Delivery Slip (Freeship / No POS Ship Fee SKU)')}</div>
               <button type="button" onClick={() => setShowAdd(false)} className="cursor-pointer"><X className="w-5 h-5" /></button>
             </div>
             <div className="p-5 space-y-3 text-xs">
               <div className="relative">
-                <label className="font-semibold text-[#6e5543]">Tìm & chọn No Slip. từ POS (tự điền Net Sales) *</label>
+                <label className="font-semibold text-[#6e5543]">{t('Tìm & chọn No Slip. từ POS (tự điền Net Sales) *', 'Search & pick POS Slip No. (auto-fills Net Sales) *')}</label>
                 <input
                   required
                   value={posQuery}
                   onChange={e => searchPosSlip(e.target.value)}
-                  placeholder="Gõ số Slip No. (VD: 3001020004394) hoặc tên sản phẩm..."
+                  placeholder={t('Gõ số Slip No. (VD: 3001020004394) hoặc tên sản phẩm...', 'Enter Slip No. (e.g. 3001020004394) or product name...')}
                   className="w-full mt-1 px-3 py-2 border border-[#D6BCA5] rounded-lg"
                 />
                 {posMatches.length > 0 && (
@@ -793,32 +783,32 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Đơn vị 3PL</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Đơn vị 3PL', '3PL Carrier')}</label>
                   <select value={newSlip.carrier_3pl} onChange={e => setNewSlip({ ...newSlip, carrier_3pl: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg bg-white">
                     {CARRIERS.filter(Boolean).map(c => <option key={c} value={c}>{c}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Fee 3PL thực chi (đ)</label>
-                  <input type="number" value={newSlip.fee_3pl} onChange={e => setNewSlip({ ...newSlip, fee_3pl: Number(e.target.value) })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
+                  <label className="font-semibold text-[#6e5543]">{t('Fee 3PL thực chi (đ)', 'Actual 3PL Fee (VND)')}</label>
+                  <NumberInput min={0} value={newSlip.fee_3pl} onChange={v => setNewSlip({ ...newSlip, fee_3pl: v })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg text-right font-semibold" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Khu vực (Area)</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Khu vực (Area)', 'Area')}</label>
                   <input value={newSlip.area} onChange={e => setNewSlip({ ...newSlip, area: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
                 </div>
                 <div>
                   <label className="font-semibold text-[#6e5543]">Net Sales (Tax excl.)</label>
-                  <input type="number" value={newSlip.net_sales_excl_tax} onChange={e => setNewSlip({ ...newSlip, net_sales_excl_tax: Number(e.target.value) })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
+                  <NumberInput min={0} value={newSlip.net_sales_excl_tax} onChange={v => setNewSlip({ ...newSlip, net_sales_excl_tax: v })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg text-right font-semibold" />
                 </div>
                 <div className="col-span-2">
-                  <label className="font-semibold text-[#6e5543]">Ghi chú (Note)</label>
-                  <input value={newSlip.note} onChange={e => setNewSlip({ ...newSlip, note: e.target.value })} placeholder="VD: Freeship đơn > 5tr, Replenish..." className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
+                  <label className="font-semibold text-[#6e5543]">{t('Ghi chú (Note)', 'Note')}</label>
+                  <input value={newSlip.note} onChange={e => setNewSlip({ ...newSlip, note: e.target.value })} placeholder={t('VD: Freeship đơn > 5tr, Replenish...', 'e.g. Freeship > 5M, Replenish...')} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
                 </div>
               </div>
             </div>
             <div className="px-5 py-3 bg-[#F8F4EC] border-t border-[#E6DDD1] flex justify-end gap-2">
-              <button type="button" onClick={() => setShowAdd(false)} className="px-4 py-2 rounded-lg border border-[#D6BCA5] text-xs cursor-pointer">Hủy</button>
-              <button type="submit" className="px-5 py-2 rounded-lg bg-[#3B281A] text-white text-xs font-semibold cursor-pointer">Thêm vào bảng</button>
+              <button type="button" onClick={() => setShowAdd(false)} className="px-4 py-2 rounded-lg border border-[#D6BCA5] text-xs cursor-pointer">{t('Hủy', 'Cancel')}</button>
+              <button type="submit" className="px-5 py-2 rounded-lg bg-[#3B281A] text-white text-xs font-semibold cursor-pointer">{t('Thêm vào bảng', 'Add to Table')}</button>
             </div>
           </form>
         </div>

@@ -3,6 +3,7 @@ import {
   AlertTriangle, Flame, HelpCircle, PackagePlus, Search, ShoppingBag, Sparkles
 } from 'lucide-react';
 import { apiGet, fmtMonth, fmtNum } from '../api';
+import { useI18n } from '../i18n';
 import type { PurchaseSeason } from './SupplierOrderModal';
 
 interface Props {
@@ -17,10 +18,10 @@ interface Props {
   refreshKey?: number;
 }
 
-const SEASON_PILLS: Array<{ id: PurchaseSeason; label: string; badge: string }> = [
-  { id: 'NORMAL', label: 'Ngày thường', badge: '×1.0' },
-  { id: 'PEAK_BF', label: 'Black Friday / Cuối năm', badge: '×1.45' },
-  { id: 'PEAK_TET', label: 'Cao điểm Tết', badge: '×1.65 • +10N' },
+const SEASON_PILLS: Array<{ id: PurchaseSeason; labelVi: string; labelEn: string; badge: string }> = [
+  { id: 'NORMAL', labelVi: 'Ngày thường', labelEn: 'Normal', badge: '×1.0' },
+  { id: 'PEAK_BF', labelVi: 'Black Friday / Cuối năm', labelEn: 'Black Friday / Year-End', badge: '×1.45' },
+  { id: 'PEAK_TET', labelVi: 'Cao điểm Tết', labelEn: 'Tet Peak', badge: '×1.65 • +10D' },
 ];
 
 export default function PurchaseOrderPanel({
@@ -30,6 +31,7 @@ export default function PurchaseOrderPanel({
   onToast,
   refreshKey = 0,
 }: Props) {
+  const { lang, t } = useI18n();
   const [urgency, setUrgency] = useState<'NEED_ORDER' | 'CRITICAL' | 'ALL'>('NEED_ORDER');
   const [supplier, setSupplier] = useState('ALL');
   const [q, setQ] = useState('');
@@ -76,26 +78,29 @@ export default function PurchaseOrderPanel({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-bold text-[#3B281A] text-sm sm:text-base">
-                Đặt Hàng Nhà Cung Cấp — Tồn Kho An Toàn (3001 + 9005)
+                {t('Đặt Hàng Nhà Cung Cấp — Tồn Kho An Toàn (3001 + 9005)', 'Supplier Purchasing — Safety Stock Planning (3001 + 9005)')}
               </h2>
               {summary.critical_count > 0 && (
                 <span className="px-2 py-0.5 rounded-full bg-red-50 text-[#9A2B26] border border-red-200 text-[11px] font-bold">
-                  {summary.critical_count} Nguy cấp
+                  {summary.critical_count} {t('Nguy cấp', 'Critical')}
                 </span>
               )}
               <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-900 border border-amber-200 text-[11px] font-bold">
-                {summary.need_order_count} SKU cần đặt
+                {summary.need_order_count} {t('SKU cần đặt', 'SKUs to Order')}
               </span>
               <button
                 type="button"
                 onClick={() => setShowFormula(v => !v)}
                 className="text-[11px] text-[#224B85] hover:underline flex items-center gap-1 cursor-pointer"
               >
-                <HelpCircle className="w-3.5 h-3.5" /> {showFormula ? 'Ẩn công thức' : 'Cách tính Tồn an toàn'}
+                <HelpCircle className="w-3.5 h-3.5" /> {showFormula ? t('Ẩn công thức', 'Hide Formula') : t('Cách tính Tồn an toàn', 'Safety Stock Formula')}
               </button>
             </div>
             <p className="text-[11px] text-[#6e5543] mt-0.5">
-              Tổng hợp tồn Store 3001 ({data?.latest3001 ? fmtMonth(data.latest3001) : '...'}) + Kho 9005 ({data?.latest9005 ? fmtMonth(data.latest9005) : '...'}) & tốc độ bán thực tế để tính mốc <strong>Tồn kho an toàn</strong> và gợi ý đặt hàng NCC.
+              {t(
+                `Tổng hợp tồn Store 3001 (${data?.latest3001 ? fmtMonth(data.latest3001) : '...'}) + Kho 9005 (${data?.latest9005 ? fmtMonth(data.latest9005) : '...'}) & tốc độ bán thực tế để tính mốc Tồn kho an toàn và gợi ý đặt hàng NCC.`,
+                `Combines Store 3001 (${data?.latest3001 ? fmtMonth(data.latest3001) : '...'}) + DC 9005 (${data?.latest9005 ? fmtMonth(data.latest9005) : '...'}) inventory with actual sales velocity to compute Safety Stock & supplier PO suggestions.`
+              )}
             </p>
           </div>
         </div>
@@ -121,13 +126,13 @@ export default function PurchaseOrderPanel({
                 }`}
               >
                 {p.id !== 'NORMAL' && <Flame className="w-3.5 h-3.5" />}
-                <span>{p.label}</span>
+                <span>{lang === 'en' ? p.labelEn : p.labelVi}</span>
                 <span className={`px-1 rounded text-[10px] ${active ? 'bg-white/20 text-white' : 'bg-[#EFE7DC] text-[#6e5543]'}`}>
                   {p.badge}
                 </span>
                 {isSuggested && !active && (
                   <span className="text-[9px] font-bold text-amber-700 flex items-center gap-0.5">
-                    <Sparkles className="w-2.5 h-2.5" /> Gợi ý
+                    <Sparkles className="w-2.5 h-2.5" /> {t('Gợi ý', 'Rec')}
                   </span>
                 )}
               </button>
@@ -139,15 +144,15 @@ export default function PurchaseOrderPanel({
       {/* Collapsible Formula Explanation */}
       {showFormula && (
         <div className="rounded-xl bg-[#FAF7F2] border border-[#D6BCA5] p-3.5 text-[11px] text-[#3B281A] space-y-1">
-          <div className="font-bold">Cấu trúc công thức Tồn Kho An Toàn & Điểm Đặt Hàng (benom):</div>
+          <div className="font-bold">{t('Cấu trúc công thức Tồn Kho An Toàn & Điểm Đặt Hàng (benom):', 'Safety Stock & Reorder Point Formula (benom):')}</div>
           <div>
-            • <strong>Tốc độ bán cơ sở:</strong> Trọng số <code>70% TB 3 tháng gần nhất + 30% TB 6 tháng</code> × Hệ số mùa vụ (Nhóm A/B/C: <strong>{seasonMeta?.label || season}</strong>).
+            • <strong>{t('Tốc độ bán cơ sở:', 'Weighted Velocity:')}</strong> <code>70% 3M Avg + 30% 6M Avg</code> × {t('Hệ số mùa vụ', 'Seasonal Factor')} (<strong>{seasonMeta?.label || season}</strong>).
           </div>
           <div>
-            • <strong>Tồn kho an toàn (Safety Stock):</strong> <code>MAX(Thống kê Z·σ·√LeadTime, Dự phòng tối thiểu 7–10 ngày bán, Sàn trưng bày)</code> — tự động nâng cao hơn cho nhóm hàng bán chạy (Nhóm A: <code>Z = 1.65</code>, +45% dịp Black Friday, +65% & +10 ngày lead time dịp Tết).
+            • <strong>Safety Stock:</strong> <code>MAX(Z·σ·√LeadTime, 7–10d buffer, Floor display)</code> (Class A: <code>Z = 1.65</code>, +45% Black Friday, +65% & +10d lead time Tet).
           </div>
           <div>
-            • <strong>Điểm đặt hàng (ROP):</strong> <code>(Bán TB/ngày × Lead time NCC) + Tồn kho an toàn</code>. Khi <strong>Tồn 3001 + 9005 ≤ ROP</strong> → Gợi ý <strong>Đặt hàng NCC</strong> đủ cho chu kỳ 30–45 ngày tiếp theo.
+            • <strong>ROP:</strong> <code>(Daily Vel × Lead Time) + Safety Stock</code>. {t('Khi Tồn 3001 + 9005 ≤ ROP → Đề xuất Đặt hàng đủ 30–45 ngày.', 'When Total Stock ≤ ROP → Suggests PO covering next 30–45 days.')}
           </div>
         </div>
       )}
@@ -156,9 +161,9 @@ export default function PurchaseOrderPanel({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
           {[
-            { id: 'NEED_ORDER', label: `Cần đặt hàng (${summary.need_order_count})` },
-            { id: 'CRITICAL', label: `Nguy cấp (${summary.critical_count})` },
-            { id: 'ALL', label: `Tất cả SKU (${summary.total_active})` },
+            { id: 'NEED_ORDER', label: `${t('Cần đặt hàng', 'Need Order')} (${summary.need_order_count})` },
+            { id: 'CRITICAL', label: `${t('Nguy cấp', 'Critical')} (${summary.critical_count})` },
+            { id: 'ALL', label: `${t('Tất cả SKU', 'All SKUs')} (${summary.total_active})` },
           ].map(u => (
             <button
               key={u.id}
@@ -183,10 +188,10 @@ export default function PurchaseOrderPanel({
             onChange={e => { setSupplier(e.target.value); setLimit(10); }}
             className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs font-medium text-[#3B281A] max-w-[230px]"
           >
-            <option value="ALL">Tất cả NCC ({suppliers.length})</option>
+            <option value="ALL">{t('Tất cả NCC', 'All Suppliers')} ({suppliers.length})</option>
             {suppliers.map(s => (
               <option key={s.name} value={s.name}>
-                {s.name} ({s.need_count} cần đặt / {s.count} SKU)
+                {s.name} ({s.need_count} {t('cần đặt', 'low')} / {s.count} SKU)
               </option>
             ))}
           </select>
@@ -196,7 +201,7 @@ export default function PurchaseOrderPanel({
             <input
               value={q}
               onChange={e => { setQ(e.target.value); setLimit(10); }}
-              placeholder="Tìm Barcode / Tên SP / NCC..."
+              placeholder={t('Tìm Barcode / Tên SP / NCC...', 'Search Barcode / Product / Supplier...')}
               className="pl-8 pr-3 py-1.5 rounded-lg border border-[#D6BCA5] text-xs w-48 sm:w-56 outline-none focus:border-[#3B281A]"
             />
           </div>
@@ -208,28 +213,28 @@ export default function PurchaseOrderPanel({
         <table className="w-full text-xs text-left">
           <thead>
             <tr className="bg-[#F8F4EC] border-b border-[#E6DDD1] text-[#6e5543] text-[11px]">
-              <th className="py-2.5 px-3">Barcode & Sản phẩm</th>
-              <th className="py-2.5 px-3">Nhà Cung Cấp</th>
+              <th className="py-2.5 px-3">{t('Barcode & Sản phẩm', 'Barcode & Product')}</th>
+              <th className="py-2.5 px-3">{t('Nhà Cung Cấp', 'Supplier')}</th>
               <th className="py-2.5 px-2 text-right">3001 + 9005</th>
-              <th className="py-2.5 px-2 text-right">Bán TB/T</th>
-              <th className="py-2.5 px-2 text-right">Tồn an toàn</th>
-              <th className="py-2.5 px-2 text-right">Điểm đặt (ROP)</th>
-              <th className="py-2.5 px-2 text-center">Đủ bán</th>
-              <th className="py-2.5 px-2 text-right">Đề xuất đặt</th>
-              <th className="py-2.5 px-3 text-right">Thao tác</th>
+              <th className="py-2.5 px-2 text-right">{t('Bán TB/T', 'Vel/Mo')}</th>
+              <th className="py-2.5 px-2 text-right">{t('Tồn an toàn', 'Safety Stock')}</th>
+              <th className="py-2.5 px-2 text-right">{t('Điểm đặt (ROP)', 'ROP')}</th>
+              <th className="py-2.5 px-2 text-center">{t('Đủ bán', 'Cover')}</th>
+              <th className="py-2.5 px-2 text-right">{t('Đề xuất đặt', 'Sug. Qty')}</th>
+              <th className="py-2.5 px-3 text-right">{t('Thao tác', 'Action')}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#F0E9DF]">
             {loading && items.length === 0 ? (
               <tr>
                 <td colSpan={9} className="py-8 text-center text-[#6e5543]">
-                  Đang phân tích tồn kho 3001 + 9005 & tốc độ bán từng mã...
+                  {t('Đang phân tích tồn kho 3001 + 9005 & tốc độ bán từng mã...', 'Analyzing 3001 + 9005 stock & sales velocity...')}
                 </td>
               </tr>
             ) : items.length === 0 ? (
               <tr>
                 <td colSpan={9} className="py-8 text-center text-[#234E36]">
-                  Không có mã sản phẩm nào khớp bộ lọc cần đặt hàng.
+                  {t('Không có mã sản phẩm nào khớp bộ lọc cần đặt hàng.', 'No SKUs match the current filter.')}
                 </td>
               </tr>
             ) : items.map(it => {
@@ -246,7 +251,7 @@ export default function PurchaseOrderPanel({
                             ? 'bg-blue-100 text-blue-900'
                             : 'bg-gray-100 text-gray-700'
                       }`}>
-                        Nhóm {it.abc_tier}
+                        {t('Nhóm', 'Tier')} {it.abc_tier}
                       </span>
                       <span className="font-semibold text-[#3B281A] line-clamp-1">{it.product_name}</span>
                     </div>
@@ -254,7 +259,7 @@ export default function PurchaseOrderPanel({
                   </td>
                   <td className="py-2.5 px-3 whitespace-nowrap">
                     <div className="font-medium text-[#3B281A]">{it.supplier_name}</div>
-                    <div className="text-[10px] text-[#6e5543]">Lead time: {it.lead_time_days}N</div>
+                    <div className="text-[10px] text-[#6e5543]">Lead time: {it.lead_time_days}{t('N', 'd')}</div>
                   </td>
                   <td className="py-2.5 px-2 text-right whitespace-nowrap">
                     <div className={`font-bold ${isCrit ? 'text-[#9A2B26]' : isWarn ? 'text-amber-800' : 'text-[#234E36]'}`}>
@@ -267,7 +272,7 @@ export default function PurchaseOrderPanel({
                   <td className="py-2.5 px-2 text-right whitespace-nowrap">
                     <div className="font-semibold text-[#224B85]">{it.adj_monthly_vel}</div>
                     {it.peak_monthly > 0 && (
-                      <div className="text-[10px] text-[#6e5543]">Đỉnh: {fmtNum(it.peak_monthly)}</div>
+                      <div className="text-[10px] text-[#6e5543]">{t('Đỉnh:', 'Peak:')} {fmtNum(it.peak_monthly)}</div>
                     )}
                   </td>
                   <td className="py-2.5 px-2 text-right">
@@ -287,7 +292,7 @@ export default function PurchaseOrderPanel({
                           : 'bg-emerald-50 text-[#234E36]'
                     }`}>
                       {isCrit && <AlertTriangle className="w-2.5 h-2.5" />}
-                      {it.doc_days >= 999 ? '—' : `${it.doc_days} ngày`}
+                      {it.doc_days >= 999 ? '—' : `${it.doc_days} ${t('ngày', 'd')}`}
                     </span>
                   </td>
                   <td className="py-2.5 px-2 text-right whitespace-nowrap">
@@ -296,7 +301,7 @@ export default function PurchaseOrderPanel({
                         +{fmtNum(it.suggested_order_qty)}
                       </span>
                     ) : (
-                      <span className="text-[10px] text-[#234E36] font-semibold">Đủ tồn</span>
+                      <span className="text-[10px] text-[#234E36] font-semibold">{t('Đủ tồn', 'OK')}</span>
                     )}
                   </td>
                   <td className="py-2.5 px-3 text-right whitespace-nowrap">
@@ -311,7 +316,7 @@ export default function PurchaseOrderPanel({
                       }
                       className="px-2.5 py-1.5 rounded-lg bg-[#3B281A] text-white text-[11px] font-semibold hover:bg-[#563C28] inline-flex items-center gap-1 cursor-pointer"
                     >
-                      <ShoppingBag className="w-3 h-3" /> Đặt hàng
+                      <ShoppingBag className="w-3 h-3" /> {t('Đặt hàng', 'Order PO')}
                     </button>
                   </td>
                 </tr>
@@ -325,7 +330,7 @@ export default function PurchaseOrderPanel({
       {items.length < summary.filtered_count && (
         <div className="flex items-center justify-between text-xs pt-1">
           <span className="text-[#6e5543]">
-            Đang hiển thị <strong>{items.length}</strong> / {summary.filtered_count} mã
+            {t('Đang hiển thị', 'Showing')} <strong>{items.length}</strong> / {summary.filtered_count} {t('mã', 'SKUs')}
           </span>
           <button
             type="button"
@@ -333,7 +338,7 @@ export default function PurchaseOrderPanel({
             onClick={() => setLimit(l => l + 20)}
             className="px-4 py-1.5 rounded-lg bg-[#3B281A] text-white font-semibold hover:bg-[#563C28] cursor-pointer disabled:opacity-60"
           >
-            {loading ? 'Đang tải...' : `Xem thêm ${Math.min(20, summary.filtered_count - items.length)} mã`}
+            {loading ? t('Đang tải...', 'Loading...') : `${t('Xem thêm', 'Show')} ${Math.min(20, summary.filtered_count - items.length)} ${t('mã', 'more')}`}
           </button>
         </div>
       )}

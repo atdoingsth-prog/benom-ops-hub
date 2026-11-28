@@ -2,13 +2,15 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Camera, CheckCircle2, Eraser, Printer, Trash2, X } from 'lucide-react';
 import { apiGet, apiSend } from '../api';
 import { compressImageFile } from '../utils/imageCompress';
+import { useI18n } from '../i18n';
+import NumberInput from './NumberInput';
 
 const DAMAGE_OPTIONS = [
-  'Gãy/nứt khung chịu lực',
-  'Biến dạng khung/mối hàn',
-  'Mút lún >20%, đứt lò xo',
-  'Nứt vỡ mặt gỗ/đá/gương',
-  'Cong vênh/bong keo gỗ',
+  { value: 'Gãy/nứt khung chịu lực', en: 'Broken/cracked load-bearing frame' },
+  { value: 'Biến dạng khung/mối hàn', en: 'Deformed frame / weld joint' },
+  { value: 'Mút lún >20%, đứt lò xo', en: 'Foam sag >20% / broken spring' },
+  { value: 'Nứt vỡ mặt gỗ/đá/gương', en: 'Cracked wood / stone / mirror surface' },
+  { value: 'Cong vênh/bong keo gỗ', en: 'Warped wood / adhesive peeling' },
 ];
 
 interface Props {
@@ -20,6 +22,7 @@ interface Props {
 }
 
 export default function Bm03Modal({ initial, readOnly = false, onClose, onSaved, onPrint }: Props) {
+  const { t } = useI18n();
   const isEdit = Boolean(initial?.id);
   const [form, setForm] = useState({
     doc_date: initial?.doc_date || new Date().toISOString().slice(0, 10),
@@ -163,7 +166,7 @@ export default function Bm03Modal({ initial, readOnly = false, onClose, onSaved,
       onSaved();
       onClose();
     } catch (err: any) {
-      alert(err.message || 'Lỗi lưu BM-03');
+      alert(err.message || t('Lỗi lưu BM-03', 'Failed to save BM-03'));
     } finally {
       setSaving(false);
     }
@@ -174,9 +177,9 @@ export default function Bm03Modal({ initial, readOnly = false, onClose, onSaved,
       <form onSubmit={handleSave} className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[93vh] flex flex-col overflow-hidden border border-[#E6DDD1]">
         <div className="px-5 py-3.5 bg-[#3B281A] text-[#F8F4EC] flex items-center justify-between">
           <div>
-            <div className="text-[11px] uppercase tracking-wider text-[#D6BCA5]">BM-03/SOP-CS-04 • Cấp độ 3</div>
+            <div className="text-[11px] uppercase tracking-wider text-[#D6BCA5]">{t('BM-03/SOP-CS-04 • Cấp độ 3', 'BM-03/SOP-CS-04 • Tier 3')}</div>
             <div className="font-bold text-base">
-              Biên Bản Kiểm Định Kỹ Thuật & Thu Hồi {initial?.doc_no ? `• ${initial.doc_no}` : '(Mới)'}
+              {t('Biên Bản Kiểm Định Kỹ Thuật & Thu Hồi', 'Technical Inspection & Return Form')} {initial?.doc_no ? `• ${initial.doc_no}` : t('(Mới)', '(New)')}
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -191,7 +194,7 @@ export default function Bm03Modal({ initial, readOnly = false, onClose, onSaved,
                 })}
                 className="px-3 py-1.5 rounded-lg bg-[#563C28] text-xs font-semibold flex items-center gap-1 cursor-pointer"
               >
-                <Printer className="w-3.5 h-3.5" /> In A4
+                <Printer className="w-3.5 h-3.5" /> {t('In A4', 'Print A4')}
               </button>
             )}
             <button type="button" onClick={onClose} className="p-1 rounded hover:bg-white/15 cursor-pointer"><X className="w-5 h-5" /></button>
@@ -199,54 +202,54 @@ export default function Bm03Modal({ initial, readOnly = false, onClose, onSaved,
         </div>
 
         <div className="p-5 overflow-y-auto space-y-4 text-xs">
-          {loading && <div className="p-2 rounded bg-[#F8F4EC] text-[#6e5543]">Đang tải ảnh & chữ ký...</div>}
+          {loading && <div className="p-2 rounded bg-[#F8F4EC] text-[#6e5543]">{t('Đang tải ảnh & chữ ký...', 'Loading photos & signature...')}</div>}
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="font-semibold text-[#6e5543]">Ngày lập</label>
+              <label className="font-semibold text-[#6e5543]">{t('Ngày lập', 'Date')}</label>
               <input disabled={readOnly} type="date" value={form.doc_date} onChange={e => setForm({ ...form, doc_date: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
             </div>
             <div>
-              <label className="font-semibold text-[#6e5543]">Mã Ticket BM-02</label>
+              <label className="font-semibold text-[#6e5543]">{t('Mã Ticket BM-02', 'BM-02 Ticket No.')}</label>
               <input disabled={readOnly} value={form.ticket_no} onChange={e => setForm({ ...form, ticket_no: e.target.value })} placeholder="TK-..." className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg font-mono" />
             </div>
             <div>
-              <label className="font-semibold text-[#6e5543]">Mã đơn hàng gốc</label>
+              <label className="font-semibold text-[#6e5543]">{t('Mã đơn hàng gốc', 'Original Order ID')}</label>
               <input disabled={readOnly} value={form.invoice_no} onChange={e => setForm({ ...form, invoice_no: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg font-mono" />
             </div>
             <div>
-              <label className="font-semibold text-[#6e5543]">Địa điểm kiểm định</label>
+              <label className="font-semibold text-[#6e5543]">{t('Địa điểm kiểm định', 'Inspection Location')}</label>
               <select disabled={readOnly} value={form.location} onChange={e => setForm({ ...form, location: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg bg-white">
-                <option value="Nhà khách hàng">Nhà khách hàng</option>
+                <option value="Nhà khách hàng">{t('Nhà khách hàng', 'Customer Home')}</option>
                 <option value="Store 3001">Store 3001</option>
-                <option value="Kho DC 9005">Kho DC 9005</option>
+                <option value="Kho DC 9005">{t('Kho DC 9005', 'DC 9005 Warehouse')}</option>
               </select>
             </div>
             <div>
-              <label className="font-semibold text-[#6e5543]">Kỹ thuật kiểm định</label>
+              <label className="font-semibold text-[#6e5543]">{t('Kỹ thuật kiểm định', 'Inspector / Technician')}</label>
               <input disabled={readOnly} value={form.tech_name} onChange={e => setForm({ ...form, tech_name: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
             </div>
             <div>
-              <label className="font-semibold text-[#6e5543]">Trạng thái</label>
+              <label className="font-semibold text-[#6e5543]">{t('Trạng thái', 'Status')}</label>
               <select disabled={readOnly} value={form.status} onChange={e => setForm({ ...form, status: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg bg-white font-semibold">
-                <option value="Open">Open (Chờ duyệt SCM)</option>
-                <option value="Approved">Approved (Đã duyệt thu hồi)</option>
-                <option value="Closed">Closed (Đã điều chỉnh ERP)</option>
+                <option value="Open">{t('Open (Chờ duyệt SCM)', 'Open (Pending SCM)')}</option>
+                <option value="Approved">{t('Approved (Đã duyệt thu hồi)', 'Approved (Return Approved)')}</option>
+                <option value="Closed">{t('Closed (Đã điều chỉnh ERP)', 'Closed (ERP Adjusted)')}</option>
               </select>
             </div>
             <div>
-              <label className="font-semibold text-[#6e5543]">Khách hàng *</label>
+              <label className="font-semibold text-[#6e5543]">{t('Khách hàng *', 'Customer *')}</label>
               <input disabled={readOnly} required value={form.customer_name} onChange={e => setForm({ ...form, customer_name: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
             </div>
             <div>
-              <label className="font-semibold text-[#6e5543]">SĐT khách hàng</label>
+              <label className="font-semibold text-[#6e5543]">{t('SĐT khách hàng', 'Customer Phone')}</label>
               <input disabled={readOnly} value={form.customer_phone} onChange={e => setForm({ ...form, customer_phone: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
             </div>
             <div>
-              <label className="font-semibold text-[#6e5543]">Đóng gói thu hồi</label>
+              <label className="font-semibold text-[#6e5543]">{t('Đóng gói thu hồi', 'Return Packaging')}</label>
               <select disabled={readOnly} value={form.packaging_state} onChange={e => setForm({ ...form, packaging_state: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg bg-white">
-                <option value="Bao bì gốc">Bao bì gốc</option>
-                <option value="Bọc màng PE">Bọc màng PE / Chống sốc</option>
+                <option value="Bao bì gốc">{t('Bao bì gốc', 'Original packaging')}</option>
+                <option value="Bọc màng PE">{t('Bọc màng PE / Chống sốc', 'PE wrap / Cushioning')}</option>
               </select>
             </div>
           </div>
@@ -257,38 +260,38 @@ export default function Bm03Modal({ initial, readOnly = false, onClose, onSaved,
               <input disabled={readOnly} value={form.barcode} onChange={e => setForm({ ...form, barcode: e.target.value })} className="w-full mt-1 px-2.5 py-1.5 border border-[#D6BCA5] rounded-lg bg-white font-mono" />
             </div>
             <div className="sm:col-span-6">
-              <label className="font-semibold text-[#6e5543]">Tên sản phẩm thu hồi *</label>
+              <label className="font-semibold text-[#6e5543]">{t('Tên sản phẩm thu hồi *', 'Returned Product Name *')}</label>
               <input disabled={readOnly} required value={form.product_name} onChange={e => setForm({ ...form, product_name: e.target.value })} className="w-full mt-1 px-2.5 py-1.5 border border-[#D6BCA5] rounded-lg bg-white" />
             </div>
             <div className="sm:col-span-2">
-              <label className="font-semibold text-[#6e5543]">SL</label>
-              <input disabled={readOnly} type="number" min={1} value={form.qty} onChange={e => setForm({ ...form, qty: Number(e.target.value) || 1 })} className="w-full mt-1 px-2 py-1.5 border border-[#D6BCA5] rounded-lg bg-white text-center font-bold" />
+              <label className="font-semibold text-[#6e5543]">{t('SL', 'Qty')}</label>
+              <NumberInput disabled={readOnly} min={1} format={false} value={form.qty} onChange={v => setForm({ ...form, qty: Math.max(1, v || 1) })} className="w-full mt-1 px-2 py-1.5 border border-[#D6BCA5] rounded-lg bg-white text-center font-bold" />
             </div>
           </div>
 
           {/* III. Kết quả kiểm định */}
           <div className="space-y-2">
-            <div className="font-bold text-[#3B281A]">III. Hiện trạng hư hỏng & Nguyên nhân</div>
+            <div className="font-bold text-[#3B281A]">{t('III. Hiện trạng hư hỏng & Nguyên nhân', 'III. Defect Condition & Root Cause')}</div>
             <div className="flex flex-wrap gap-2">
               {DAMAGE_OPTIONS.map(opt => (
-                <label key={opt} className={`px-2.5 py-1.5 rounded-lg border cursor-pointer flex items-center gap-1.5 ${form.damage_types.includes(opt) ? 'bg-red-50 border-[#9A2B26] text-[#9A2B26] font-semibold' : 'bg-white border-[#D6BCA5]'}`}>
-                  <input disabled={readOnly} type="checkbox" checked={form.damage_types.includes(opt)} onChange={() => toggleDamage(opt)} className="accent-[#9A2B26]" />
-                  <span>{opt}</span>
+                <label key={opt.value} className={`px-2.5 py-1.5 rounded-lg border cursor-pointer flex items-center gap-1.5 ${form.damage_types.includes(opt.value) ? 'bg-red-50 border-[#9A2B26] text-[#9A2B26] font-semibold' : 'bg-white border-[#D6BCA5]'}`}>
+                  <input disabled={readOnly} type="checkbox" checked={form.damage_types.includes(opt.value)} onChange={() => toggleDamage(opt.value)} className="accent-[#9A2B26]" />
+                  <span>{t(opt.value, opt.en)}</span>
                 </label>
               ))}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="font-semibold text-[#6e5543]">Mô tả chi tiết / Khác</label>
-                <input disabled={readOnly} value={form.damage_other} onChange={e => setForm({ ...form, damage_other: e.target.value })} placeholder="Ghi rõ vị trí nứt/gãy..." className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
+                <label className="font-semibold text-[#6e5543]">{t('Mô tả chi tiết / Khác', 'Detailed Notes / Other')}</label>
+                <input disabled={readOnly} value={form.damage_other} onChange={e => setForm({ ...form, damage_other: e.target.value })} placeholder={t('Ghi rõ vị trí nứt/gãy...', 'Describe crack/defect location...')} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
               </div>
               <div>
-                <label className="font-semibold text-[#6e5543]">Xác định nguyên nhân</label>
+                <label className="font-semibold text-[#6e5543]">{t('Xác định nguyên nhân', 'Root Cause Assessment')}</label>
                 <select disabled={readOnly} value={form.root_cause} onChange={e => setForm({ ...form, root_cause: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg bg-white font-semibold">
-                  <option value="Lỗi NSX/NCC">Lỗi NSX/NCC (vật liệu, keo dán, cơ khí)</option>
-                  <option value="Lỗi vận chuyển">Lỗi vận chuyển</option>
-                  <option value="Lỗi lắp ráp">Lỗi lắp ráp</option>
-                  <option value="Lỗi sử dụng/ngoại cảnh">Lỗi sử dụng / ngoại cảnh</option>
+                  <option value="Lỗi NSX/NCC">{t('Lỗi NSX/NCC (vật liệu, keo dán, cơ khí)', 'Supplier/Mfg Defect (material, glue, hardware)')}</option>
+                  <option value="Lỗi vận chuyển">{t('Lỗi vận chuyển', 'Transit / Shipping Damage')}</option>
+                  <option value="Lỗi lắp ráp">{t('Lỗi lắp ráp', 'Assembly Issue')}</option>
+                  <option value="Lỗi sử dụng/ngoại cảnh">{t('Lỗi sử dụng / ngoại cảnh', 'Usage / External Impact')}</option>
                 </select>
               </div>
             </div>
@@ -296,31 +299,31 @@ export default function Bm03Modal({ initial, readOnly = false, onClose, onSaved,
 
           {/* IV. Quyết định xử lý */}
           <div className="bg-[#F8F4EC] p-3.5 rounded-xl border border-[#D6BCA5] space-y-3">
-            <div className="font-bold text-[#3B281A]">IV. Phương án xử lý Khách hàng & Kho DC 9005</div>
+            <div className="font-bold text-[#3B281A]">{t('IV. Phương án xử lý Khách hàng & Kho DC 9005', 'IV. Customer & DC 9005 Disposition')}</div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="font-semibold text-[#6e5543]">Hướng xử lý với Khách hàng</label>
+                <label className="font-semibold text-[#6e5543]">{t('Hướng xử lý với Khách hàng', 'Customer Resolution')}</label>
                 <select disabled={readOnly} value={form.customer_resolution} onChange={e => setForm({ ...form, customer_resolution: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg bg-white">
-                  <option value="Đổi mới 1-1">Đổi mới 1-1</option>
-                  <option value="Đổi model tương đương">Đổi model tương đương</option>
-                  <option value="Hoàn tiền">Hoàn tiền</option>
+                  <option value="Đổi mới 1-1">{t('Đổi mới 1-1', '1-for-1 Replacement')}</option>
+                  <option value="Đổi model tương đương">{t('Đổi model tương đương', 'Equivalent Model Exchange')}</option>
+                  <option value="Hoàn tiền">{t('Hoàn tiền', 'Refund')}</option>
                 </select>
               </div>
               <div>
-                <label className="font-semibold text-[#6e5543]">Quản trị kho DC 9005</label>
+                <label className="font-semibold text-[#6e5543]">{t('Quản trị kho DC 9005', 'DC 9005 Warehouse Disposition')}</label>
                 <select disabled={readOnly} value={form.warehouse_disposition} onChange={e => setForm({ ...form, warehouse_disposition: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg bg-white">
-                  <option value="Nhập DC 9005 claim NCC">Nhập DC 9005 claim NCC</option>
-                  <option value="Nhập 9005 gia công B-grade">Nhập 9005 gia công B-grade</option>
-                  <option value="Hủy bỏ">Hủy bỏ</option>
+                  <option value="Nhập DC 9005 claim NCC">{t('Nhập DC 9005 claim NCC', 'Receive to DC 9005 for Vendor Claim')}</option>
+                  <option value="Nhập 9005 gia công B-grade">{t('Nhập 9005 gia công B-grade', 'Receive to DC 9005 for B-grade Rework')}</option>
+                  <option value="Hủy bỏ">{t('Hủy bỏ', 'Write-off / Scrap')}</option>
                 </select>
               </div>
               <div>
-                <label className="font-semibold text-[#6e5543]">Mã đổi mới / Ngày hẹn</label>
-                <input disabled={readOnly} value={form.replacement_code} onChange={e => setForm({ ...form, replacement_code: e.target.value })} placeholder="Mã SKU mới / ngày giao..." className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg bg-white" />
+                <label className="font-semibold text-[#6e5543]">{t('Mã đổi mới / Ngày hẹn', 'Replacement SKU / Scheduled Date')}</label>
+                <input disabled={readOnly} value={form.replacement_code} onChange={e => setForm({ ...form, replacement_code: e.target.value })} placeholder={t('Mã SKU mới / ngày giao...', 'New SKU / delivery date...')} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg bg-white" />
               </div>
               <div>
-                <label className="font-semibold text-[#6e5543]">Mã Inventory Adjustment (ERP)</label>
-                <input disabled={readOnly} value={form.inv_adj_code} onChange={e => setForm({ ...form, inv_adj_code: e.target.value })} placeholder="Mã điều chỉnh tồn kho..." className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg bg-white font-mono" />
+                <label className="font-semibold text-[#6e5543]">{t('Mã Inventory Adjustment (ERP)', 'Inventory Adjustment Code (ERP)')}</label>
+                <input disabled={readOnly} value={form.inv_adj_code} onChange={e => setForm({ ...form, inv_adj_code: e.target.value })} placeholder={t('Mã điều chỉnh tồn kho...', 'Adjustment document ID...')} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg bg-white font-mono" />
               </div>
             </div>
           </div>
@@ -328,10 +331,10 @@ export default function Bm03Modal({ initial, readOnly = false, onClose, onSaved,
           {/* Photos & Signature */}
           <div>
             <div className="flex items-center justify-between mb-1.5">
-              <span className="font-bold text-[#3B281A]">Ảnh kiểm định ({photos.length}/4)</span>
+              <span className="font-bold text-[#3B281A]">{t('Ảnh kiểm định', 'Inspection Photos')} ({photos.length}/4)</span>
               {!readOnly && (
                 <label className="px-2.5 py-1 rounded-lg bg-[#F8F4EC] border border-[#D6BCA5] font-semibold cursor-pointer flex items-center gap-1">
-                  <Camera className="w-3.5 h-3.5" /> {compressing ? 'Đang nén...' : 'Chụp / Tải ảnh'}
+                  <Camera className="w-3.5 h-3.5" /> {compressing ? t('Đang nén...', 'Compressing...') : t('Chụp / Tải ảnh', 'Capture / Upload')}
                   <input type="file" accept="image/*" capture="environment" multiple className="hidden" onChange={onPhoto} />
                 </label>
               )}
@@ -354,10 +357,10 @@ export default function Bm03Modal({ initial, readOnly = false, onClose, onSaved,
 
           <div>
             <div className="flex items-center justify-between mb-1">
-              <span className="font-bold text-[#3B281A]">Chữ ký Khách hàng / Người bàn giao</span>
+              <span className="font-bold text-[#3B281A]">{t('Chữ ký Khách hàng / Người bàn giao', 'Customer / Handover Signature')}</span>
               {!readOnly && (
                 <button type="button" onClick={clearSig} className="text-[#9A2B26] flex items-center gap-1 hover:underline cursor-pointer">
-                  <Eraser className="w-3.5 h-3.5" /> Ký lại
+                  <Eraser className="w-3.5 h-3.5" /> {t('Ký lại', 'Clear')}
                 </button>
               )}
             </div>
@@ -375,10 +378,10 @@ export default function Bm03Modal({ initial, readOnly = false, onClose, onSaved,
         </div>
 
         <div className="px-5 py-3 bg-[#F8F4EC] border-t border-[#E6DDD1] flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg border border-[#D6BCA5] text-xs cursor-pointer">Đóng</button>
+          <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg border border-[#D6BCA5] text-xs cursor-pointer">{t('Đóng', 'Close')}</button>
           {!readOnly && (
             <button disabled={saving || compressing} type="submit" className="px-5 py-2 rounded-lg bg-[#234E36] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-60">
-              <CheckCircle2 className="w-4 h-4" /> {saving ? 'Đang lưu...' : 'Lưu Biên bản BM-03'}
+              <CheckCircle2 className="w-4 h-4" /> {saving ? t('Đang lưu...', 'Saving...') : t('Lưu Biên bản BM-03', 'Save BM-03 Form')}
             </button>
           )}
         </div>

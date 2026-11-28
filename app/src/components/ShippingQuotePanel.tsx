@@ -4,6 +4,8 @@ import {
   MapPin, Package, Plus, Search, Settings2, Sparkles, Trash2, Truck, Wrench
 } from 'lucide-react';
 import { apiGet, AuthUser, fmtVnd, NavIntent } from '../api';
+import { useI18n } from '../i18n';
+import NumberInput from './NumberInput';
 import {
   applyRounding,
   buildGoogleMapsDirectionsUrl,
@@ -13,6 +15,7 @@ import {
   evaluateShippingOptions,
   extractProductShippingDims,
   formatCustomerQuoteText,
+  getZoneLabel,
   mergeShippingConfig,
   PICKUP_WAREHOUSES,
   PROVINCE_ZONES,
@@ -29,8 +32,8 @@ interface Props {
   onNavigate?: (tab: string, intent?: NavIntent) => void;
 }
 
-const CARRIER_FILTER_TABS: Array<{ id: 'ALL' | 'Xanh SM' | 'Ahamove' | 'Sagawa' | '247 Express' | 'Toàn Nhất Logistics'; label: string }> = [
-  { id: 'ALL', label: 'Tất cả' },
+const CARRIER_FILTER_TABS: Array<{ id: 'ALL' | 'Xanh SM' | 'Ahamove' | 'Sagawa' | '247 Express' | 'Toàn Nhất Logistics'; label: string; labelEn?: string }> = [
+  { id: 'ALL', label: 'Tất cả', labelEn: 'All' },
   { id: 'Xanh SM', label: 'Xanh SM' },
   { id: 'Ahamove', label: 'Ahamove' },
   { id: 'Sagawa', label: 'Sagawa' },
@@ -47,6 +50,7 @@ const CARRIER_BADGE: Record<string, string> = {
 };
 
 export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props) {
+  const { lang, t } = useI18n();
   const canEditTariffs = user.role === 'ADMIN' || user.role === 'EDITOR';
 
   // Tariff config (loaded once from server, merged with defaults)
@@ -154,7 +158,13 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
     if (chosenStock <= 0) {
       const alt = (['3001', '9005', '1001'] as const).find(w => Number(p[`stock_${w}`] || 0) > 0);
       if (alt) {
-        onToast(`Lưu ý: Kho ${pickupWarehouse} hết "${p.name_vn}" (Kho ${alt} đang còn ${p[`stock_${alt}`]}).`, 'ok');
+        onToast(
+          t(
+            `Lưu ý: Kho ${pickupWarehouse} hết "${p.name_vn}" (Kho ${alt} đang còn ${p[`stock_${alt}`]}).`,
+            `Note: WH ${pickupWarehouse} is out of stock for "${p.name_vn}" (WH ${alt} has ${p[`stock_${alt}`]}).`
+          ),
+          'ok'
+        );
       }
     }
   };
@@ -165,7 +175,7 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
       {
         id: `custom-${Date.now()}-${Math.random()}`,
         barcode: '',
-        product_name: 'Sản phẩm / Kiện hàng tùy chỉnh',
+        product_name: t('Sản phẩm / Kiện hàng tùy chỉnh', 'Custom Product / Package'),
         unit: 'Cái',
         qty: 1,
         actual_weight_kg: 5,
@@ -201,9 +211,10 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
           includeLoadingHelper,
           rounding,
         },
-        tariffConfig
+        tariffConfig,
+        lang
       ),
-    [items, pickupWarehouse, province, distanceKm, rushHourRestricted, includeLoadingHelper, rounding, tariffConfig]
+    [items, pickupWarehouse, province, distanceKm, rushHourRestricted, includeLoadingHelper, rounding, tariffConfig, lang]
   );
 
   const effectiveInstallFee =
@@ -240,12 +251,13 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
       option: activeOption,
       includeInstallFee,
       installFeeOverride: effectiveInstallFee,
+      lang,
     });
     try {
       await navigator.clipboard.writeText(text);
-      onToast('Đã copy tin nhắn báo giá vào clipboard — dán trực tiếp gửi Zalo/Facebook cho khách!');
+      onToast(t('Đã copy tin nhắn báo giá vào clipboard — dán trực tiếp gửi Zalo/Facebook cho khách!', 'Copied customer quote to clipboard — ready to paste into Zalo/Messenger!'));
     } catch {
-      onToast('Không thể truy cập clipboard trình duyệt.', 'err');
+      onToast(t('Không thể truy cập clipboard trình duyệt.', 'Unable to access browser clipboard.'), 'err');
     }
   };
 
@@ -264,7 +276,7 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
         shipping_fee_3pl: activeOption.shippingCost,
         customer_paid_fee: activeOption.shippingCost + installCost,
         require_install: includeInstallFee,
-        notes: `Từ Báo giá nhanh: ${activeOption.name} (${evaluation.summary.totalChargeableWeightKg.toFixed(2)} kg / ${evaluation.summary.totalCbm.toFixed(3)} m³)`,
+        notes: `${t('Từ Báo giá nhanh', 'From Quick Quote')}: ${activeOption.name} (${evaluation.summary.totalChargeableWeightKg.toFixed(2)} kg / ${evaluation.summary.totalCbm.toFixed(3)} m³)`,
         items: evaluation.summary.items
           .filter(it => it.barcode.trim() || it.product_name.trim())
           .map(it => ({
@@ -289,17 +301,20 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-amber-600" />
             <h2 className="text-base font-bold text-[#3B281A]">
-              Tính Phí & Báo Giá Vận Chuyển Nhanh (v2.0 — Ahamove • Xanh SM • Sagawa • Toàn Nhất • 247)
+              {t('Tính Phí & Báo Giá Vận Chuyển Nhanh (v2.0 — Ahamove • Xanh SM • Sagawa • Toàn Nhất • 247)', 'Quick Shipping Calculator & Quote (v2.0 — Ahamove • Xanh SM • Sagawa • Toàn Nhất • 247)')}
             </h2>
           </div>
           <p className="text-xs text-[#6e5543] mt-0.5">
-            Tự động tra cân nặng & kích thước thùng từ Barcode, tính Chargeable Weight <code>MAX(Thực, D×R×C/5000)</code>, kiểm tra lọt thùng 3D từng xe và xếp hạng phương án tối ưu nhất so với chuẩn Excel (Van 1000kg).
+            {t(
+              'Tự động tra cân nặng & kích thước thùng từ Barcode, tính Chargeable Weight MAX(Thực, D×R×C/5000), kiểm tra lọt thùng 3D từng xe và xếp hạng phương án tối ưu nhất so với chuẩn Excel (Van 1000kg).',
+              'Auto-fetches weight & carton dims from Barcode, computes Chargeable Weight MAX(Actual, L×W×H/5000), runs 3D cargo-bay fit checks, and ranks options vs the Excel Van 1000kg baseline.'
+            )}
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {tariffMeta.updated_at && (
             <span className="text-[11px] text-[#6e5543] hidden sm:inline">
-              Bảng giá cập nhật: {tariffMeta.updated_at}
+              {t('Bảng giá cập nhật:', 'Tariffs updated:')} {tariffMeta.updated_at}
             </span>
           )}
           {canEditTariffs && (
@@ -307,7 +322,7 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
               onClick={() => setShowTariffsModal(true)}
               className="px-3 py-2 rounded-lg border border-[#D6BCA5] bg-[#FAF7F2] text-xs font-semibold text-[#3B281A] flex items-center gap-1.5 hover:bg-[#EFE7DC] cursor-pointer"
             >
-              <Settings2 className="w-3.5 h-3.5" /> Chỉnh bảng giá cước
+              <Settings2 className="w-3.5 h-3.5" /> {t('Chỉnh bảng giá cước', 'Edit tariff table')}
             </button>
           )}
         </div>
@@ -321,7 +336,7 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Package className="w-4 h-4 text-[#3B281A]" />
-                <h3 className="text-sm font-bold text-[#3B281A]">1. Sản phẩm cần báo giá (Barcode / Tên SP)</h3>
+                <h3 className="text-sm font-bold text-[#3B281A]">{t('1. Sản phẩm cần báo giá (Barcode / Tên SP)', '1. Items to Quote (Barcode / Product Name)')}</h3>
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -329,7 +344,7 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                   onClick={addCustomLine}
                   className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] text-[11px] font-semibold text-[#3B281A] hover:bg-[#F8F4EC] flex items-center gap-1 cursor-pointer"
                 >
-                  <Plus className="w-3.5 h-3.5" /> Thêm dòng tự nhập
+                  <Plus className="w-3.5 h-3.5" /> {t('Thêm dòng tự nhập', 'Add custom row')}
                 </button>
               </div>
             </div>
@@ -346,11 +361,11 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                     searchProducts(skuQuery, true);
                   }
                 }}
-                placeholder="Quét hoặc nhập Barcode (VD: 8935273400955) hoặc tên sản phẩm (Gương Be-There, Sofa Lilow...)"
+                placeholder={t('Quét hoặc nhập Barcode (VD: 8935273400955) hoặc tên sản phẩm (Gương Be-There, Sofa Lilow...)', 'Scan or type Barcode (e.g. 8935273400955) or Product Name...')}
                 className="w-full pl-9 pr-24 py-2 rounded-xl border border-[#D6BCA5] text-xs focus:ring-2 focus:ring-[#3B281A]/20 outline-none"
               />
               {searchingSku && (
-                <span className="absolute right-3 top-2.5 text-[11px] text-[#6e5543]">Đang tìm...</span>
+                <span className="absolute right-3 top-2.5 text-[11px] text-[#6e5543]">{t('Đang tìm...', 'Searching...')}</span>
               )}
               {skuResults.length > 0 && (
                 <div className="absolute left-0 right-0 mt-1 bg-white border border-[#D6BCA5] rounded-xl shadow-xl z-30 max-h-72 overflow-y-auto divide-y divide-[#F0E8DE]">
@@ -369,10 +384,10 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                             {p.name_vn}
                           </div>
                           <div className="text-[11px] text-[#6e5543] mt-0.5 flex flex-wrap gap-2">
-                            <span>Nặng: <strong>{dims.actual_weight_kg} kg</strong></span>
-                            <span>Hộp: <strong>{dims.w_cm}×{dims.d_cm}×{dims.h_cm} cm</strong></span>
+                            <span>{t('Nặng:', 'Weight:')} <strong>{dims.actual_weight_kg} kg</strong></span>
+                            <span>{t('Hộp:', 'Box:')} <strong>{dims.w_cm}×{dims.d_cm}×{dims.h_cm} cm</strong></span>
                             {Number(p.p_installation) > 0 && (
-                              <span className="text-purple-700">Lắp đặt: {fmtVnd(p.p_installation)}</span>
+                              <span className="text-purple-700">{t('Lắp đặt:', 'Install:')} {fmtVnd(p.p_installation)}</span>
                             )}
                           </div>
                         </div>
@@ -397,28 +412,28 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
             {/* Cart Table */}
             {evaluation.summary.items.length === 0 ? (
               <div className="border-2 border-dashed border-[#E6DDD1] rounded-xl py-8 text-center text-xs text-[#6e5543] space-y-2">
-                <div>Chưa có sản phẩm nào. Hãy tìm Barcode hoặc nhấn <strong>Thêm dòng tự nhập</strong>.</div>
+                <div>{t('Chưa có sản phẩm nào. Hãy tìm Barcode hoặc nhấn Thêm dòng tự nhập.', 'No items added yet. Search a Barcode or click Add custom row.')}</div>
                 <div className="flex flex-wrap justify-center gap-2 pt-1">
                   <button
                     type="button"
                     onClick={() => searchProducts('8935273400955', true)}
                     className="px-2.5 py-1 rounded-md bg-[#FAF7F2] border border-[#D6BCA5] text-[11px] font-medium hover:bg-[#EFE7DC] cursor-pointer"
                   >
-                    + Gương Be-There (HCM Van)
+                    + Be-There Mirror (HCM Van)
                   </button>
                   <button
                     type="button"
                     onClick={() => searchProducts('8935382601243', true)}
                     className="px-2.5 py-1 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-900 text-[11px] font-medium hover:bg-indigo-100 cursor-pointer"
                   >
-                    + Kệ Claro (&lt;1 m³ Sagawa)
+                    + Claro Shelf (&lt;1 m³ Sagawa)
                   </button>
                   <button
                     type="button"
                     onClick={() => searchProducts('8935273401488', true)}
                     className="px-2.5 py-1 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-medium hover:bg-amber-100 cursor-pointer"
                   >
-                    + Sofa Murest (≥1 m³ Toàn Nhất)
+                    + Murest Sofa (≥1 m³ Toàn Nhất)
                   </button>
                 </div>
               </div>
@@ -427,11 +442,11 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                 <table className="w-full text-left text-xs">
                   <thead className="bg-[#FAF7F2] text-[11px] text-[#6e5543] border-b border-[#E6DDD1]">
                     <tr>
-                      <th className="p-2.5">Sản phẩm / Barcode</th>
-                      <th className="p-2 w-16 text-center">SL</th>
-                      <th className="p-2 w-20 text-right">Nặng (kg)</th>
-                      <th className="p-2 text-center">Kích thước hộp W×D×H (cm)</th>
-                      <th className="p-2 text-right">Tính cước (kg)</th>
+                      <th className="p-2.5">{t('Sản phẩm / Barcode', 'Product / Barcode')}</th>
+                      <th className="p-2 w-16 text-center">{t('SL', 'Qty')}</th>
+                      <th className="p-2 w-20 text-right">{t('Nặng (kg)', 'Weight (kg)')}</th>
+                      <th className="p-2 text-center">{t('Kích thước hộp W×D×H (cm)', 'Carton W×D×H (cm)')}</th>
+                      <th className="p-2 text-right">{t('Tính cước (kg)', 'Chargeable (kg)')}</th>
                       <th className="p-2 w-9"></th>
                     </tr>
                   </thead>
@@ -445,10 +460,10 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                             className="w-full font-semibold text-[#3B281A] bg-transparent border-b border-transparent focus:border-[#D6BCA5] outline-none"
                           />
                           <div className="flex items-center gap-2 mt-0.5 text-[10px] text-[#6e5543]">
-                            <span className="font-mono">{it.barcode || 'Tùy chỉnh'}</span>
+                            <span className="font-mono">{it.barcode || t('Tùy chỉnh', 'Custom')}</span>
                             {it.barcode && (
                               <span>
-                                • Tồn {pickupWarehouse}:{' '}
+                                • {t('Tồn', 'Stock')} {pickupWarehouse}:{' '}
                                 <strong className={Number((it as any)[`stock_${pickupWarehouse}`] || 0) > 0 ? 'text-emerald-700' : 'text-red-700'}>
                                   {Number((it as any)[`stock_${pickupWarehouse}`] || 0)}
                                 </strong>
@@ -457,61 +472,60 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                           </div>
                         </td>
                         <td className="p-2 text-center">
-                          <input
-                            type="number"
+                          <NumberInput
                             min={1}
+                            format={false}
                             value={it.qty}
-                            onChange={e => updateItem(it.id, { qty: Math.max(1, Number(e.target.value) || 1) })}
+                            onChange={v => updateItem(it.id, { qty: Math.max(1, v || 1) })}
                             className="w-14 px-1.5 py-1 rounded border border-[#D6BCA5] text-center font-bold"
                           />
                         </td>
                         <td className="p-2 text-right">
-                          <input
-                            type="number"
-                            step="0.1"
+                          <NumberInput
+                            allowDecimal
                             min={0}
                             value={it.actual_weight_kg}
-                            onChange={e => updateItem(it.id, { actual_weight_kg: Math.max(0, Number(e.target.value) || 0) })}
+                            onChange={v => updateItem(it.id, { actual_weight_kg: Math.max(0, v) })}
                             className="w-16 px-1.5 py-1 rounded border border-[#D6BCA5] text-right font-semibold"
                           />
                         </td>
                         <td className="p-2">
                           <div className="flex items-center justify-center gap-1">
-                            <input
-                              type="number"
+                            <NumberInput
+                              allowDecimal
                               min={0}
                               value={it.w_cm}
-                              onChange={e => updateItem(it.id, { w_cm: Math.max(0, Number(e.target.value) || 0) })}
+                              onChange={v => updateItem(it.id, { w_cm: Math.max(0, v) })}
                               className="w-14 px-1 py-1 rounded border border-[#D6BCA5] text-center"
-                              title="Dài / Rộng (cm)"
+                              title={t('Dài / Rộng (cm)', 'L / W (cm)')}
                             />
                             <span className="text-[#6e5543]">×</span>
-                            <input
-                              type="number"
+                            <NumberInput
+                              allowDecimal
                               min={0}
                               value={it.d_cm}
-                              onChange={e => updateItem(it.id, { d_cm: Math.max(0, Number(e.target.value) || 0) })}
+                              onChange={v => updateItem(it.id, { d_cm: Math.max(0, v) })}
                               className="w-14 px-1 py-1 rounded border border-[#D6BCA5] text-center"
-                              title="Rộng / Sâu (cm)"
+                              title={t('Rộng / Sâu (cm)', 'D (cm)')}
                             />
                             <span className="text-[#6e5543]">×</span>
-                            <input
-                              type="number"
+                            <NumberInput
+                              allowDecimal
                               min={0}
                               value={it.h_cm}
-                              onChange={e => updateItem(it.id, { h_cm: Math.max(0, Number(e.target.value) || 0) })}
+                              onChange={v => updateItem(it.id, { h_cm: Math.max(0, v) })}
                               className="w-14 px-1 py-1 rounded border border-[#D6BCA5] text-center"
-                              title="Cao (cm)"
+                              title={t('Cao (cm)', 'H (cm)')}
                             />
                           </div>
                           {(it.w_cm === 0 || it.d_cm === 0 || it.h_cm === 0) && (
-                            <div className="text-[10px] text-amber-700 text-center mt-0.5">Chưa đủ 3 chiều — hãy nhập cm</div>
+                            <div className="text-[10px] text-amber-700 text-center mt-0.5">{t('Chưa đủ 3 chiều — hãy nhập cm', 'Incomplete dimensions — enter cm')}</div>
                           )}
                         </td>
                         <td className="p-2 text-right">
                           <div className="font-bold text-[#3B281A]">{it.line_chargeable_weight_kg.toFixed(2)} kg</div>
                           <div className="text-[10px] text-[#6e5543]">
-                            QĐ: {it.volumetric_weight_unit_kg.toFixed(2)} kg/SP
+                            {t('QĐ:', 'Vol:')} {it.volumetric_weight_unit_kg.toFixed(2)} kg/{t('SP', 'ea')}
                           </div>
                         </td>
                         <td className="p-2 text-center">
@@ -519,7 +533,7 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                             type="button"
                             onClick={() => removeItem(it.id)}
                             className="p-1 text-red-700 hover:bg-red-50 rounded cursor-pointer"
-                            title="Xóa dòng"
+                            title={t('Xóa dòng', 'Remove row')}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -535,7 +549,7 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
             {evaluation.summary.items.length > 0 && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
                 <div className="bg-[#FAF7F2] rounded-xl p-2.5 border border-[#E6DDD1]">
-                  <div className="text-[10px] text-[#6e5543]">Cân nặng thực</div>
+                  <div className="text-[10px] text-[#6e5543]">{t('Cân nặng thực', 'Actual Weight')}</div>
                   <div className="text-sm font-bold text-[#3B281A]">{evaluation.summary.totalActualWeightKg.toFixed(2)} kg</div>
                 </div>
                 <div className="bg-[#FAF7F2] rounded-xl p-2.5 border border-[#E6DDD1]">
@@ -543,11 +557,11 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                   <div className="text-sm font-bold text-[#224B85]">{evaluation.summary.totalChargeableWeightKg.toFixed(2)} kg</div>
                 </div>
                 <div className="bg-[#FAF7F2] rounded-xl p-2.5 border border-[#E6DDD1]">
-                  <div className="text-[10px] text-[#6e5543]">Thể tích (CBM)</div>
+                  <div className="text-[10px] text-[#6e5543]">{t('Thể tích (CBM)', 'Volume (CBM)')}</div>
                   <div className="text-sm font-bold text-[#3B281A]">{evaluation.summary.totalCbm.toFixed(3)} m³</div>
                 </div>
                 <div className="bg-[#FAF7F2] rounded-xl p-2.5 border border-[#E6DDD1]">
-                  <div className="text-[10px] text-[#6e5543]">Kiện lớn nhất</div>
+                  <div className="text-[10px] text-[#6e5543]">{t('Kiện lớn nhất', 'Largest Carton')}</div>
                   <div className="text-sm font-bold text-[#3B281A]">{evaluation.summary.largestItemDimsCm.join('×')} cm</div>
                 </div>
               </div>
@@ -563,18 +577,18 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                       : 'bg-amber-50 border-amber-300 text-amber-900'
                   }`}>
                     {evaluation.summary.totalCbm < 1
-                      ? `Tổng ${evaluation.summary.totalCbm.toFixed(3)} m³ (< 1 m³) → Ưu tiên Sagawa rẻ hơn chành xe`
-                      : `Tổng ${evaluation.summary.totalCbm.toFixed(3)} m³ (≥ 1 m³) → Ưu tiên Toàn Nhất Logistics (Chành xe)`}
+                      ? t(`Tổng ${evaluation.summary.totalCbm.toFixed(3)} m³ (< 1 m³) → Ưu tiên Sagawa rẻ hơn chành xe`, `Total ${evaluation.summary.totalCbm.toFixed(3)} m³ (< 1 m³) → Sagawa is cheaper than freight`)
+                      : t(`Tổng ${evaluation.summary.totalCbm.toFixed(3)} m³ (≥ 1 m³) → Ưu tiên Toàn Nhất Logistics (Chành xe)`, `Total ${evaluation.summary.totalCbm.toFixed(3)} m³ (≥ 1 m³) → Toàn Nhất Logistics (Freight) preferred`)}
                   </span>
                 )}
                 {evaluation.summary.requiresTwoKtv && (
                   <span className="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-[11px] font-semibold flex items-center gap-1">
-                    <AlertTriangle className="w-3.5 h-3.5" /> Hàng ≥ 25 kg: SOP yêu cầu bố trí ≥ 2 KTV nếu lắp đặt
+                    <AlertTriangle className="w-3.5 h-3.5" /> {t('Hàng ≥ 25 kg: SOP yêu cầu bố trí ≥ 2 KTV nếu lắp đặt', 'Heavy ≥ 25 kg: SOP requires ≥ 2 Techs if installed')}
                   </span>
                 )}
                 {evaluation.summary.highValueSagawaNotice && (
                   <span className="px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-300 text-blue-900 text-[11px] font-semibold flex items-center gap-1">
-                    <AlertTriangle className="w-3.5 h-3.5" /> Đơn &gt; 20 triệu đ: SOP ưu tiên Sagawa / bảo hiểm hàng hóa
+                    <AlertTriangle className="w-3.5 h-3.5" /> {t('Đơn > 20 triệu đ: SOP ưu tiên Sagawa / bảo hiểm hàng hóa', 'Order > 20M VND: SOP prefers Sagawa / cargo insurance')}
                   </span>
                 )}
               </div>
@@ -585,12 +599,12 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
           <div className="bg-white rounded-2xl border border-[#E6DDD1] p-4 sm:p-5 space-y-4">
             <div className="flex items-center gap-2">
               <MapPin className="w-4 h-4 text-[#3B281A]" />
-              <h3 className="text-sm font-bold text-[#3B281A]">2. Điểm lấy hàng, Khu vực giao & Tuyến đường</h3>
+              <h3 className="text-sm font-bold text-[#3B281A]">{t('2. Điểm lấy hàng, Khu vực giao & Tuyến đường', '2. Pickup Origin, Delivery Zone & Route')}</h3>
             </div>
 
             {/* Pickup Warehouse */}
             <div>
-              <label className="text-[11px] font-semibold text-[#6e5543] block mb-1.5">Kho xuất hàng (Pick Up)</label>
+              <label className="text-[11px] font-semibold text-[#6e5543] block mb-1.5">{t('Kho xuất hàng (Pick Up)', 'Pickup Warehouse')}</label>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {PICKUP_WAREHOUSES.map(w => {
                   const active = pickupWarehouse === w.code;
@@ -618,7 +632,7 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
             {/* Province + Zone + Distance */}
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
               <div className="sm:col-span-5">
-                <label className="text-[11px] font-semibold text-[#6e5543] block mb-1">Tỉnh / Thành phố nhận hàng (63 tỉnh thành)</label>
+                <label className="text-[11px] font-semibold text-[#6e5543] block mb-1">{t('Tỉnh / Thành phố nhận hàng (63 tỉnh thành)', 'Destination Province / City (63 provinces)')}</label>
                 <div className="space-y-1">
                   <input
                     value={provinceSearch}
@@ -628,7 +642,7 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                       const exact = PROVINCE_ZONES.find(p => p.province.toLowerCase() === val.trim().toLowerCase());
                       if (exact) setProvince(exact.province);
                     }}
-                    placeholder="Lọc nhanh tỉnh thành..."
+                    placeholder={t('Lọc nhanh tỉnh thành...', 'Quick-filter province...')}
                     className="w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] text-xs outline-none"
                   />
                   <select
@@ -638,7 +652,7 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                   >
                     {filteredProvinces.map(p => (
                       <option key={p.province} value={p.province}>
-                        {p.province} — {DELIVERY_ZONE_META[p.zone].label}
+                        {p.province} — {getZoneLabel(p.zone, lang)}
                       </option>
                     ))}
                   </select>
@@ -646,21 +660,20 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
               </div>
 
               <div className="sm:col-span-4">
-                <label className="text-[11px] font-semibold text-[#6e5543] block mb-1">Delivery Radius (Tự động)</label>
+                <label className="text-[11px] font-semibold text-[#6e5543] block mb-1">{t('Delivery Radius (Tự động)', 'Delivery Zone (Auto)')}</label>
                 <div className={`px-3 py-2.5 rounded-xl border text-xs font-bold ${zoneMeta.badgeClass}`}>
-                  {zoneMeta.label}
+                  {getZoneLabel(evaluation.zone, lang)}
                 </div>
                 <div className="text-[10px] text-[#6e5543] mt-1">{zoneMeta.excelLabel}</div>
               </div>
 
               <div className="sm:col-span-3">
-                <label className="text-[11px] font-semibold text-[#6e5543] block mb-1">Khoảng cách (Km)</label>
-                <input
-                  type="number"
-                  step="0.5"
+                <label className="text-[11px] font-semibold text-[#6e5543] block mb-1">{t('Khoảng cách (Km)', 'Distance (Km)')}</label>
+                <NumberInput
+                  allowDecimal
                   min={0}
                   value={distanceKm}
-                  onChange={e => setDistanceKm(Math.max(0, Number(e.target.value) || 0))}
+                  onChange={v => setDistanceKm(Math.max(0, v))}
                   className="w-full px-3 py-2 rounded-lg border border-[#D6BCA5] text-sm font-bold text-[#3B281A]"
                 />
                 <div className="flex flex-wrap gap-1 mt-1">
@@ -683,11 +696,11 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
             {/* Customer address + Google Maps helper */}
             <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-end">
               <div className="flex-1">
-                <label className="text-[11px] font-semibold text-[#6e5543] block mb-1">Địa chỉ khách hàng (tùy chọn để đo km & xuất báo giá)</label>
+                <label className="text-[11px] font-semibold text-[#6e5543] block mb-1">{t('Địa chỉ khách hàng (tùy chọn để đo km & xuất báo giá)', 'Customer Address (optional for distance & quote)')}</label>
                 <input
                   value={address}
                   onChange={e => setAddress(e.target.value)}
-                  placeholder="VD: 120 Nguyễn Thị Minh Khai, Quận 3"
+                  placeholder="120 Nguyễn Thị Minh Khai, Quận 3"
                   className="w-full px-3 py-2 rounded-lg border border-[#D6BCA5] text-xs"
                 />
               </div>
@@ -697,7 +710,7 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                 rel="noopener noreferrer"
                 className="px-3.5 py-2 rounded-lg border border-blue-700 bg-blue-50 text-blue-900 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-blue-100 shrink-0"
               >
-                <ExternalLink className="w-3.5 h-3.5" /> Đo km Google Maps
+                <ExternalLink className="w-3.5 h-3.5" /> {t('Đo km Google Maps', 'Measure on Google Maps')}
               </a>
             </div>
 
@@ -711,8 +724,8 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                   className="mt-0.5 accent-[#3B281A]"
                 />
                 <div>
-                  <div className="font-semibold text-[#3B281A]">Giao giờ cấm tải TP.HCM (06h–09h / 16h–20h)</div>
-                  <div className="text-[10px] text-[#6e5543]">Tự động loại Xe Tải và ưu tiên Xe Van / Xanh SM Van</div>
+                  <div className="font-semibold text-[#3B281A]">{t('Giao giờ cấm tải TP.HCM (06h–09h / 16h–20h)', 'HCMC Truck Curfew Hours (06:00–09:00 / 16:00–20:00)')}</div>
+                  <div className="text-[10px] text-[#6e5543]">{t('Tự động loại Xe Tải và ưu tiên Xe Van / Xanh SM Van', 'Auto-excludes Trucks & prioritizes Van / Xanh SM Van')}</div>
                 </div>
               </label>
 
@@ -724,8 +737,8 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                   className="mt-0.5 accent-[#3B281A]"
                 />
                 <div>
-                  <div className="font-semibold text-[#3B281A]">Cộng thêm dịch vụ bốc xếp tận nơi</div>
-                  <div className="text-[10px] text-[#6e5543]">Tài xế hỗ trợ bốc dỡ hàng nặng lên/xuống xe</div>
+                  <div className="font-semibold text-[#3B281A]">{t('Cộng thêm dịch vụ bốc xếp tận nơi', 'Add door-to-door loading helper')}</div>
+                  <div className="text-[10px] text-[#6e5543]">{t('Tài xế hỗ trợ bốc dỡ hàng nặng lên/xuống xe', 'Driver assists loading/unloading heavy items')}</div>
                 </div>
               </label>
 
@@ -738,30 +751,29 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                     className="accent-[#3B281A]"
                   />
                   <span className="font-semibold text-[#3B281A] flex items-center gap-1">
-                    <Wrench className="w-3.5 h-3.5" /> Kèm phí lắp đặt KTV
+                    <Wrench className="w-3.5 h-3.5" /> {t('Kèm phí lắp đặt KTV', 'Include Tech Install Fee')}
                   </span>
                 </label>
                 {includeInstallFee && (
-                  <input
-                    type="number"
-                    step={10000}
+                  <NumberInput
+                    min={0}
                     value={effectiveInstallFee}
-                    onChange={e => setInstallFeeManual(Math.max(0, Number(e.target.value) || 0))}
+                    onChange={v => setInstallFeeManual(Math.max(0, v))}
                     className="w-28 px-2 py-1 rounded border border-[#D6BCA5] bg-white text-right font-bold text-[#3B281A]"
                   />
                 )}
               </div>
 
               <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#FAF7F2] border border-[#E6DDD1]">
-                <span className="font-semibold text-[#3B281A]">Làm tròn báo giá:</span>
+                <span className="font-semibold text-[#3B281A]">{t('Làm tròn báo giá:', 'Quote Rounding:')}</span>
                 <select
                   value={rounding}
                   onChange={e => setRounding(e.target.value as RoundingMode)}
                   className="px-2 py-1 rounded border border-[#D6BCA5] bg-white font-semibold text-[#3B281A]"
                 >
-                  <option value="ROUND_1000">Làm tròn lên 1.000đ</option>
-                  <option value="ROUND_10000">Làm tròn lên 10.000đ</option>
-                  <option value="NONE">Giữ chính xác từng đồng</option>
+                  <option value="ROUND_1000">{t('Làm tròn lên 1.000đ', 'Round up to 1,000 VND')}</option>
+                  <option value="ROUND_10000">{t('Làm tròn lên 10.000đ', 'Round up to 10,000 VND')}</option>
+                  <option value="NONE">{t('Giữ chính xác từng đồng', 'Exact amount')}</option>
                 </select>
               </div>
             </div>
@@ -774,33 +786,33 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
           <div className="bg-[#3B281A] text-[#F8F4EC] rounded-2xl p-5 shadow-lg space-y-4">
             <div className="flex items-center justify-between">
               <span className="text-[11px] uppercase tracking-wider text-[#D6BCA5] font-semibold">
-                Phương án báo giá đang chọn
+                {t('Phương án báo giá đang chọn', 'Selected Quote Option')}
               </span>
               {activeOption?.isRecommended && (
                 <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200 border border-emerald-400/40 text-[10px] font-bold">
-                  Đề xuất tối ưu nhất
+                  {t('Đề xuất tối ưu nhất', 'Best Recommended Option')}
                 </span>
               )}
             </div>
 
             {!activeOption || evaluation.summary.items.length === 0 ? (
               <div className="py-4 text-xs text-[#D6BCA5]">
-                Thêm ít nhất 1 sản phẩm và nhập số km (với HCM / Nội vùng) để xem báo giá đề xuất.
+                {t('Thêm ít nhất 1 sản phẩm và nhập số km (với HCM / Nội vùng) để xem báo giá đề xuất.', 'Add at least 1 product and enter distance (km) to view recommended quotes.')}
               </div>
             ) : (
               <>
                 <div>
                   <div className="text-lg font-bold leading-snug">
                     {activeOption.name}
-                    {activeOption.vehicleCount > 1 && ` (${activeOption.vehicleCount} xe)`}
+                    {activeOption.vehicleCount > 1 && ` (${activeOption.vehicleCount} ${t('xe', 'veh')})`}
                   </div>
                   <div className="text-3xl font-extrabold text-amber-300 mt-1">
                     {fmtVnd(activeOption.shippingCost + (includeInstallFee ? effectiveInstallFee : 0))}
                   </div>
                   <div className="text-[11px] text-[#D6BCA5] mt-1">
-                    Phí ship: <strong>{fmtVnd(activeOption.shippingCost)}</strong>
+                    {t('Phí ship:', 'Shipping:')} <strong>{fmtVnd(activeOption.shippingCost)}</strong>
                     {includeInstallFee && effectiveInstallFee > 0 && (
-                      <> + Lắp đặt: <strong>{fmtVnd(effectiveInstallFee)}</strong></>
+                      <> + {t('Lắp đặt:', 'Install:')} <strong>{fmtVnd(effectiveInstallFee)}</strong></>
                     )}
                     {' • '}
                     {activeOption.breakdownText}
@@ -813,10 +825,10 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                       ? 'bg-emerald-900/60 border border-emerald-500/40 text-emerald-100'
                       : 'bg-white/10 border border-white/20 text-[#F8F4EC]'
                   }`}>
-                    <span>So với {evaluation.baselineLabel} ({fmtVnd(evaluation.baselineCost)}):</span>
+                    <span>{t('So với', 'Vs.')} {evaluation.baselineLabel} ({fmtVnd(evaluation.baselineCost)}):</span>
                     <span>
                       {activeOption.savingsVsBaseline > 0
-                        ? `Tiết kiệm ${fmtVnd(activeOption.savingsVsBaseline)} (-${activeOption.savingsPctVsBaseline}%)`
+                        ? t(`Tiết kiệm ${fmtVnd(activeOption.savingsVsBaseline)} (-${activeOption.savingsPctVsBaseline}%)`, `Save ${fmtVnd(activeOption.savingsVsBaseline)} (-${activeOption.savingsPctVsBaseline}%)`)
                         : `+${fmtVnd(Math.abs(activeOption.savingsVsBaseline))}`}
                     </span>
                   </div>
@@ -828,7 +840,7 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                     onClick={handleCopyQuote}
                     className="px-3.5 py-2.5 rounded-xl bg-amber-400 text-[#2A1E15] text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-amber-300 cursor-pointer"
                   >
-                    <Copy className="w-3.5 h-3.5" /> Copy báo giá Zalo/FB
+                    <Copy className="w-3.5 h-3.5" /> {t('Copy báo giá Zalo/FB', 'Copy Customer Quote')}
                   </button>
                   {onNavigate && (user.role === 'ADMIN' || user.role === 'EDITOR') && (
                     <button
@@ -836,7 +848,7 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                       onClick={handleCreateOrder}
                       className="px-3.5 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/25 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      <Truck className="w-3.5 h-3.5" /> Tạo đơn Điều phối
+                      <Truck className="w-3.5 h-3.5" /> {t('Tạo đơn Điều phối', 'Create Dispatch Order')}
                     </button>
                   )}
                 </div>
@@ -848,21 +860,21 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
           <div className="bg-white rounded-2xl border border-[#E6DDD1] p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-[#3B281A]">
-                3. So sánh Ahamove • Xanh SM • Sagawa • Toàn Nhất ({filteredEligible.length} phương án phù hợp)
+                {t(`3. So sánh Ahamove • Xanh SM • Sagawa • Toàn Nhất (${filteredEligible.length} phương án phù hợp)`, `3. Compare Ahamove • Xanh SM • Sagawa • Toàn Nhất (${filteredEligible.length} options)`)}
               </h3>
               <div className="flex flex-wrap gap-1">
-                {CARRIER_FILTER_TABS.map(t => (
+                {CARRIER_FILTER_TABS.map(tab => (
                   <button
-                    key={t.id}
+                    key={tab.id}
                     type="button"
-                    onClick={() => setCarrierFilter(t.id)}
+                    onClick={() => setCarrierFilter(tab.id)}
                     className={`px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
-                      carrierFilter === t.id
+                      carrierFilter === tab.id
                         ? 'bg-[#3B281A] text-white'
                         : 'bg-[#FAF7F2] text-[#6e5543] hover:bg-[#EFE7DC]'
                     }`}
                   >
-                    {t.label}
+                    {tab.labelEn ? t(tab.label, tab.labelEn) : tab.label}
                   </button>
                 ))}
               </div>
@@ -870,7 +882,7 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
 
             {filteredEligible.length === 0 ? (
               <div className="py-6 text-center text-xs text-[#6e5543]">
-                Không có phương án phù hợp trong bộ lọc này. Hãy kiểm tra lại kích thước kiện hoặc bỏ lọc hãng.
+                {t('Không có phương án phù hợp trong bộ lọc này. Hãy kiểm tra lại kích thước kiện hoặc bỏ lọc hãng.', 'No eligible options for this filter. Check item dimensions or clear carrier filter.')}
               </div>
             ) : (
               <div className="space-y-2 max-h-[540px] overflow-y-auto pr-0.5">
@@ -895,7 +907,7 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                             </span>
                             {opt.isRecommended && (
                               <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">
-                                Rẻ & Phù hợp nhất
+                                {t('Rẻ & Phù hợp nhất', 'Best Value')}
                               </span>
                             )}
                             {opt.highlightBadge && (
@@ -905,7 +917,7 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                             )}
                             {opt.isExcelBaseline && (
                               <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-900 text-[10px] font-bold">
-                                Mốc Excel cũ
+                                {t('Mốc Excel cũ', 'Excel Baseline')}
                               </span>
                             )}
                             {!opt.rushHourBanned && (opt.serviceType === 'VAN' || opt.serviceType === 'BIKE') && (
@@ -918,11 +930,11 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                             {selected && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />}
                             <span>{opt.name}</span>
                             {opt.vehicleCount > 1 && (
-                              <span className="text-amber-800">× {opt.vehicleCount} xe</span>
+                              <span className="text-amber-800">× {opt.vehicleCount} {t('xe', 'veh')}</span>
                             )}
                           </div>
                           <div className="text-[11px] text-[#6e5543] mt-0.5">
-                            Thùng: {opt.bayLabel} • Tải ≤ {opt.maxWeightKg} kg
+                            {t('Thùng:', 'Bay:')} {opt.bayLabel} • {t('Tải ≤', 'Max ≤')} {opt.maxWeightKg} kg
                           </div>
                         </div>
 
@@ -960,7 +972,7 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                   onClick={() => setShowIneligible(s => !s)}
                   className="w-full flex items-center justify-between text-[11px] font-semibold text-[#6e5543] hover:text-[#3B281A] cursor-pointer"
                 >
-                  <span>Loại trừ {evaluation.ineligibleOptions.length} phương án không vừa thùng / sai tuyến (xem lý do)</span>
+                  <span>{t(`Loại trừ ${evaluation.ineligibleOptions.length} phương án không vừa thùng / sai tuyến (xem lý do)`, `Excluded ${evaluation.ineligibleOptions.length} ineligible options (view reasons)`)}</span>
                   {showIneligible ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                 </button>
                 {showIneligible && (

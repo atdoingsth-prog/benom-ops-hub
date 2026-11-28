@@ -2,20 +2,22 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Camera, CheckCircle2, Eraser, Plus, Printer, Trash2, X } from 'lucide-react';
 import { apiGet, apiSend } from '../api';
 import { compressImageFile } from '../utils/imageCompress';
+import { useI18n } from '../i18n';
+import NumberInput from './NumberInput';
 
 const PKG_CHECKS = [
-  'Rách/móp góc thùng',
-  'Đứt băng keo niêm phong',
-  'Ướt nước/dính bẩn',
-  'Giao thiếu kiện',
-  'Rơi vỡ khi bốc dỡ',
+  { value: 'Rách/móp góc thùng', en: 'Torn/dented carton corners' },
+  { value: 'Đứt băng keo niêm phong', en: 'Broken sealing tape' },
+  { value: 'Ướt nước/dính bẩn', en: 'Water damaged / stained' },
+  { value: 'Giao thiếu kiện', en: 'Missing packages' },
+  { value: 'Rơi vỡ khi bốc dỡ', en: 'Dropped during unloading' },
 ];
 
 const EVIDENCE_CHECKS = [
-  'Ảnh xe / biển số',
-  'Ảnh bao bì bên ngoài',
-  'Ảnh / video cận cảnh lỗi',
-  'AWB có ghi chú lỗi',
+  { value: 'Ảnh xe / biển số', en: 'Truck / license plate photo' },
+  { value: 'Ảnh bao bì bên ngoài', en: 'Outer packaging photo' },
+  { value: 'Ảnh / video cận cảnh lỗi', en: 'Close-up defect photo/video' },
+  { value: 'AWB có ghi chú lỗi', en: 'AWB with damage remark' },
 ];
 
 interface Props {
@@ -27,6 +29,7 @@ interface Props {
 }
 
 export default function Bm04Modal({ initial, readOnly = false, onClose, onSaved, onPrint }: Props) {
+  const { t } = useI18n();
   const isEdit = Boolean(initial?.id);
   const [form, setForm] = useState({
     doc_date: initial?.doc_date || new Date().toISOString().slice(0, 10),
@@ -170,7 +173,7 @@ export default function Bm04Modal({ initial, readOnly = false, onClose, onSaved,
       onSaved();
       onClose();
     } catch (err: any) {
-      alert(err.message || 'Lỗi lưu BM-04');
+      alert(err.message || t('Lỗi lưu BM-04', 'Failed to save BM-04'));
     } finally {
       setSaving(false);
     }
@@ -181,9 +184,9 @@ export default function Bm04Modal({ initial, readOnly = false, onClose, onSaved,
       <form onSubmit={handleSave} className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[93vh] flex flex-col overflow-hidden border border-[#E6DDD1]">
         <div className="px-5 py-3.5 bg-[#9A2B26] text-white flex items-center justify-between">
           <div>
-            <div className="text-[11px] uppercase tracking-wider text-red-100">BM-04/SOP-SCM-03 • Claim Đền Bù 3PL (SLA 48h)</div>
+            <div className="text-[11px] uppercase tracking-wider text-red-100">{t('BM-04/SOP-SCM-03 • Claim Đền Bù 3PL (SLA 48h)', 'BM-04/SOP-SCM-03 • 3PL Carrier Claim (48h SLA)')}</div>
             <div className="font-bold text-base">
-              Biên Bản Sự Cố Giao Nhận Hàng Hóa {initial?.doc_no ? `• ${initial.doc_no}` : '(Mới)'}
+              {t('Biên Bản Sự Cố Giao Nhận Hàng Hóa', 'Carrier Delivery Incident Report')} {initial?.doc_no ? `• ${initial.doc_no}` : t('(Mới)', '(New)')}
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -200,7 +203,7 @@ export default function Bm04Modal({ initial, readOnly = false, onClose, onSaved,
                 })}
                 className="px-3 py-1.5 rounded-lg bg-white/20 text-xs font-semibold flex items-center gap-1 cursor-pointer"
               >
-                <Printer className="w-3.5 h-3.5" /> In A4
+                <Printer className="w-3.5 h-3.5" /> {t('In A4', 'Print A4')}
               </button>
             )}
             <button type="button" onClick={onClose} className="p-1 rounded hover:bg-white/15 cursor-pointer"><X className="w-5 h-5" /></button>
@@ -208,74 +211,74 @@ export default function Bm04Modal({ initial, readOnly = false, onClose, onSaved,
         </div>
 
         <div className="p-5 overflow-y-auto space-y-4 text-xs">
-          {loading && <div className="p-2 rounded bg-[#F8F4EC] text-[#6e5543]">Đang tải ảnh bằng chứng & chữ ký tài xế...</div>}
+          {loading && <div className="p-2 rounded bg-[#F8F4EC] text-[#6e5543]">{t('Đang tải ảnh bằng chứng & chữ ký tài xế...', 'Loading evidence photos & driver signature...')}</div>}
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="font-semibold text-[#6e5543]">Ngày lập</label>
+              <label className="font-semibold text-[#6e5543]">{t('Ngày lập', 'Report Date')}</label>
               <input disabled={readOnly} type="date" value={form.doc_date} onChange={e => setForm({ ...form, doc_date: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
             </div>
             <div>
-              <label className="font-semibold text-[#6e5543]">Đơn vị vận chuyển *</label>
+              <label className="font-semibold text-[#6e5543]">{t('Đơn vị vận chuyển *', '3PL Carrier *')}</label>
               <select disabled={readOnly} value={form.carrier} onChange={e => setForm({ ...form, carrier: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg bg-white font-semibold">
                 <option value="Ahamove">Ahamove</option>
                 <option value="Xanh SM">Xanh SM</option>
                 <option value="Sagawa">Sagawa</option>
                 <option value="247 Express">247 Express</option>
                 <option value="Nhất Tín Logistics">Nhất Tín Logistics</option>
-                <option value="Chành xe / Khác">Chành xe / Khác</option>
+                <option value="Chành xe / Khác">{t('Chành xe / Khác', 'Freight / Other')}</option>
               </select>
             </div>
             <div>
-              <label className="font-semibold text-[#6e5543]">Địa điểm lập biên bản</label>
+              <label className="font-semibold text-[#6e5543]">{t('Địa điểm lập biên bản', 'Incident Location')}</label>
               <select disabled={readOnly} value={form.location} onChange={e => setForm({ ...form, location: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg bg-white">
-                <option value="Kho DC 9005">Kho DC 9005</option>
+                <option value="Kho DC 9005">{t('Kho DC 9005', 'DC 9005 Warehouse')}</option>
                 <option value="Store 3001">Store 3001</option>
-                <option value="Địa chỉ giao hàng">Địa chỉ giao hàng</option>
+                <option value="Địa chỉ giao hàng">{t('Địa chỉ giao hàng', 'Delivery Address')}</option>
               </select>
             </div>
             <div>
-              <label className="font-semibold text-[#6e5543]">Mã đơn Benom</label>
+              <label className="font-semibold text-[#6e5543]">{t('Mã đơn Benom', 'benom Order ID')}</label>
               <input disabled={readOnly} value={form.invoice_no} onChange={e => setForm({ ...form, invoice_no: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg font-mono" />
             </div>
             <div>
-              <label className="font-semibold text-[#6e5543]">Mã vận đơn (AWB / Chuyến)</label>
+              <label className="font-semibold text-[#6e5543]">{t('Mã vận đơn (AWB / Chuyến)', 'Waybill / Trip No. (AWB)')}</label>
               <input disabled={readOnly} value={form.awb_no} onChange={e => setForm({ ...form, awb_no: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg font-mono" />
             </div>
             <div>
-              <label className="font-semibold text-[#6e5543]">Biển số xe</label>
+              <label className="font-semibold text-[#6e5543]">{t('Biển số xe', 'License Plate')}</label>
               <input disabled={readOnly} value={form.vehicle_plate} onChange={e => setForm({ ...form, vehicle_plate: e.target.value })} placeholder="51C-..." className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg font-mono" />
             </div>
             <div>
-              <label className="font-semibold text-[#6e5543]">Tên tài xế</label>
+              <label className="font-semibold text-[#6e5543]">{t('Tên tài xế', 'Driver Name')}</label>
               <input disabled={readOnly} value={form.driver_name} onChange={e => setForm({ ...form, driver_name: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
             </div>
             <div>
-              <label className="font-semibold text-[#6e5543]">SĐT tài xế</label>
+              <label className="font-semibold text-[#6e5543]">{t('SĐT tài xế', 'Driver Phone')}</label>
               <input disabled={readOnly} value={form.driver_phone} onChange={e => setForm({ ...form, driver_phone: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
             </div>
             <div>
-              <label className="font-semibold text-[#6e5543]">CCCD tài xế</label>
+              <label className="font-semibold text-[#6e5543]">{t('CCCD tài xế', 'Driver National ID')}</label>
               <input disabled={readOnly} value={form.driver_cccd} onChange={e => setForm({ ...form, driver_cccd: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg font-mono" />
             </div>
           </div>
 
           {/* Bao bì & Bằng chứng */}
           <div className="space-y-2">
-            <div className="font-bold text-[#3B281A]">II. Ngoại quan bao bì & Bằng chứng Claim</div>
+            <div className="font-bold text-[#3B281A]">{t('II. Ngoại quan bao bì & Bằng chứng Claim', 'II. Packaging Condition & Claim Evidence')}</div>
             <div className="flex flex-wrap gap-1.5">
               {PKG_CHECKS.map(opt => (
-                <label key={opt} className={`px-2 py-1 rounded-lg border cursor-pointer flex items-center gap-1 ${form.packaging_checks.includes(opt) ? 'bg-red-50 border-[#9A2B26] text-[#9A2B26] font-semibold' : 'bg-white border-[#D6BCA5]'}`}>
-                  <input disabled={readOnly} type="checkbox" checked={form.packaging_checks.includes(opt)} onChange={() => toggleArr('packaging_checks', opt)} className="accent-[#9A2B26]" />
-                  <span>{opt}</span>
+                <label key={opt.value} className={`px-2 py-1 rounded-lg border cursor-pointer flex items-center gap-1 ${form.packaging_checks.includes(opt.value) ? 'bg-red-50 border-[#9A2B26] text-[#9A2B26] font-semibold' : 'bg-white border-[#D6BCA5]'}`}>
+                  <input disabled={readOnly} type="checkbox" checked={form.packaging_checks.includes(opt.value)} onChange={() => toggleArr('packaging_checks', opt.value)} className="accent-[#9A2B26]" />
+                  <span>{t(opt.value, opt.en)}</span>
                 </label>
               ))}
             </div>
             <div className="flex flex-wrap gap-1.5">
               {EVIDENCE_CHECKS.map(opt => (
-                <label key={opt} className={`px-2 py-1 rounded-lg border cursor-pointer flex items-center gap-1 ${form.evidence_checks.includes(opt) ? 'bg-blue-50 border-[#224B85] text-[#224B85] font-semibold' : 'bg-white border-[#D6BCA5]'}`}>
-                  <input disabled={readOnly} type="checkbox" checked={form.evidence_checks.includes(opt)} onChange={() => toggleArr('evidence_checks', opt)} className="accent-[#224B85]" />
-                  <span>{opt}</span>
+                <label key={opt.value} className={`px-2 py-1 rounded-lg border cursor-pointer flex items-center gap-1 ${form.evidence_checks.includes(opt.value) ? 'bg-blue-50 border-[#224B85] text-[#224B85] font-semibold' : 'bg-white border-[#D6BCA5]'}`}>
+                  <input disabled={readOnly} type="checkbox" checked={form.evidence_checks.includes(opt.value)} onChange={() => toggleArr('evidence_checks', opt.value)} className="accent-[#224B85]" />
+                  <span>{t(opt.value, opt.en)}</span>
                 </label>
               ))}
             </div>
@@ -284,22 +287,22 @@ export default function Bm04Modal({ initial, readOnly = false, onClose, onSaved,
           {/* Bảng kê hàng tổn thất */}
           <div className="bg-[#FAF7F2] p-3.5 rounded-xl border border-[#E6DDD1] space-y-2">
             <div className="flex items-center justify-between">
-              <span className="font-bold text-[#3B281A]">Bảng kê hàng hóa hư hỏng / tổn thất</span>
+              <span className="font-bold text-[#3B281A]">{t('Bảng kê hàng hóa hư hỏng / tổn thất', 'Damaged Goods Itemized List')}</span>
               {!readOnly && (
                 <button
                   type="button"
                   onClick={() => setForm(p => ({ ...p, items: [...p.items, { barcode: '', product_name: '', qty_delivered: 1, qty_damaged: 1, damage_pct: 100, damage_desc: '' }] }))}
                   className="text-[#224B85] font-semibold flex items-center gap-0.5 cursor-pointer"
                 >
-                  <Plus className="w-3.5 h-3.5" /> Thêm dòng
+                  <Plus className="w-3.5 h-3.5" /> {t('Thêm dòng', 'Add row')}
                 </button>
               )}
             </div>
             {form.items.map((it, idx) => (
               <div key={idx} className="grid grid-cols-12 gap-1.5 items-center">
-                <input disabled={readOnly} placeholder="Tên sản phẩm" value={it.product_name} onChange={e => { const a = [...form.items]; a[idx].product_name = e.target.value; setForm({ ...form, items: a }); }} className="col-span-4 px-2 py-1.5 border border-[#D6BCA5] rounded bg-white" />
-                <input disabled={readOnly} placeholder="Mô tả tổn thất (trầy/gãy/rách nỉ...)" value={it.damage_desc} onChange={e => { const a = [...form.items]; a[idx].damage_desc = e.target.value; setForm({ ...form, items: a }); }} className="col-span-5 px-2 py-1.5 border border-[#D6BCA5] rounded bg-white" />
-                <input disabled={readOnly} type="number" min={1} title="SL hỏng" value={it.qty_damaged} onChange={e => { const a = [...form.items]; a[idx].qty_damaged = Number(e.target.value) || 1; setForm({ ...form, items: a }); }} className="col-span-2 px-1.5 py-1.5 border border-[#D6BCA5] rounded bg-white text-center font-bold text-[#9A2B26]" />
+                <input disabled={readOnly} placeholder={t('Tên sản phẩm', 'Product name')} value={it.product_name} onChange={e => { const a = [...form.items]; a[idx].product_name = e.target.value; setForm({ ...form, items: a }); }} className="col-span-4 px-2 py-1.5 border border-[#D6BCA5] rounded bg-white" />
+                <input disabled={readOnly} placeholder={t('Mô tả tổn thất (trầy/gãy/rách nỉ...)', 'Damage description (scratch/crack/tear...)')} value={it.damage_desc} onChange={e => { const a = [...form.items]; a[idx].damage_desc = e.target.value; setForm({ ...form, items: a }); }} className="col-span-5 px-2 py-1.5 border border-[#D6BCA5] rounded bg-white" />
+                <NumberInput disabled={readOnly} min={1} format={false} title={t('SL hỏng', 'Damaged qty')} value={it.qty_damaged} onChange={v => { const a = [...form.items]; a[idx].qty_damaged = Math.max(1, v || 1); setForm({ ...form, items: a }); }} className="col-span-2 px-1.5 py-1.5 border border-[#D6BCA5] rounded bg-white text-center font-bold text-[#9A2B26]" />
                 {!readOnly && (
                   <button type="button" onClick={() => setForm(p => ({ ...p, items: p.items.filter((_, i) => i !== idx) }))} className="col-span-1 flex justify-center text-[#9A2B26] cursor-pointer">
                     <X className="w-4 h-4" />
@@ -312,23 +315,23 @@ export default function Bm04Modal({ initial, readOnly = false, onClose, onSaved,
           {/* Claim & Đền bù */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-[#F8F4EC] p-3.5 rounded-xl border border-[#D6BCA5]">
             <div>
-              <label className="font-semibold text-[#6e5543]">Giá trị yêu cầu đền bù (VNĐ)</label>
-              <input disabled={readOnly} type="number" min={0} value={form.claim_amount} onChange={e => setForm({ ...form, claim_amount: Number(e.target.value) })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg bg-white font-bold text-[#9A2B26]" />
+              <label className="font-semibold text-[#6e5543]">{t('Giá trị yêu cầu đền bù (VNĐ)', 'Claimed Amount (VND)')}</label>
+              <NumberInput disabled={readOnly} min={0} value={form.claim_amount} onChange={v => setForm({ ...form, claim_amount: v })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg bg-white font-bold text-right text-[#9A2B26]" />
             </div>
             <div>
-              <label className="font-semibold text-[#6e5543]">Trạng thái Claim 3PL</label>
+              <label className="font-semibold text-[#6e5543]">{t('Trạng thái Claim 3PL', '3PL Claim Status')}</label>
               <select disabled={readOnly} value={form.claim_status} onChange={e => setForm({ ...form, claim_status: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg bg-white font-semibold">
-                <option value="Open">Mới lập (Hạn 48h)</option>
-                <option value="Claim Sent">Đã gửi hồ sơ Claim</option>
-                <option value="Compensated">3PL đã đền bù xong</option>
-                <option value="Rejected">Từ chối / Tự xử lý</option>
+                <option value="Open">{t('Mới lập (Hạn 48h)', 'Open (48h SLA)')}</option>
+                <option value="Claim Sent">{t('Đã gửi hồ sơ Claim', 'Claim Sent')}</option>
+                <option value="Compensated">{t('3PL đã đền bù xong', 'Compensated')}</option>
+                <option value="Rejected">{t('Từ chối / Tự xử lý', 'Rejected / Self-handled')}</option>
               </select>
             </div>
             <div>
-              <label className="font-semibold text-[#6e5543]">Tình trạng hàng hỏng</label>
+              <label className="font-semibold text-[#6e5543]">{t('Tình trạng hàng hỏng', 'Damaged Goods Disposition')}</label>
               <select disabled={readOnly} value={form.goods_disposition} onChange={e => setForm({ ...form, goods_disposition: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg bg-white">
-                <option value="Tạm giữ tại DC 9005 cách ly">Tạm giữ DC 9005 cách ly</option>
-                <option value="Bàn giao tài xế mang về kho ĐVVC">Bàn giao tài xế mang về kho ĐVVC</option>
+                <option value="Tạm giữ tại DC 9005 cách ly">{t('Tạm giữ DC 9005 cách ly', 'Quarantined at DC 9005')}</option>
+                <option value="Bàn giao tài xế mang về kho ĐVVC">{t('Bàn giao tài xế mang về kho ĐVVC', 'Handed to driver / 3PL hub')}</option>
               </select>
             </div>
           </div>
@@ -336,10 +339,10 @@ export default function Bm04Modal({ initial, readOnly = false, onClose, onSaved,
           {/* Photos & Driver Signature */}
           <div>
             <div className="flex items-center justify-between mb-1.5">
-              <span className="font-bold text-[#3B281A]">Ảnh hiện trường & AWB ({photos.length}/4)</span>
+              <span className="font-bold text-[#3B281A]">{t('Ảnh hiện trường & AWB', 'Scene & AWB Photos')} ({photos.length}/4)</span>
               {!readOnly && (
                 <label className="px-2.5 py-1 rounded-lg bg-[#F8F4EC] border border-[#D6BCA5] font-semibold cursor-pointer flex items-center gap-1">
-                  <Camera className="w-3.5 h-3.5" /> {compressing ? 'Đang nén...' : 'Chụp / Tải ảnh'}
+                  <Camera className="w-3.5 h-3.5" /> {compressing ? t('Đang nén...', 'Compressing...') : t('Chụp / Tải ảnh', 'Capture / Upload')}
                   <input type="file" accept="image/*" capture="environment" multiple className="hidden" onChange={onPhoto} />
                 </label>
               )}
@@ -362,10 +365,10 @@ export default function Bm04Modal({ initial, readOnly = false, onClose, onSaved,
 
           <div>
             <div className="flex items-center justify-between mb-1">
-              <span className="font-bold text-[#3B281A]">Chữ ký xác nhận của Tài xế / ĐVVC ngay tại hiện trường</span>
+              <span className="font-bold text-[#3B281A]">{t('Chữ ký xác nhận của Tài xế / ĐVVC ngay tại hiện trường', 'On-site Driver / 3PL Signature')}</span>
               {!readOnly && (
                 <button type="button" onClick={clearSig} className="text-[#9A2B26] flex items-center gap-1 hover:underline cursor-pointer">
-                  <Eraser className="w-3.5 h-3.5" /> Ký lại
+                  <Eraser className="w-3.5 h-3.5" /> {t('Ký lại', 'Clear')}
                 </button>
               )}
             </div>
@@ -383,10 +386,10 @@ export default function Bm04Modal({ initial, readOnly = false, onClose, onSaved,
         </div>
 
         <div className="px-5 py-3 bg-[#F8F4EC] border-t border-[#E6DDD1] flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg border border-[#D6BCA5] text-xs cursor-pointer">Đóng</button>
+          <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg border border-[#D6BCA5] text-xs cursor-pointer">{t('Đóng', 'Close')}</button>
           {!readOnly && (
             <button disabled={saving || compressing} type="submit" className="px-5 py-2 rounded-lg bg-[#9A2B26] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-60">
-              <CheckCircle2 className="w-4 h-4" /> {saving ? 'Đang lưu...' : 'Lưu Biên bản Sự cố BM-04'}
+              <CheckCircle2 className="w-4 h-4" /> {saving ? t('Đang lưu...', 'Saving...') : t('Lưu Biên bản Sự cố BM-04', 'Save Incident Report BM-04')}
             </button>
           )}
         </div>

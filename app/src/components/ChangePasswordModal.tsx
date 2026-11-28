@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Eye, EyeOff, KeyRound, X } from 'lucide-react';
 import { apiSend, setAuthToken } from '../api';
+import { useI18n } from '../i18n';
 
 interface Props {
   email: string;
@@ -9,6 +10,7 @@ interface Props {
 }
 
 export default function ChangePasswordModal({ email, onClose, onToast }: Props) {
+  const { t } = useI18n();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -20,15 +22,15 @@ export default function ChangePasswordModal({ email, onClose, onToast }: Props) 
     e.preventDefault();
     setError('');
     if (newPassword.length < 6) {
-      setError('Mật khẩu mới phải có tối thiểu 6 ký tự.');
+      setError(t('Mật khẩu mới phải có tối thiểu 6 ký tự.', 'New password must be at least 6 characters.'));
       return;
     }
     if (newPassword !== confirmPassword) {
-      setError('Xác nhận mật khẩu mới không khớp.');
+      setError(t('Xác nhận mật khẩu mới không khớp.', 'Password confirmation does not match.'));
       return;
     }
     if (newPassword === currentPassword) {
-      setError('Mật khẩu mới phải khác mật khẩu hiện tại.');
+      setError(t('Mật khẩu mới phải khác mật khẩu hiện tại.', 'New password must differ from current password.'));
       return;
     }
 
@@ -39,10 +41,10 @@ export default function ChangePasswordModal({ email, onClose, onToast }: Props) 
         new_password: newPassword,
       });
       if (res.token) setAuthToken(res.token);
-      onToast('Đã đổi mật khẩu thành công! Các phiên đăng nhập cũ trên thiết bị khác đã tự động đăng xuất.');
+      onToast(t('Đã đổi mật khẩu thành công! Các phiên đăng nhập cũ trên thiết bị khác đã tự động đăng xuất.', 'Password changed! Old sessions on other devices were signed out.'));
       onClose();
     } catch (err: any) {
-      setError(err.message || 'Không thể đổi mật khẩu');
+      setError(err.message || t('Không thể đổi mật khẩu', 'Failed to change password'));
     } finally {
       setSaving(false);
     }
@@ -54,7 +56,7 @@ export default function ChangePasswordModal({ email, onClose, onToast }: Props) 
         <div className="px-5 py-3.5 bg-[#3B281A] text-[#F8F4EC] flex items-center justify-between">
           <div className="flex items-center gap-2 font-bold text-sm">
             <KeyRound className="w-4 h-4 text-[#D6BCA5]" />
-            <span>Đổi mật khẩu cá nhân</span>
+            <span>{t('Đổi mật khẩu cá nhân', 'Change Personal Password')}</span>
           </div>
           <button type="button" onClick={onClose} className="p-1 rounded hover:bg-white/15 cursor-pointer">
             <X className="w-4 h-4" />
@@ -63,7 +65,7 @@ export default function ChangePasswordModal({ email, onClose, onToast }: Props) 
 
         <div className="p-5 space-y-3.5 text-xs">
           <div className="text-[#6e5543]">
-            Tài khoản: <strong className="text-[#3B281A] font-mono">{email}</strong>
+            {t('Tài khoản:', 'Account:')} <strong className="text-[#3B281A] font-mono">{email}</strong>
           </div>
 
           {error && (
@@ -73,7 +75,7 @@ export default function ChangePasswordModal({ email, onClose, onToast }: Props) 
           )}
 
           <div>
-            <label className="font-semibold text-[#6e5543]">Mật khẩu hiện tại *</label>
+            <label className="font-semibold text-[#6e5543]">{t('Mật khẩu hiện tại *', 'Current Password *')}</label>
             <div className="relative mt-1">
               <input
                 type={showPwd ? 'text' : 'password'}
@@ -87,7 +89,7 @@ export default function ChangePasswordModal({ email, onClose, onToast }: Props) 
                 type="button"
                 onClick={() => setShowPwd(v => !v)}
                 className="absolute right-2.5 top-2 text-[#6e5543] hover:text-[#3B281A] cursor-pointer"
-                title={showPwd ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                title={showPwd ? t('Ẩn mật khẩu', 'Hide') : t('Hiện mật khẩu', 'Show')}
               >
                 {showPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
@@ -95,7 +97,7 @@ export default function ChangePasswordModal({ email, onClose, onToast }: Props) 
           </div>
 
           <div>
-            <label className="font-semibold text-[#6e5543]">Mật khẩu mới (tối thiểu 6 ký tự) *</label>
+            <label className="font-semibold text-[#6e5543]">{t('Mật khẩu mới (tối thiểu 6 ký tự) *', 'New Password (min 6 chars) *')}</label>
             <input
               type={showPwd ? 'text' : 'password'}
               required
@@ -108,7 +110,7 @@ export default function ChangePasswordModal({ email, onClose, onToast }: Props) 
           </div>
 
           <div>
-            <label className="font-semibold text-[#6e5543]">Nhập lại mật khẩu mới *</label>
+            <label className="font-semibold text-[#6e5543]">{t('Nhập lại mật khẩu mới *', 'Confirm New Password *')}</label>
             <input
               type={showPwd ? 'text' : 'password'}
               required
@@ -123,14 +125,14 @@ export default function ChangePasswordModal({ email, onClose, onToast }: Props) 
 
         <div className="px-5 py-3 bg-[#F8F4EC] border-t border-[#E6DDD1] flex justify-end gap-2">
           <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg border border-[#D6BCA5] text-xs cursor-pointer">
-            Hủy
+            {t('Hủy', 'Cancel')}
           </button>
           <button
             disabled={saving}
             type="submit"
             className="px-4 py-2 rounded-lg bg-[#234E36] text-white text-xs font-semibold hover:bg-[#1b3d2a] cursor-pointer disabled:opacity-60"
           >
-            {saving ? 'Đang cập nhật...' : 'Lưu mật khẩu mới'}
+            {saving ? t('Đang cập nhật...', 'Updating...') : t('Lưu mật khẩu mới', 'Save New Password')}
           </button>
         </div>
       </form>

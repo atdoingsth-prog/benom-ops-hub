@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, ExternalLink, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { useI18n } from '../i18n';
 
 export interface GuideImageItem {
   index?: number;
@@ -27,6 +28,7 @@ interface Props {
 }
 
 export default function GuideLightboxModal({ guide, onClose }: Props) {
+  const { t } = useI18n();
   const images = guide.images || [];
   const [idx, setIdx] = useState(Math.min(Math.max(0, guide.initialIndex || 0), Math.max(0, images.length - 1)));
   const [zoomed, setZoomed] = useState(false);
@@ -77,7 +79,7 @@ export default function GuideLightboxModal({ guide, onClose }: Props) {
               title="Phóng to / Thu gọn"
             >
               {zoomed ? <ZoomOut className="w-3.5 h-3.5" /> : <ZoomIn className="w-3.5 h-3.5" />}
-              <span className="hidden sm:inline">{zoomed ? 'Vừa khung' : 'Phóng to'}</span>
+              <span className="hidden sm:inline">{zoomed ? t('Vừa khung', 'Fit') : t('Phóng to', 'Zoom In')}</span>
             </button>
             <a
               href={activeSrc}
@@ -85,10 +87,10 @@ export default function GuideLightboxModal({ guide, onClose }: Props) {
               rel="noreferrer"
               download={`${guide.handle || 'benom'}_${current.kind}.webp`}
               className="px-2.5 py-1.5 rounded-lg bg-[#D6BCA5] text-[#3B281A] hover:bg-[#e5d2c0] text-xs font-semibold flex items-center gap-1"
-              title="Mở / Tải ảnh gốc .webp"
+              title={t('Mở / Tải ảnh gốc .webp', 'Open / Download original .webp')}
             >
               <Download className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Ảnh gốc</span>
+              <span className="hidden sm:inline">{t('Ảnh gốc', 'Original')}</span>
             </a>
             {guide.source_url && (
               <a

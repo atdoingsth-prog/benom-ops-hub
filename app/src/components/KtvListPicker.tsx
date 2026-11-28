@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Lock, UserPlus, Users, X } from 'lucide-react';
 import { apiSend } from '../api';
+import { useI18n } from '../i18n';
 
 export interface KtvEntry {
   code: string;
@@ -30,11 +31,15 @@ export default function KtvListPicker({
   value,
   onChange,
   onStaffAdded,
-  label = 'Danh sách Kỹ thuật viên tham gia (ID — Họ tên)',
-  hint = 'Chọn xong KTV 1 sẽ tự động mở dòng KTV 2, KTV 3, KTV 4... (hỗ trợ không giới hạn số lượng KTV).',
+  label,
+  hint,
   disabled = false,
-  disabledReason = 'Khách hàng tự lắp đặt — Không cần gán Kỹ thuật viên và không được chọn danh sách KTV tham gia.',
+  disabledReason,
 }: Props) {
+  const { t } = useI18n();
+  const effectiveLabel = label ?? t('Danh sách Kỹ thuật viên tham gia (ID — Họ tên)', 'Assigned Technicians (ID — Full Name)');
+  const effectiveHint = hint ?? t('Chọn xong KTV 1 sẽ tự động mở dòng KTV 2, KTV 3, KTV 4... (hỗ trợ không giới hạn số lượng KTV).', 'Selecting Tech 01 automatically reveals Tech 02, 03, ... (unlimited technicians).');
+  const effectiveDisabledReason = disabledReason ?? t('Khách hàng tự lắp đặt — Không cần gán Kỹ thuật viên và không được chọn danh sách KTV tham gia.', 'Customer Self-Install — No technician assignment allowed.');
   const [addingAtIndex, setAddingAtIndex] = useState<number | null>(null);
   const [newCode, setNewCode] = useState('');
   const [newName, setNewName] = useState('');
@@ -127,13 +132,13 @@ export default function KtvListPicker({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="font-semibold text-[#6e5543] text-xs flex items-center gap-1.5">
             <Users className="w-3.5 h-3.5 text-[#6e5543]" />
-            <span>{label}</span>
+            <span>{effectiveLabel}</span>
           </div>
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#EFE7DC] text-[#6e5543] text-[10px] font-bold">
-            <Lock className="w-3 h-3" /> Không cần gán KTV
+            <Lock className="w-3 h-3" /> {t('Không cần gán KTV', 'No Tech Required')}
           </span>
         </div>
-        <div className="text-xs text-[#6e5543] italic">{disabledReason}</div>
+        <div className="text-xs text-[#6e5543] italic">{effectiveDisabledReason}</div>
       </div>
     );
   }
@@ -143,10 +148,10 @@ export default function KtvListPicker({
       <div className="flex items-center justify-between gap-2">
         <div className="font-semibold text-[#3B281A] text-xs flex items-center gap-1.5">
           <Users className="w-3.5 h-3.5 text-[#3B281A]" />
-          <span>{label}</span>
+          <span>{effectiveLabel}</span>
           {value.length > 0 && (
             <span className="px-2 py-0.5 rounded-full bg-[#3B281A] text-[#F8F4EC] text-[10px] font-bold">
-              {value.length} KTV
+              {value.length} {t('KTV', 'Techs')}
             </span>
           )}
         </div>
@@ -174,7 +179,7 @@ export default function KtvListPicker({
                   className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-[#D6BCA5] bg-white text-xs sm:text-sm text-[#2A1E15] font-medium"
                 >
                   <option value="">
-                    {idx === 0 ? '— Chọn ID & Tên KTV 01 —' : `+ Chọn thêm KTV ${String(idx + 1).padStart(2, '0')} (nếu cần hỗ trợ thêm)...`}
+                    {idx === 0 ? t('— Chọn ID & Tên KTV 01 —', '— Select Tech 01 (ID & Name) —') : t(`+ Chọn thêm KTV ${String(idx + 1).padStart(2, '0')} (nếu cần hỗ trợ thêm)...`, `+ Add Tech ${String(idx + 1).padStart(2, '0')} (optional)...`)}
                   </option>
                   {isCustomNotInList && entry && (
                     <option value={currentKey}>
@@ -190,14 +195,14 @@ export default function KtvListPicker({
                       </option>
                     );
                   })}
-                  <option value="__ADD_NEW__">＋ Thêm nhân sự / KTV mới (nhập ID & Tên)...</option>
+                  <option value="__ADD_NEW__">{t('＋ Thêm nhân sự / KTV mới (nhập ID & Tên)...', '＋ Add new Technician (ID & Name)...')}</option>
                 </select>
 
                 {entry && (
                   <button
                     type="button"
                     onClick={() => removeRow(idx)}
-                    title="Bỏ KTV này"
+                    title={t('Bỏ KTV này', 'Remove technician')}
                     className="p-2 rounded-lg text-[#9A2B26] hover:bg-red-50 cursor-pointer shrink-0"
                   >
                     <X className="w-4 h-4" />
@@ -209,25 +214,25 @@ export default function KtvListPicker({
               {addingAtIndex === idx && (
                 <div className="ml-0 sm:ml-[72px] p-3 rounded-lg bg-white border border-[#3B281A] space-y-2 text-xs">
                   <div className="font-bold text-[#3B281A] flex items-center gap-1">
-                    <UserPlus className="w-3.5 h-3.5 text-[#234E36]" /> Thêm nhanh nhân sự mới vào danh mục KTV
+                    <UserPlus className="w-3.5 h-3.5 text-[#234E36]" /> {t('Thêm nhanh nhân sự mới vào danh mục KTV', 'Quick-Add New Technician')}
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <input
                       value={newCode}
                       onChange={e => setNewCode(e.target.value)}
-                      placeholder="Mã NV / ID (VD: 260205)"
+                      placeholder={t('Mã NV / ID (VD: 260205)', 'Emp ID (e.g. 260205)')}
                       className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] font-mono"
                     />
                     <input
                       value={newName}
                       onChange={e => setNewName(e.target.value)}
-                      placeholder="Họ tên đầy đủ (VD: Nguyễn Hữu Hoàng Nam)"
+                      placeholder={t('Họ tên đầy đủ', 'Full Name')}
                       className="sm:col-span-2 px-2.5 py-1.5 rounded-lg border border-[#D6BCA5]"
                     />
                   </div>
                   <div className="flex justify-end gap-2">
                     <button type="button" onClick={() => setAddingAtIndex(null)} className="px-2.5 py-1 rounded border border-[#D6BCA5] cursor-pointer">
-                      Hủy
+                      {t('Hủy', 'Cancel')}
                     </button>
                     <button
                       type="button"
@@ -235,7 +240,7 @@ export default function KtvListPicker({
                       onClick={saveNewStaff}
                       className="px-3 py-1 rounded bg-[#234E36] text-white font-semibold cursor-pointer disabled:opacity-60"
                     >
-                      {savingNew ? 'Đang lưu...' : 'Lưu & Chọn ngay'}
+                      {savingNew ? t('Đang lưu...', 'Saving...') : t('Lưu & Chọn ngay', 'Save & Select')}
                     </button>
                   </div>
                 </div>
@@ -245,7 +250,7 @@ export default function KtvListPicker({
         })}
       </div>
 
-      <div className="text-[11px] text-[#6e5543]">{hint}</div>
+      <div className="text-[11px] text-[#6e5543]">{effectiveHint}</div>
     </div>
   );
 }

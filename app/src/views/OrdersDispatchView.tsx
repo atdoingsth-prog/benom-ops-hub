@@ -5,11 +5,14 @@ import {
 } from 'lucide-react';
 import { apiGet, apiGetPage, apiSend, AuthUser, fmtVnd, NavIntent, PrintDoc } from '../api';
 import KtvListPicker, { KtvEntry } from '../components/KtvListPicker';
+import NumberInput from '../components/NumberInput';
+import { useI18n } from '../i18n';
 
 const KtvFieldBoard = lazy(() => import('../components/KtvFieldBoard'));
 const HandoverModal = lazy(() => import('../components/HandoverModal'));
 const MergeModal = lazy(() => import('../components/MergeModal'));
 const ORDER_PAGE_SIZE = 60;
+const HANDOVER_PAGE_SIZE = 60;
 
 function formatKtvList(row: any): string {
   const noInstallMode = row.install_mode === 'Sản phẩm không cần lắp đặt';
@@ -50,6 +53,7 @@ interface Props {
 }
 
 export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate, navIntent, onConsumeIntent }: Props) {
+  const { t, tr } = useI18n();
   const canManageOrders = user.role === 'ADMIN' || user.role === 'EDITOR';
   const canHandover = user.role === 'ADMIN' || user.role === 'EDITOR' || user.role === 'KTV';
 
@@ -70,7 +74,12 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
   const [totalOrders, setTotalOrders] = useState(0);
   const [loadingMoreOrders, setLoadingMoreOrders] = useState(false);
   const [handovers, setHandovers] = useState<any[]>([]);
+  const [totalHandovers, setTotalHandovers] = useState(0);
+  const [loadingMoreHandovers, setLoadingMoreHandovers] = useState(false);
   const [handoversLoaded, setHandoversLoaded] = useState(false);
+  const [hoQ, setHoQ] = useState('');
+  const [hoDocType, setHoDocType] = useState('');
+  const [hoStatus, setHoStatus] = useState('');
   const [staff, setStaff] = useState<any[]>([]);
   const [q, setQ] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -124,7 +133,8 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
     try {
       const lim = subTab === 'orders' ? ORDER_PAGE_SIZE : 100;
       const { data, total } = await apiGetPage(
-        `/api/orders?q=${encodeURIComponent(q)}&status=${encodeURIComponent(statusFilter)}&limit=${lim}&offset=${offset}`
+        `/api/orders?q=${encodeURIComponent(q)}&status=${encodeURIComponent(statusFilter)}&limit=${lim}&offset=${offset}`,
+        { cacheMs: 25000 }
       );
       setOrders(prev => (append ? [...prev, ...data] : data));
       setTotalOrders(total);
@@ -135,31 +145,39 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
     }
   };
 
-  const loadHandovers = async () => {
+  const loadHandovers = async (offset = 0, append = false) => {
+    if (append) setLoadingMoreHandovers(true);
     try {
-      setHandovers(await apiGet('/api/handovers'));
+      const { data, total } = await apiGetPage(
+        `/api/handovers?q=${encodeURIComponent(hoQ)}&doc_type=${encodeURIComponent(hoDocType)}&status=${encodeURIComponent(hoStatus)}&limit=${HANDOVER_PAGE_SIZE}&offset=${offset}`,
+        { cacheMs: 20000 }
+      );
+      setHandovers(prev => (append ? [...prev, ...data] : data));
+      setTotalHandovers(total);
       setHandoversLoaded(true);
     } catch (e: any) {
       onToast(e.message, 'err');
+    } finally {
+      if (append) setLoadingMoreHandovers(false);
     }
   };
 
   const loadData = async () => {
     if (subTab === 'handovers') {
-      await loadHandovers();
+      await loadHandovers(0, false);
     } else {
       await loadOrders(0, false);
-      if (handoversLoaded) loadHandovers();
+      if (handoversLoaded) loadHandovers(0, false);
     }
   };
 
   useEffect(() => {
     if (subTab === 'handovers') {
-      if (!handoversLoaded) loadHandovers();
+      loadHandovers(0, false);
     } else {
       loadOrders(0, false);
     }
-  }, [subTab, statusFilter]);
+  }, [subTab, statusFilter, hoDocType, hoStatus]);
 
   // Cross-module deep-link consumer: immediately opens HandoverModal or EditOrderModal
   useEffect(() => {
@@ -469,22 +487,17 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
     try {
       const existingId = o.handovers?.[0]?.id;
       if (existingId) {
-        const found = handovers.find(h => h.id === existingId);
-        if (found) {
-          setActiveHandover(found);
-          return;
-        }
         const full = await apiGet(`/api/handovers/${existingId}`);
         setActiveHandover(full);
         return;
       }
       if (!canHandover) {
-        onToast('Đơn hàng này chưa có biên bản bàn giao.', 'err');
+        onToast(t('Đơn hàng này chưa có biên bản bàn giao.', 'This order has no handover sheet yet.'), 'err');
         return;
       }
       const docType = preferredDocType || (o.require_install ? 'BM-01' : 'BM-05');
       const res = await apiSend(`/api/orders/${o.id}/generate-handover`, 'POST', { doc_type: docType });
-      onToast(`Đã tạo ${res.doc_type} số ${res.doc_no}!`);
+      onToast(t(`Đã tạo ${res.doc_type} số ${res.doc_no}!`, `Created ${res.doc_type} #${res.doc_no}!`));
       const full = await apiGet(`/api/handovers/${res.id}`);
       await loadData();
       setActiveHandover(full);
@@ -498,8 +511,8 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-[#3B281A]">Điều Phối Đơn Hàng, Lịch KTV & Bàn Giao (BM-01/05)</h1>
-          <p className="text-xs text-[#6e5543]">Chế độ KTV 4G Hiện trường, Lịch Điều phối gom tuyến theo quận, khóa an toàn ≥ 25 kg (2 KTV) & ký BM-01/05 + CSAT.</p>
+          <h1 className="text-2xl font-bold text-[#3B281A]">{t('Điều Phối Đơn Hàng, Lịch KTV & Bàn Giao (BM-01/05)', 'Order Dispatch, Tech Schedule & Handover (BM-01/05)')}</h1>
+          <p className="text-xs text-[#6e5543]">{t('Chế độ KTV 4G Hiện trường, Lịch Điều phối gom tuyến theo quận, khóa an toàn ≥ 25 kg (2 KTV) & ký BM-01/05 + CSAT.', 'Mobile 4G Field Mode, district route clustering, >= 25 kg 2-Tech safety lock, & BM-01/05 e-sign + CSAT.')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex flex-wrap bg-[#EFE7DC] p-1 rounded-lg gap-0.5">
@@ -507,34 +520,34 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
               onClick={() => setSubTab('ktv_today')}
               className={`px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subTab === 'ktv_today' ? 'bg-[#234E36] text-white' : 'text-[#3B281A]'}`}
             >
-              <Smartphone className="w-3.5 h-3.5" /> KTV Hiện trường
+              <Smartphone className="w-3.5 h-3.5" /> {t('KTV Hiện trường', 'Field Tech')}
             </button>
             <button
               onClick={() => setSubTab('schedule')}
               className={`px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subTab === 'schedule' ? 'bg-[#224B85] text-white' : 'text-[#3B281A]'}`}
             >
-              <Calendar className="w-3.5 h-3.5" /> Lịch ĐP
+              <Calendar className="w-3.5 h-3.5" /> {t('Lịch ĐP', 'Schedule')}
             </button>
             <button
               onClick={() => setSubTab('orders')}
               className={`px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subTab === 'orders' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
             >
-              <Truck className="w-3.5 h-3.5" /> Đơn hàng {totalOrders > 0 ? `(${totalOrders})` : ''}
+              <Truck className="w-3.5 h-3.5" /> {t('Đơn hàng', 'Orders')} {totalOrders > 0 ? `(${totalOrders})` : ''}
             </button>
             <button
               onClick={() => setSubTab('handovers')}
               className={`px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subTab === 'handovers' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
             >
-              <ClipboardCheck className="w-3.5 h-3.5" /> Biên bản {handoversLoaded ? `(${handovers.length})` : ''}
+              <ClipboardCheck className="w-3.5 h-3.5" /> {t('Biên bản', 'Handovers')} {handoversLoaded ? `(${totalHandovers || handovers.length})` : ''}
             </button>
           </div>
           {onNavigate && (
             <button
               onClick={() => onNavigate('delivery3pl', { subTab: 'quote' })}
               className="px-3 py-2 rounded-lg border border-amber-700 text-amber-900 bg-amber-50 text-xs font-semibold flex items-center gap-1.5 hover:bg-amber-100 cursor-pointer"
-              title="Mở công cụ tính phí & báo giá Ahamove / Xanh SM / CPN"
+              title={t('Mở công cụ tính phí & báo giá Ahamove / Xanh SM / CPN', 'Open Shipping Fee & Quote Calculator')}
             >
-              <Truck className="w-4 h-4" /> Tính phí Ship
+              <Truck className="w-4 h-4" /> {t('Tính phí Ship', 'Shipping Quote')}
             </button>
           )}
           {canManageOrders && (
@@ -542,15 +555,15 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
               <button
                 onClick={() => setShowMergeOrders(true)}
                 className="px-3 py-2 rounded-lg border border-purple-700 text-purple-900 bg-purple-50 text-xs font-semibold flex items-center gap-1.5 hover:bg-purple-100 cursor-pointer"
-                title="Gộp nhiều bill của cùng 1 khách giao chung chuyến"
+                title={t('Gộp nhiều bill của cùng 1 khách giao chung chuyến', 'Merge multiple customer invoices into 1 trip')}
               >
-                <GitMerge className="w-4 h-4" /> Gộp đơn
+                <GitMerge className="w-4 h-4" /> {t('Gộp đơn', 'Merge Orders')}
               </button>
               <button
                 onClick={() => { ensureStaffLoaded(); setShowNewOrder(true); }}
                 className="px-3.5 py-2 rounded-lg bg-[#3B281A] text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-[#563C28] cursor-pointer"
               >
-                <Plus className="w-4 h-4" /> Tạo đơn mới
+                <Plus className="w-4 h-4" /> {t('Tạo đơn mới', 'New Order')}
               </button>
             </>
           )}
@@ -558,7 +571,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
       </div>
 
       {(subTab === 'ktv_today' || subTab === 'schedule') ? (
-        <Suspense fallback={<div className="p-8 text-center text-xs text-[#6e5543]">Đang tải lịch điều phối KTV...</div>}>
+        <Suspense fallback={<div className="p-8 text-center text-xs text-[#6e5543]">{t('Đang tải lịch điều phối KTV...', 'Loading tech dispatch board...')}</div>}>
           <KtvFieldBoard
             mode={subTab}
             user={user}
@@ -579,7 +592,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
               <input
                 value={q}
                 onChange={e => setQ(e.target.value)}
-                placeholder="Tìm Mã hóa đơn, Khách hàng, SĐT, Mã vận đơn..."
+                placeholder={t('Tìm Mã hóa đơn, Khách hàng, SĐT, Mã vận đơn...', 'Search Invoice No., Customer, Phone, AWB...')}
                 className="w-full pl-9 pr-3 py-2 rounded-lg border border-[#D6BCA5] bg-white text-xs"
               />
             </div>
@@ -588,14 +601,14 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
               onChange={e => setStatusFilter(e.target.value)}
               className="px-3 py-2 rounded-lg border border-[#D6BCA5] bg-white text-xs font-medium"
             >
-              <option value="">Tất cả trạng thái</option>
-              <option value="New">Mới tạo (New)</option>
-              <option value="In Transit">Đang giao (In Transit)</option>
-              <option value="Done">Hoàn tất (Done)</option>
-              <option value="Cancelled">Đã hủy (Cancelled)</option>
-              <option value="Merged">Đã gộp vào đơn khác (Merged)</option>
+              <option value="">{t('Tất cả trạng thái', 'All Statuses')}</option>
+              <option value="New">{t('Mới tạo (New)', 'New')}</option>
+              <option value="In Transit">{t('Đang giao (In Transit)', 'In Transit')}</option>
+              <option value="Done">{t('Hoàn tất (Done)', 'Done')}</option>
+              <option value="Cancelled">{t('Đã hủy (Cancelled)', 'Cancelled')}</option>
+              <option value="Merged">{t('Đã gộp vào đơn khác (Merged)', 'Merged')}</option>
             </select>
-            <button type="submit" className="px-4 py-2 rounded-lg bg-[#3B281A] text-white text-xs font-semibold cursor-pointer">Lọc</button>
+            <button type="submit" className="px-4 py-2 rounded-lg bg-[#3B281A] text-white text-xs font-semibold cursor-pointer">{t('Lọc', 'Filter')}</button>
           </form>
 
           {/* Orders Table */}
@@ -604,12 +617,12 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
               <table className="w-full text-xs text-left">
                 <thead>
                   <tr className="bg-[#F8F4EC] border-b border-[#E6DDD1] text-[#6e5543]">
-                    <th className="py-2.5 px-3">Hóa đơn / Ngày</th>
-                    <th className="py-2.5 px-3">Khách hàng</th>
-                    <th className="py-2.5 px-3">Sản phẩm</th>
-                    <th className="py-2.5 px-3">Vận chuyển & KTV</th>
-                    <th className="py-2.5 px-2 text-center">Trạng thái</th>
-                    <th className="py-2.5 px-3 text-right">Thao tác nhanh</th>
+                    <th className="py-2.5 px-3">{t('Hóa đơn / Ngày', 'Invoice / Date')}</th>
+                    <th className="py-2.5 px-3">{t('Khách hàng', 'Customer')}</th>
+                    <th className="py-2.5 px-3">{t('Sản phẩm', 'Products')}</th>
+                    <th className="py-2.5 px-3">{t('Vận chuyển & KTV', 'Carrier & Techs')}</th>
+                    <th className="py-2.5 px-2 text-center">{t('Trạng thái', 'Status')}</th>
+                    <th className="py-2.5 px-3 text-right">{t('Thao tác nhanh', 'Quick Actions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F0E9DF]">
@@ -621,14 +634,14 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                             type="button"
                             onClick={() => onNavigate?.('delivery3pl', { open3plSlipNo: o.invoice_no })}
                             className="font-mono hover:text-[#224B85] hover:underline cursor-pointer text-left"
-                            title="Mở pop-up Chi tiết POS & 3PL"
+                            title={t('Mở pop-up Chi tiết POS & 3PL', 'Open POS & 3PL Detail Modal')}
                           >
                             {o.invoice_no}
                           </button>
                           {o.merged_invoices && (
                             <span
                               className="px-1.5 py-0.5 rounded-full bg-purple-100 text-purple-900 text-[10px] font-bold inline-flex items-center gap-0.5"
-                              title={`Đã gộp bill: ${o.merged_invoices}`}
+                              title={`${t('Đã gộp bill:', 'Merged invoices:')} ${o.merged_invoices}`}
                             >
                               <GitMerge className="w-2.5 h-2.5" /> +{o.merged_invoices.split(',').filter(Boolean).length}
                             </span>
@@ -636,7 +649,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                         </div>
                         {o.merged_invoices && (
                           <div className="text-[10px] font-mono text-purple-800 truncate max-w-[175px]" title={o.merged_invoices}>
-                            Gộp: {o.merged_invoices}
+                            {t('Gộp:', 'Merged:')} {o.merged_invoices}
                           </div>
                         )}
                         <div className="text-[11px] text-[#6e5543]">
@@ -654,7 +667,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                                     ? 'bg-emerald-50 text-[#234E36] border-emerald-200'
                                     : 'bg-blue-50 text-[#224B85] border-blue-200'
                                 }`}
-                                title={`Mở phiếu kho ${ws.slip_no} (${ws.status})`}
+                                title={t(`Mở phiếu kho ${ws.slip_no} (${ws.status})`, `Open slip ${ws.slip_no} (${ws.status})`)}
                               >
                                 {ws.slip_no}
                               </button>
@@ -665,7 +678,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                       <td className="py-2.5 px-3 max-w-[200px]">
                         <div className="font-semibold text-[#3B281A] truncate">{o.customer_name}</div>
                         <div className="text-[11px] text-[#6e5543]">
-                          {o.customer_phone} • {o.region} {o.is_stairs ? '• Thang bộ (1.2x)' : ''}
+                          {o.customer_phone} • {o.region} {o.is_stairs ? t('• Thang bộ (1.2x)', '• Stairs (1.2x)') : ''}
                         </div>
                       </td>
                       <td className="py-2.5 px-3 max-w-[270px]">
@@ -682,10 +695,10 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                             </div>
                           );
                         })}
-                        {o.items?.length > 3 && <div className="text-[10px] text-[#6e5543]">+{o.items.length - 3} sản phẩm khác</div>}
+                        {o.items?.length > 3 && <div className="text-[10px] text-[#6e5543]">+{o.items.length - 3} {t('sản phẩm khác', 'more items')}</div>}
                         {o.requires_two_ktv && (
                           <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-red-50 text-[#9A2B26] text-[10px] font-bold">
-                            ≥ 25 kg • Cần 2 KTV
+                            {t('≥ 25 kg • Cần 2 KTV', '≥ 25 kg • 2 Techs Req.')}
                           </span>
                         )}
                       </td>
@@ -693,8 +706,8 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                         <div className="font-medium text-[#224B85]">{o.carrier || '—'} {o.shipping_fee_3pl ? `(${fmtVnd(o.shipping_fee_3pl)})` : ''}</div>
                         <div className="text-[11px] text-[#6e5543] leading-snug">
                           {o.require_install || (o.ktvs?.length > 0)
-                            ? `KTV (${o.ktvs?.length || 0}): ${formatKtvList(o)}`
-                            : 'Giao không lắp'}
+                            ? `KTV (${o.ktvs?.length || 0}): ${tr(formatKtvList(o))}`
+                            : t('Giao không lắp', 'Delivery only')}
                         </div>
                       </td>
                       <td className="py-2.5 px-2 text-center">
@@ -704,7 +717,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                           o.status === 'Done' ? 'bg-emerald-50 text-[#234E36]' :
                           o.status === 'In Transit' ? 'bg-blue-50 text-[#224B85]' : 'bg-amber-50 text-amber-800'
                         }`}>
-                          {o.status}
+                          {tr(o.status)}
                         </span>
                       </td>
                       <td className="py-2.5 px-3 text-right whitespace-nowrap space-x-1">
@@ -712,7 +725,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                           <button
                             onClick={() => openEditOrder(o)}
                             className="p-1.5 rounded bg-white border border-[#D6BCA5] text-[#3B281A] hover:bg-[#F8F4EC] cursor-pointer align-middle"
-                            title="Sửa đơn hàng (điểm lấy hàng, sản phẩm, km, 3PL, KTV)"
+                            title={t('Sửa đơn hàng (điểm lấy hàng, sản phẩm, km, 3PL, KTV)', 'Edit order (pickup WH, items, km, 3PL, techs)')}
                           >
                             <Edit3 className="w-3.5 h-3.5" />
                           </button>
@@ -721,7 +734,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                           <button
                             onClick={() => deleteOrder(o)}
                             className="p-1.5 rounded bg-red-50 border border-red-200 text-[#9A2B26] hover:bg-red-100 cursor-pointer align-middle"
-                            title="Xóa đơn hàng"
+                            title={t('Xóa đơn hàng', 'Delete order')}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -730,7 +743,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                           <button
                             onClick={() => genXk(o)}
                             className="px-2 py-1 rounded bg-[#F8F4EC] border border-[#D6BCA5] text-[#3B281A] hover:bg-[#efe6d8] text-[11px] font-semibold cursor-pointer align-middle"
-                            title="Tạo phiếu xuất kho Toàn Nhất 9005"
+                            title={t('Tạo phiếu xuất kho Toàn Nhất 9005', 'Generate Toàn Nhất 9005 Outbound Slip')}
                           >
                             <FileOutput className="w-3 h-3 inline mr-0.5" /> XK 9005
                           </button>
@@ -743,7 +756,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                                 ? 'bg-emerald-50 border border-[#234E36] text-[#234E36] hover:bg-emerald-100'
                                 : 'bg-amber-50 border border-amber-400 text-amber-900 hover:bg-amber-100'
                             }`}
-                            title="Mở biên bản đã tạo"
+                            title={t('Mở biên bản đã tạo', 'Open existing handover')}
                           >
                             {o.handovers[0].status === 'Completed' ? '✓ ' : ''}{o.handovers[0].doc_no}
                           </button>
@@ -755,7 +768,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                             + {o.require_install ? 'BM-01' : 'BM-05'}
                           </button>
                         ) : (
-                          <span className="text-[10px] text-[#6e5543]">Chưa có BB</span>
+                          <span className="text-[10px] text-[#6e5543]">{t('Chưa có BB', 'No doc')}</span>
                         )}
                       </td>
                     </tr>
@@ -765,76 +778,179 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
             </div>
             {orders.length < totalOrders && (
               <div className="p-3 bg-[#FAF7F2] border-t border-[#E6DDD1] flex items-center justify-between text-xs">
-                <span className="text-[#6e5543]">Đang hiển thị <strong>{orders.length}</strong> / {totalOrders} đơn hàng</span>
+                <span className="text-[#6e5543]">{t('Đang hiển thị', 'Showing')} <strong>{orders.length}</strong> / {totalOrders} {t('đơn hàng', 'orders')}</span>
                 <button
                   disabled={loadingMoreOrders}
                   onClick={() => loadOrders(orders.length, true)}
                   className="px-4 py-1.5 rounded-lg bg-[#3B281A] text-white font-semibold hover:bg-[#563C28] cursor-pointer disabled:opacity-60"
                 >
-                  {loadingMoreOrders ? 'Đang tải...' : `Tải thêm ${Math.min(ORDER_PAGE_SIZE, totalOrders - orders.length)} đơn cũ`}
+                  {loadingMoreOrders ? t('Đang tải...', 'Loading...') : `${t('Tải thêm', 'Load')} ${Math.min(ORDER_PAGE_SIZE, totalOrders - orders.length)} ${t('đơn cũ', 'more orders')}`}
                 </button>
               </div>
             )}
           </div>
         </>
       ) : (
-        /* HANDOVERS (BM-01 / BM-05 Mobile Cards) */
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {handovers.map(h => (
-            <div key={h.id} className="bg-white rounded-xl p-4 border border-[#E6DDD1] flex flex-col justify-between gap-3 shadow-xs">
-              <div>
-                <div className="flex items-center justify-between">
-                  <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${h.doc_type === 'BM-01' ? 'bg-[#3B281A] text-white' : 'bg-[#224B85] text-white'}`}>
-                    {h.doc_type} • {h.doc_no}
-                  </span>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${h.status === 'Completed' ? 'bg-emerald-50 text-[#234E36]' : 'bg-amber-50 text-amber-800'}`}>
-                    {h.status === 'Completed' ? 'Đã nghiệm thu' : 'Chờ ký hiện trường'}
-                  </span>
-                </div>
-                <div className="font-bold text-[#3B281A] mt-2">{h.customer_name}</div>
-                <div className="text-xs text-[#6e5543]">
-                  {h.customer_phone} •{' '}
-                  <button
-                    type="button"
-                    onClick={() => onNavigate?.('delivery3pl', { open3plSlipNo: h.invoice_no })}
-                    className="font-mono text-[#224B85] hover:underline cursor-pointer"
-                    title="Xem chi tiết POS & 3PL"
-                  >
-                    ĐH {h.invoice_no}
-                  </button>
-                </div>
-                <div className="text-xs text-[#6e5543] mt-1 line-clamp-2">{h.address}</div>
-                <div className="text-[11px] text-[#3B281A] mt-2 leading-snug">
-                  <strong>KTV ({h.ktvs?.length || 0}):</strong> {formatKtvList(h)}
-                </div>
-                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px]">
-                  {h.has_signature ? <span className="text-[#234E36] font-semibold">✓ Đã ký</span> : null}
-                  {h.has_photos ? <span className="text-[#224B85] font-semibold">📷 Có ảnh</span> : null}
-                  {h.csat_rating > 0 && (
-                    <span className="flex items-center gap-0.5 text-amber-600 font-semibold">
-                      <Star className="w-3.5 h-3.5 fill-amber-500" /> {h.csat_rating}/5
-                    </span>
-                  )}
-                </div>
-              </div>
-              <div className="flex items-center gap-2 pt-2 border-t border-[#EFE7DC]">
-                <button
-                  onClick={() => { ensureStaffLoaded(); setActiveHandover(h); }}
-                  className="flex-1 py-2 rounded-lg bg-[#234E36] text-white text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-[#1b3d2a] cursor-pointer"
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5" /> {!canHandover ? 'Xem chi tiết' : h.status === 'Completed' ? 'Xem / Sửa biên bản' : 'Mở ký hiện trường'}
-                </button>
-                <button
-                  onClick={() => printHandover(h)}
-                  className="px-3 py-2 rounded-lg border border-[#D6BCA5] text-[#3B281A] text-xs font-semibold hover:bg-[#F8F4EC] cursor-pointer"
-                  title="In bản A4 PDF"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                </button>
-              </div>
+        /* HANDOVERS (BM-01 / BM-05 Vertical List Table matching Orders) */
+        <>
+          <form onSubmit={e => { e.preventDefault(); loadHandovers(0, false); }} className="flex flex-wrap gap-2">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="w-4 h-4 text-[#6e5543] absolute left-3 top-2.5" />
+              <input
+                value={hoQ}
+                onChange={e => setHoQ(e.target.value)}
+                placeholder={t('Tìm Số biên bản, Mã ĐH, Khách hàng, SĐT, Địa chỉ...', 'Search Doc No., Invoice, Customer, Phone, Address...')}
+                className="w-full pl-9 pr-3 py-2 rounded-lg border border-[#D6BCA5] bg-white text-xs"
+              />
             </div>
-          ))}
-        </div>
+            <select
+              value={hoDocType}
+              onChange={e => setHoDocType(e.target.value)}
+              className="px-3 py-2 rounded-lg border border-[#D6BCA5] bg-white text-xs font-medium"
+            >
+              <option value="">{t('Tất cả loại biểu mẫu', 'All Doc Types')}</option>
+              <option value="BM-01">BM-01 ({t('Bàn giao & Lắp đặt', 'Delivery & Install')})</option>
+              <option value="BM-05">BM-05 ({t('Phiếu giao hàng', 'Delivery Note')})</option>
+            </select>
+            <select
+              value={hoStatus}
+              onChange={e => setHoStatus(e.target.value)}
+              className="px-3 py-2 rounded-lg border border-[#D6BCA5] bg-white text-xs font-medium"
+            >
+              <option value="">{t('Tất cả trạng thái', 'All Statuses')}</option>
+              <option value="Pending">{t('Chờ ký hiện trường (Pending)', 'Pending Sign-off')}</option>
+              <option value="Completed">{t('Đã nghiệm thu (Completed)', 'Completed')}</option>
+            </select>
+            <button type="submit" className="px-4 py-2 rounded-lg bg-[#3B281A] text-white text-xs font-semibold cursor-pointer">
+              {t('Lọc', 'Filter')}
+            </button>
+          </form>
+
+          <div className="bg-white rounded-xl border border-[#E6DDD1] overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead>
+                  <tr className="bg-[#F8F4EC] border-b border-[#E6DDD1] text-[#6e5543]">
+                    <th className="py-2.5 px-3">{t('Biên bản / Ngày', 'Handover / Date')}</th>
+                    <th className="py-2.5 px-3">{t('Hóa đơn & Khách hàng', 'Invoice & Customer')}</th>
+                    <th className="py-2.5 px-3">{t('Địa chỉ & Sản phẩm', 'Address & Items')}</th>
+                    <th className="py-2.5 px-3">{t('KTV & Nghiệm thu', 'Techs & Sign-off')}</th>
+                    <th className="py-2.5 px-2 text-center">{t('Trạng thái', 'Status')}</th>
+                    <th className="py-2.5 px-3 text-right">{t('Thao tác', 'Actions')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F0E9DF]">
+                  {handovers.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-10 text-center text-[#6e5543]">
+                        {t('Chưa có biên bản bàn giao nào khớp bộ lọc.', 'No handover records match the current filters.')}
+                      </td>
+                    </tr>
+                  ) : (
+                    handovers.map(h => (
+                      <tr key={h.id} className="hover:bg-[#FAF7F2]">
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <div className="flex items-center gap-1.5">
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${h.doc_type === 'BM-01' ? 'bg-[#3B281A] text-white' : 'bg-[#224B85] text-white'}`}>
+                              {h.doc_type}
+                            </span>
+                            <span className="font-mono font-bold text-[#3B281A]">{h.doc_no}</span>
+                          </div>
+                          <div className="text-[11px] text-[#6e5543] mt-0.5 flex items-center gap-1.5">
+                            <span>{h.handover_date || (h.created_at || '').slice(0, 10) || '—'}</span>
+                            {h.warehouse_code && (
+                              <span className={`px-1 rounded border text-[9px] font-mono font-bold ${WAREHOUSE_BADGE[h.warehouse_code] || 'bg-gray-100 text-gray-700 border-gray-200'}`}>
+                                {h.warehouse_code}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 max-w-[220px]">
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => onNavigate?.('delivery3pl', { open3plSlipNo: h.invoice_no })}
+                              className="font-mono font-bold text-[#224B85] hover:underline cursor-pointer text-left"
+                              title={t('Xem chi tiết POS & 3PL', 'View POS & 3PL details')}
+                            >
+                              {h.invoice_no || '—'}
+                            </button>
+                            {h.merged_invoices && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-purple-100 text-purple-900 text-[9px] font-bold">
+                                +{h.merged_invoices.split(',').filter(Boolean).length}
+                              </span>
+                            )}
+                          </div>
+                          <div className="font-semibold text-[#3B281A] truncate">{h.customer_name || '—'}</div>
+                          {h.customer_phone && <div className="text-[11px] text-[#6e5543] font-mono">{h.customer_phone}</div>}
+                        </td>
+                        <td className="py-2.5 px-3 max-w-[270px]">
+                          <div className="text-[#3B281A] truncate" title={h.address}>{h.address || '—'}</div>
+                          <div className="text-[11px] text-[#6e5543] mt-0.5 truncate">
+                            <span className="font-medium text-[#3B281A]">{tr(h.install_mode || '')}</span>
+                            {h.items_count > 0 && ` • ${h.items_count} ${t('món', 'items')}`}
+                          </div>
+                          {h.items_summary && (
+                            <div className="text-[10px] text-[#6e5543] truncate" title={h.items_summary}>
+                              {h.items_summary}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 max-w-[220px]">
+                          <div className="text-[11px] text-[#3B281A] leading-snug">
+                            <strong>KTV ({h.ktvs?.length || 0}):</strong> {tr(formatKtvList(h))}
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
+                            {h.has_signature ? <span className="text-[#234E36] font-semibold">✓ {t('Đã ký', 'Signed')}</span> : null}
+                            {h.has_photos ? <span className="text-[#224B85] font-semibold">📷 {t('Có ảnh', 'Photos')}</span> : null}
+                            {h.csat_rating > 0 && (
+                              <span className="inline-flex items-center gap-0.5 text-amber-600 font-semibold">
+                                <Star className="w-3 h-3 fill-amber-500" /> {h.csat_rating}/5
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-2 text-center whitespace-nowrap">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${h.status === 'Completed' ? 'bg-emerald-50 text-[#234E36]' : 'bg-amber-50 text-amber-800'}`}>
+                            {h.status === 'Completed' ? t('Đã nghiệm thu', 'Completed') : t('Chờ ký hiện trường', 'Pending Sign-off')}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap space-x-1.5">
+                          <button
+                            onClick={() => { ensureStaffLoaded(); setActiveHandover(h); }}
+                            className="px-2.5 py-1.5 rounded-lg bg-[#234E36] text-white text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#1b3d2a] cursor-pointer align-middle"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            {!canHandover ? t('Xem', 'View') : h.status === 'Completed' ? t('Xem / Sửa', 'View / Edit') : t('Ký BB', 'Sign')}
+                          </button>
+                          <button
+                            onClick={() => printHandover(h)}
+                            className="p-1.5 rounded-lg border border-[#D6BCA5] text-[#3B281A] hover:bg-[#F8F4EC] cursor-pointer align-middle"
+                            title={t('In bản A4 PDF', 'Print A4 PDF')}
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+            {handovers.length < totalHandovers && (
+              <div className="p-3 bg-[#FAF7F2] border-t border-[#E6DDD1] flex items-center justify-between text-xs">
+                <span className="text-[#6e5543]">{t('Đang hiển thị', 'Showing')} <strong>{handovers.length}</strong> / {totalHandovers} {t('biên bản', 'handovers')}</span>
+                <button
+                  disabled={loadingMoreHandovers}
+                  onClick={() => loadHandovers(handovers.length, true)}
+                  className="px-4 py-1.5 rounded-lg bg-[#3B281A] text-white font-semibold hover:bg-[#563C28] cursor-pointer disabled:opacity-60"
+                >
+                  {loadingMoreHandovers ? t('Đang tải...', 'Loading...') : `${t('Tải thêm', 'Load')} ${Math.min(HANDOVER_PAGE_SIZE, totalHandovers - handovers.length)} ${t('biên bản cũ', 'more')}`}
+                </button>
+              </div>
+            )}
+          </div>
+        </>
       )}
 
       {/* Handover Mobile Modal (lazy-loaded on-demand) */}
@@ -846,7 +962,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
             readOnly={!canHandover}
             onStaffAdded={s => setStaff(prev => [...prev.filter(x => x.emp_code !== s.emp_code), s])}
             onClose={() => setActiveHandover(null)}
-            onSaved={() => { onToast('Đã lưu biên bản & tự động đồng bộ KTV + trạng thái đơn hàng!'); loadData(); }}
+            onSaved={() => { onToast(t('Đã lưu biên bản & tự động đồng bộ KTV + trạng thái đơn hàng!', 'Saved handover & synced techs + order status!')); loadData(); }}
             onPrint={h => onPrint({ type: 'HANDOVER', data: h })}
           />
         </Suspense>
@@ -870,7 +986,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
         <div className="fixed inset-0 z-40 bg-black/50 flex items-center justify-center p-3 overflow-y-auto">
           <form onSubmit={submitEditOrder} className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden">
             <div className="px-5 py-3.5 bg-[#3B281A] text-[#F8F4EC] flex items-center justify-between">
-              <div className="font-bold text-sm">Cập Nhật Đơn Hàng • {editingOrder.invoice_no}</div>
+              <div className="font-bold text-sm">{t('Cập Nhật Đơn Hàng', 'Update Order')} • {editingOrder.invoice_no}</div>
               <button type="button" onClick={() => setEditingOrder(null)} className="cursor-pointer"><X className="w-5 h-5" /></button>
             </div>
             <div className="p-5 overflow-y-auto space-y-4 text-xs">
@@ -879,7 +995,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                 <div className="bg-purple-50/70 p-3 rounded-xl border border-purple-200 space-y-2">
                   <div className="font-bold text-purple-950 flex items-center gap-1.5">
                     <GitMerge className="w-3.5 h-3.5 text-purple-700" />
-                    Các đơn phụ đã gộp vào ĐH {editingOrder.invoice_no} ({editingOrder.merged_children.length} đơn)
+                    {t(`Các đơn phụ đã gộp vào ĐH ${editingOrder.invoice_no} (${editingOrder.merged_children.length} đơn)`, `Merged Child Orders in ${editingOrder.invoice_no} (${editingOrder.merged_children.length})`)}
                   </div>
                   <div className="space-y-1.5">
                     {editingOrder.merged_children.map((ch: any) => (
@@ -887,7 +1003,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                         <div>
                           <span className="font-mono font-bold text-purple-950">{ch.invoice_no}</span>
                           <span className="ml-2 text-[#6e5543]">
-                            {ch.customer_name} • Phí KH: {fmtVnd(ch.customer_paid_fee)}
+                            {ch.customer_name} • {t('Phí KH:', 'Cust. Fee:')} {fmtVnd(ch.customer_paid_fee)}
                           </span>
                         </div>
                         <button
@@ -896,7 +1012,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                           onClick={() => unmergeChildOrder(ch.id, ch.invoice_no)}
                           className="px-2 py-1 rounded bg-purple-100 text-purple-900 font-semibold text-[11px] hover:bg-purple-200 cursor-pointer inline-flex items-center gap-1 disabled:opacity-50"
                         >
-                          <Unlink className="w-3 h-3" /> {unmergingOrderId === ch.id ? 'Đang tách...' : 'Tách đơn'}
+                          <Unlink className="w-3 h-3" /> {unmergingOrderId === ch.id ? t('Đang tách...', 'Unmerging...') : t('Tách đơn', 'Unmerge')}
                         </button>
                       </div>
                     ))}
@@ -906,12 +1022,12 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
 
               {/* Editable Products + Per-Item Pickup Warehouse (9005 / 3001 / 1001) + Moving No */}
               <div className="bg-[#FAF7F2] p-3.5 rounded-xl border border-[#D6BCA5] space-y-2">
-                <div className="font-bold text-[#3B281A]">Sản phẩm & Điểm lấy hàng theo từng món ({editingOrder.items?.length || 0} dòng)</div>
+                <div className="font-bold text-[#3B281A]">{t('Sản phẩm & Điểm lấy hàng theo từng món', 'Items & Pickup Warehouse per Item')} ({editingOrder.items?.length || 0} {t('dòng', 'items')})</div>
                 <div className="relative">
                   <input
                     value={editSkuSearch}
                     onChange={e => searchEditSku(e.target.value)}
-                    placeholder="+ Gõ tên hoặc Barcode để thêm sản phẩm vào đơn..."
+                    placeholder={t('+ Gõ tên hoặc Barcode để thêm sản phẩm vào đơn...', '+ Type product name or Barcode to add...')}
                     className="w-full px-3 py-1.5 border border-[#D6BCA5] rounded-lg bg-white"
                   />
                   {editSkuResults.length > 0 && (
@@ -926,10 +1042,10 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                           <div>
                             <div className="font-semibold text-[#3B281A]">{p.name_vn}</div>
                             <div className="font-mono text-[10px] text-[#6e5543]">
-                              {p.barcode} • Tồn: <strong className="text-[#224B85]">9005:{p.stock_9005 ?? 0}</strong> | <strong className="text-[#3B281A]">3001:{p.stock_3001 ?? 0}</strong> | <strong className="text-[#234E36]">1001:{p.stock_1001 ?? 0}</strong>
+                              {p.barcode} • {t('Tồn:', 'Stock:')} <strong className="text-[#224B85]">9005:{p.stock_9005 ?? 0}</strong> | <strong className="text-[#3B281A]">3001:{p.stock_3001 ?? 0}</strong> | <strong className="text-[#234E36]">1001:{p.stock_1001 ?? 0}</strong>
                             </div>
                           </div>
-                          <span className="text-[11px] font-bold text-[#234E36]">+ Thêm</span>
+                          <span className="text-[11px] font-bold text-[#234E36]">+ {t('Thêm', 'Add')}</span>
                         </button>
                       ))}
                     </div>
@@ -955,10 +1071,10 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                           arr[idx] = { ...arr[idx], source_warehouse: e.target.value };
                           setEditingOrder({ ...editingOrder, items: arr });
                         }}
-                        title="Điểm lấy hàng cho sản phẩm này"
+                        title={t('Điểm lấy hàng cho sản phẩm này', 'Pickup warehouse for this item')}
                         className="px-2 py-1 border border-[#D6BCA5] rounded bg-[#FAF7F2] font-mono text-[11px] font-bold text-[#3B281A]"
                       >
-                        <option value="9005">Kho 9005</option>
+                        <option value="9005">{t('Kho 9005', 'WH 9005')}</option>
                         <option value="3001">Store 3001</option>
                         <option value="1001">Pop-up 1001</option>
                       </select>
@@ -969,16 +1085,16 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                           arr[idx] = { ...arr[idx], moving_no: e.target.value };
                           setEditingOrder({ ...editingOrder, items: arr });
                         }}
-                        placeholder="Mã moving"
+                        placeholder={t('Mã moving', 'Moving No.')}
                         className="w-20 px-2 py-1 border border-[#D6BCA5] rounded font-mono text-[11px]"
                       />
-                      <input
-                        type="number"
+                      <NumberInput
                         min={1}
+                        format={false}
                         value={it.qty}
-                        onChange={e => {
+                        onChange={v => {
                           const arr = [...editingOrder.items];
-                          arr[idx] = { ...arr[idx], qty: Number(e.target.value) || 1 };
+                          arr[idx] = { ...arr[idx], qty: Math.max(1, v || 1) };
                           setEditingOrder({ ...editingOrder, items: arr });
                         }}
                         className="w-12 px-1.5 py-1 border border-[#D6BCA5] rounded text-center"
@@ -987,7 +1103,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                         type="button"
                         onClick={() => setEditingOrder({ ...editingOrder, items: editingOrder.items.filter((_: any, i: number) => i !== idx) })}
                         className="text-[#9A2B26] hover:bg-red-50 p-1 rounded cursor-pointer"
-                        title="Bỏ sản phẩm"
+                        title={t('Bỏ sản phẩm', 'Remove item')}
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -999,74 +1115,74 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
               {editingOrder.require_install && editingOrder.requires_two_ktv && editingOrder.status !== 'Cancelled' && (
                 <div className="p-3 rounded-lg bg-red-50 border border-[#9A2B26] text-[#9A2B26] flex items-start gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span><strong>Khóa an toàn benom (≥ 25 kg):</strong> Bắt buộc chọn tối thiểu 2 KTV khi đơn có lắp đặt!</span>
+                  <span><strong>{t('Khóa an toàn benom (≥ 25 kg):', 'benom Safety Lock (≥ 25 kg):')}</strong> {t('Bắt buộc chọn tối thiểu 2 KTV khi đơn có lắp đặt!', 'At least 2 Technicians are required for installation!')}</span>
                 </div>
               )}
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Trạng thái đơn</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Trạng thái đơn', 'Order Status')}</label>
                   <select value={editingOrder.status} onChange={e => setEditingOrder({ ...editingOrder, status: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg bg-white font-semibold">
-                    <option value="New">New (Mới tạo)</option>
-                    <option value="In Transit">In Transit (Đang giao)</option>
-                    <option value="Done">Done (Hoàn tất)</option>
-                    <option value="Cancelled">Cancelled (Hủy đơn)</option>
+                    <option value="New">{t('New (Mới tạo)', 'New')}</option>
+                    <option value="In Transit">{t('In Transit (Đang giao)', 'In Transit')}</option>
+                    <option value="Done">{t('Done (Hoàn tất)', 'Done')}</option>
+                    <option value="Cancelled">{t('Cancelled (Hủy đơn)', 'Cancelled')}</option>
                   </select>
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Ngày giao thực tế / dự kiến</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Ngày giao thực tế / dự kiến', 'Scheduled / Delivery Date')}</label>
                   <input type="date" value={editingOrder.delivery_date || ''} onChange={e => setEditingOrder({ ...editingOrder, delivery_date: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Kho xuất</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Kho xuất', 'Pickup Warehouse')}</label>
                   <select value={editingOrder.source_warehouse || '9005'} onChange={e => setEditingOrder({ ...editingOrder, source_warehouse: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg bg-white">
-                    <option value="9005">9005 — Kho Toàn Nhất</option>
-                    <option value="3001">3001 — Store Lê Thánh Tôn</option>
-                    <option value="1001">1001 — Pop-up Aeon Bình Tân</option>
+                    <option value="9005">{t('9005 — Kho Toàn Nhất', '9005 — Toàn Nhất WH')}</option>
+                    <option value="3001">{t('3001 — Store Lê Thánh Tôn', '3001 — Lê Thánh Tôn Store')}</option>
+                    <option value="1001">{t('1001 — Pop-up Aeon Bình Tân', '1001 — Aeon Bình Tân Pop-up')}</option>
                   </select>
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Khách hàng</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Khách hàng', 'Customer Name')}</label>
                   <input value={editingOrder.customer_name || ''} onChange={e => setEditingOrder({ ...editingOrder, customer_name: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Số điện thoại</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Số điện thoại', 'Phone')}</label>
                   <input value={editingOrder.customer_phone || ''} onChange={e => setEditingOrder({ ...editingOrder, customer_phone: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Khu vực</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Khu vực', 'Region')}</label>
                   <input value={editingOrder.region || 'HCM'} onChange={e => setEditingOrder({ ...editingOrder, region: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
                 </div>
                 <div className="sm:col-span-3">
-                  <label className="font-semibold text-[#6e5543]">Địa chỉ giao hàng</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Địa chỉ giao hàng', 'Delivery Address')}</label>
                   <input value={editingOrder.address || ''} onChange={e => setEditingOrder({ ...editingOrder, address: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Đơn vị 3PL</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Đơn vị 3PL', '3PL Carrier')}</label>
                   <select value={editingOrder.carrier || ''} onChange={e => setEditingOrder({ ...editingOrder, carrier: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg bg-white">
-                    <option value="">— Chọn 3PL —</option>
+                    <option value="">{t('— Chọn 3PL —', '— Select 3PL —')}</option>
                     {CARRIER_OPTIONS.map(c => <option key={c} value={c}>{c}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Mã vận đơn (AWB)</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Mã vận đơn (AWB)', 'Tracking / AWB')}</label>
                   <input value={editingOrder.tracking_no || ''} onChange={e => setEditingOrder({ ...editingOrder, tracking_no: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg font-mono" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Quãng đường thực tế (km)</label>
-                  <input type="number" step="0.5" min={0} value={editingOrder.distance_km || 0} onChange={e => setEditingOrder({ ...editingOrder, distance_km: Number(e.target.value) })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
+                  <label className="font-semibold text-[#6e5543]">{t('Quãng đường thực tế (km)', 'Actual Distance (km)')}</label>
+                  <NumberInput allowDecimal min={0} value={editingOrder.distance_km || 0} onChange={v => setEditingOrder({ ...editingOrder, distance_km: v })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Phí 3PL thực chi (đ)</label>
-                  <input type="number" min={0} value={editingOrder.shipping_fee_3pl || 0} onChange={e => setEditingOrder({ ...editingOrder, shipping_fee_3pl: Number(e.target.value) })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
+                  <label className="font-semibold text-[#6e5543]">{t('Phí 3PL thực chi (đ)', 'Actual 3PL Fee (VND)')}</label>
+                  <NumberInput min={0} value={editingOrder.shipping_fee_3pl || 0} onChange={v => setEditingOrder({ ...editingOrder, shipping_fee_3pl: v })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg text-right font-semibold" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Phí khách thanh toán (đ)</label>
-                  <input type="number" min={0} value={editingOrder.customer_paid_fee || 0} onChange={e => setEditingOrder({ ...editingOrder, customer_paid_fee: Number(e.target.value) })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
+                  <label className="font-semibold text-[#6e5543]">{t('Phí khách thanh toán (đ)', 'Customer Paid Fee (VND)')}</label>
+                  <NumberInput min={0} value={editingOrder.customer_paid_fee || 0} onChange={v => setEditingOrder({ ...editingOrder, customer_paid_fee: v })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg text-right font-semibold" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Trạng thái lắp đặt</label>
-                  <input value={editingOrder.install_status || ''} onChange={e => setEditingOrder({ ...editingOrder, install_status: e.target.value })} placeholder="VD: Đã lắp & Nghiệm thu" className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
+                  <label className="font-semibold text-[#6e5543]">{t('Trạng thái lắp đặt', 'Install Status')}</label>
+                  <input value={editingOrder.install_status || ''} onChange={e => setEditingOrder({ ...editingOrder, install_status: e.target.value })} placeholder={t('VD: Đã lắp & Nghiệm thu', 'e.g. Installed & Signed off')} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
                 </div>
               </div>
 
@@ -1081,15 +1197,15 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                     }}
                     className="accent-[#3B281A]"
                   />
-                  <span>Cần KTV benom lắp đặt</span>
+                  <span>{t('Cần KTV benom lắp đặt', 'Requires benom Technician Install')}</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input type="checkbox" checked={editingOrder.is_stairs} onChange={e => setEditingOrder({ ...editingOrder, is_stairs: e.target.checked })} className="accent-[#3B281A]" />
-                  <span>Khiêng thang bộ (K_Floor = 1.2)</span>
+                  <span>{t('Khiêng thang bộ (K_Floor = 1.2)', 'Stair Carry (K_Floor = 1.2)')}</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input type="checkbox" checked={editingOrder.is_promo_free_ship} onChange={e => setEditingOrder({ ...editingOrder, is_promo_free_ship: e.target.checked })} className="accent-[#3B281A]" />
-                  <span>Đơn Freeship khuyến mãi</span>
+                  <span>{t('Đơn Freeship khuyến mãi', 'Promo Free-ship Order')}</span>
                 </label>
               </div>
 
@@ -1097,21 +1213,21 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                 staff={staff}
                 value={editingOrder.require_install ? (editingOrder.ktvs || []) : []}
                 disabled={!editingOrder.require_install}
-                disabledReason="Sản phẩm không cần lắp đặt / KH tự lắp đặt (không tích 'Cần KTV benom lắp đặt') — Không cần gán Kỹ thuật viên."
+                disabledReason={t("Sản phẩm không cần lắp đặt / KH tự lắp đặt (không tích 'Cần KTV benom lắp đặt') — Không cần gán Kỹ thuật viên.", "No technician assignment needed when 'Requires benom Technician Install' is unchecked.")}
                 onChange={ktvs => setEditingOrder({ ...editingOrder, ktvs })}
                 onStaffAdded={s => setStaff(prev => [...prev.filter(x => x.emp_code !== s.emp_code), s])}
-                label={`Phân công Kỹ thuật viên ${editingOrder.requires_two_ktv ? '(Tối thiểu 2 KTV)' : ''}`}
+                label={`${t('Phân công Kỹ thuật viên', 'Assign Technicians')} ${editingOrder.requires_two_ktv ? t('(Tối thiểu 2 KTV)', '(Min 2 Techs)') : ''}`}
               />
 
               <div>
-                <label className="font-semibold text-[#6e5543]">Ghi chú vận hành</label>
+                <label className="font-semibold text-[#6e5543]">{t('Ghi chú vận hành', 'Operations Notes')}</label>
                 <input value={editingOrder.notes || ''} onChange={e => setEditingOrder({ ...editingOrder, notes: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
               </div>
             </div>
             <div className="px-5 py-3 bg-[#F8F4EC] border-t border-[#E6DDD1] flex justify-end gap-2">
-              <button type="button" onClick={() => setEditingOrder(null)} className="px-4 py-2 rounded-lg border border-[#D6BCA5] text-xs cursor-pointer">Hủy</button>
+              <button type="button" onClick={() => setEditingOrder(null)} className="px-4 py-2 rounded-lg border border-[#D6BCA5] text-xs cursor-pointer">{t('Hủy', 'Cancel')}</button>
               <button disabled={savingEdit} type="submit" className="px-5 py-2 rounded-lg bg-[#234E36] text-white text-xs font-semibold hover:bg-[#1b3d2a] cursor-pointer disabled:opacity-60">
-                {savingEdit ? 'Đang lưu...' : 'Lưu cập nhật'}
+                {savingEdit ? t('Đang lưu...', 'Saving...') : t('Lưu cập nhật', 'Save Changes')}
               </button>
             </div>
           </form>
@@ -1123,18 +1239,18 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
         <div className="fixed inset-0 z-40 bg-black/50 flex items-center justify-center p-3 overflow-y-auto">
           <form onSubmit={submitNewOrder} className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden">
             <div className="px-5 py-3.5 bg-[#3B281A] text-[#F8F4EC] flex items-center justify-between">
-              <div className="font-bold">Tạo Đơn Giao & Lắp Đặt Mới</div>
+              <div className="font-bold">{t('Tạo Đơn Giao & Lắp Đặt Mới', 'Create Delivery & Installation Order')}</div>
               <button type="button" onClick={() => setShowNewOrder(false)} className="cursor-pointer"><X className="w-5 h-5" /></button>
             </div>
             <div className="p-5 overflow-y-auto space-y-4 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="relative">
-                  <label className="font-semibold text-[#6e5543]">Mã hóa đơn POS (Auto-fill) *</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Mã hóa đơn POS (Auto-fill) *', 'POS Invoice No. (Auto-fill) *')}</label>
                   <input
                     required
                     value={newOrder.invoice_no}
                     onChange={e => searchPosForOrder(e.target.value)}
-                    placeholder="Gõ No Slip. POS (3001...)"
+                    placeholder={t('Gõ No Slip. POS (3001...)', 'Type POS Slip No. (3001...)')}
                     className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg font-mono"
                   />
                   {posMatches.length > 0 && (
@@ -1150,56 +1266,56 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                             <span className="font-mono font-bold text-[#3B281A]">{p.slip_no}</span>
                             <span className="text-[10px] text-[#224B85] font-semibold">{p.sales_day}</span>
                           </div>
-                          <div className="text-[10px] text-[#6e5543] truncate">{p.items_summary || 'Hóa đơn POS'}</div>
+                          <div className="text-[10px] text-[#6e5543] truncate">{p.items_summary || t('Hóa đơn POS', 'POS Invoice')}</div>
                         </button>
                       ))}
                     </div>
                   )}
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Ngày giao dự kiến</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Ngày giao dự kiến', 'Estimated Delivery Date')}</label>
                   <input type="date" value={newOrder.delivery_date} onChange={e => setNewOrder({ ...newOrder, delivery_date: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Kho xuất</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Kho xuất', 'Pickup Warehouse')}</label>
                   <select value={newOrder.source_warehouse} onChange={e => setNewOrder({ ...newOrder, source_warehouse: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg bg-white">
-                    <option value="9005">9005 — Kho Toàn Nhất</option>
-                    <option value="3001">3001 — Store Lê Thánh Tôn</option>
-                    <option value="1001">1001 — Pop-up Aeon Bình Tân</option>
+                    <option value="9005">{t('9005 — Kho Toàn Nhất', '9005 — Toàn Nhất WH')}</option>
+                    <option value="3001">{t('3001 — Store Lê Thánh Tôn', '3001 — Lê Thánh Tôn Store')}</option>
+                    <option value="1001">{t('1001 — Pop-up Aeon Bình Tân', '1001 — Aeon Bình Tân Pop-up')}</option>
                   </select>
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Tên khách hàng *</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Tên khách hàng *', 'Customer Name *')}</label>
                   <input required value={newOrder.customer_name} onChange={e => setNewOrder({ ...newOrder, customer_name: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Số điện thoại</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Số điện thoại', 'Phone')}</label>
                   <input value={newOrder.customer_phone} onChange={e => setNewOrder({ ...newOrder, customer_phone: e.target.value })} placeholder="09..." className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Quãng đường (km)</label>
-                  <input type="number" step="0.5" value={newOrder.distance_km} onChange={e => setNewOrder({ ...newOrder, distance_km: Number(e.target.value) })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
+                  <label className="font-semibold text-[#6e5543]">{t('Quãng đường (km)', 'Distance (km)')}</label>
+                  <NumberInput allowDecimal min={0} value={newOrder.distance_km} onChange={v => setNewOrder({ ...newOrder, distance_km: v })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
                 </div>
                 <div className="sm:col-span-3">
-                  <label className="font-semibold text-[#6e5543]">Địa chỉ giao hàng</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Địa chỉ giao hàng', 'Delivery Address')}</label>
                   <input value={newOrder.address} onChange={e => setNewOrder({ ...newOrder, address: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
                 </div>
               </div>
 
               {posHintSummary && (
                 <div className="px-3 py-2 rounded-lg bg-blue-50 border border-blue-200 text-[#224B85] text-[11px]">
-                  <strong>Gợi ý từ hóa đơn POS:</strong> {posHintSummary}
+                  <strong>{t('Gợi ý từ hóa đơn POS:', 'From POS Invoice:')}</strong> {posHintSummary}
                 </div>
               )}
 
               {/* SKU Search Picker */}
               <div className="bg-[#F8F4EC] p-3.5 rounded-xl border border-[#D6BCA5] space-y-2">
-                <label className="font-bold text-[#3B281A]">Thêm sản phẩm từ Master Data *</label>
+                <label className="font-bold text-[#3B281A]">{t('Thêm sản phẩm từ Master Data *', 'Add Items from Master Data *')}</label>
                 <div className="relative">
                   <input
                     value={skuSearch}
                     onChange={e => searchSku(e.target.value)}
-                    placeholder="Gõ tên hoặc Barcode sản phẩm (VD: Kito, Cheri, 893...)"
+                    placeholder={t('Gõ tên hoặc Barcode sản phẩm (VD: Kito, Cheri, 893...)', 'Type product name or Barcode (e.g. Kito, Cheri, 893...)')}
                     className="w-full px-3 py-2 border border-[#D6BCA5] rounded-lg bg-white"
                   />
                   {skuResults.length > 0 && (
@@ -1214,10 +1330,10 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                           <div>
                             <div className="font-semibold text-[#3B281A]">{p.name_vn}</div>
                             <div className="font-mono text-[10px] text-[#6e5543]">
-                              {p.barcode} • {(p.net_weight_g / 1000).toFixed(1)}kg • Tồn: <strong className="text-[#224B85]">9005:{p.stock_9005 ?? 0}</strong> | <strong className="text-[#3B281A]">3001:{p.stock_3001 ?? 0}</strong> | <strong className="text-[#234E36]">1001:{p.stock_1001 ?? 0}</strong>
+                              {p.barcode} • {(p.net_weight_g / 1000).toFixed(1)}kg • {t('Tồn:', 'Stock:')} <strong className="text-[#224B85]">9005:{p.stock_9005 ?? 0}</strong> | <strong className="text-[#3B281A]">3001:{p.stock_3001 ?? 0}</strong> | <strong className="text-[#234E36]">1001:{p.stock_1001 ?? 0}</strong>
                             </div>
                           </div>
-                          <span className="text-[11px] font-bold text-[#234E36] shrink-0 ml-2">+ Thêm</span>
+                          <span className="text-[11px] font-bold text-[#234E36] shrink-0 ml-2">+ {t('Thêm', 'Add')}</span>
                         </button>
                       ))}
                     </div>
@@ -1239,10 +1355,10 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                               arr[i] = { ...arr[i], source_warehouse: e.target.value };
                               setNewOrder({ ...newOrder, items: arr });
                             }}
-                            title="Điểm lấy hàng cho sản phẩm này"
+                            title={t('Điểm lấy hàng cho sản phẩm này', 'Pickup warehouse for this item')}
                             className="px-2 py-1 border border-[#D6BCA5] rounded bg-[#FAF7F2] font-mono text-[11px] font-bold text-[#3B281A]"
                           >
-                            <option value="9005">Kho 9005</option>
+                            <option value="9005">{t('Kho 9005', 'WH 9005')}</option>
                             <option value="3001">Store 3001</option>
                             <option value="1001">Pop-up 1001</option>
                           </select>
@@ -1253,14 +1369,14 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                               arr[i] = { ...arr[i], moving_no: e.target.value };
                               setNewOrder({ ...newOrder, items: arr });
                             }}
-                            placeholder="Mã moving"
+                            placeholder={t('Mã moving', 'Moving No.')}
                             className="w-20 px-2 py-1 border border-[#D6BCA5] rounded font-mono text-[11px]"
                           />
-                          <input
-                            type="number" min={1} value={it.qty}
-                            onChange={e => {
+                          <NumberInput
+                            min={1} format={false} value={it.qty}
+                            onChange={v => {
                               const arr = [...newOrder.items];
-                              arr[i] = { ...arr[i], qty: Number(e.target.value) || 1 };
+                              arr[i] = { ...arr[i], qty: Math.max(1, v || 1) };
                               setNewOrder({ ...newOrder, items: arr });
                             }}
                             className="w-12 px-1.5 py-1 border border-[#D6BCA5] rounded text-center"
@@ -1280,7 +1396,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                 <div className="p-3 rounded-lg bg-red-50 border border-[#9A2B26] text-[#9A2B26] flex items-start gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                   <div>
-                    <strong>Khóa an toàn benom (≥ 25 kg):</strong> Đơn có sản phẩm nặng từ 25 kg trở lên — hệ thống <strong>bắt buộc chọn đủ KTV 1 và KTV 2</strong>!
+                    <strong>{t('Khóa an toàn benom (≥ 25 kg):', 'benom Safety Lock (≥ 25 kg):')}</strong> {t('Đơn có sản phẩm nặng từ 25 kg trở lên — hệ thống bắt buộc chọn đủ KTV 1 và KTV 2!', 'Contains ≥ 25 kg items — at least 2 Technicians are required!')}
                   </div>
                 </div>
               )}
@@ -1288,18 +1404,18 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
               {/* Dispatch & KTV */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Đơn vị vận chuyển</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Đơn vị vận chuyển', '3PL Carrier')}</label>
                   <select value={newOrder.carrier} onChange={e => setNewOrder({ ...newOrder, carrier: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg bg-white">
                     {CARRIER_OPTIONS.map(c => <option key={c} value={c}>{c}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Phí 3PL thực chi (đ)</label>
-                  <input type="number" min={0} value={newOrder.shipping_fee_3pl} onChange={e => setNewOrder({ ...newOrder, shipping_fee_3pl: Number(e.target.value) })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
+                  <label className="font-semibold text-[#6e5543]">{t('Phí 3PL thực chi (đ)', 'Actual 3PL Fee (VND)')}</label>
+                  <NumberInput min={0} value={newOrder.shipping_fee_3pl} onChange={v => setNewOrder({ ...newOrder, shipping_fee_3pl: v })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg text-right font-semibold" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Phí khách thanh toán (đ)</label>
-                  <input type="number" min={0} value={newOrder.customer_paid_fee} onChange={e => setNewOrder({ ...newOrder, customer_paid_fee: Number(e.target.value) })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
+                  <label className="font-semibold text-[#6e5543]">{t('Phí khách thanh toán (đ)', 'Customer Paid Fee (VND)')}</label>
+                  <NumberInput min={0} value={newOrder.customer_paid_fee} onChange={v => setNewOrder({ ...newOrder, customer_paid_fee: v })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg text-right font-semibold" />
                 </div>
               </div>
 
@@ -1314,15 +1430,15 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                     }}
                     className="accent-[#3B281A]"
                   />
-                  <span>Cần KTV benom lắp đặt</span>
+                  <span>{t('Cần KTV benom lắp đặt', 'Requires benom Technician Install')}</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input type="checkbox" checked={newOrder.is_stairs} onChange={e => setNewOrder({ ...newOrder, is_stairs: e.target.checked })} className="accent-[#3B281A]" />
-                  <span>Khiêng thang bộ (K_Floor = 1.2)</span>
+                  <span>{t('Khiêng thang bộ (K_Floor = 1.2)', 'Stair Carry (K_Floor = 1.2)')}</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input type="checkbox" checked={newOrder.is_promo_free_ship} onChange={e => setNewOrder({ ...newOrder, is_promo_free_ship: e.target.checked })} className="accent-[#3B281A]" />
-                  <span>Đơn Freeship khuyến mãi</span>
+                  <span>{t('Đơn Freeship khuyến mãi', 'Promo Free-ship Order')}</span>
                 </label>
               </div>
 
@@ -1330,17 +1446,17 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                 staff={staff}
                 value={newOrder.require_install ? (newOrder.ktvs || []) : []}
                 disabled={!newOrder.require_install}
-                disabledReason="Sản phẩm không cần lắp đặt / KH tự lắp đặt (không tích 'Cần KTV benom lắp đặt') — Không cần gán Kỹ thuật viên."
+                disabledReason={t("Sản phẩm không cần lắp đặt / KH tự lắp đặt (không tích 'Cần KTV benom lắp đặt') — Không cần gán Kỹ thuật viên.", "No technician assignment needed when 'Requires benom Technician Install' is unchecked.")}
                 onChange={ktvs => setNewOrder({ ...newOrder, ktvs })}
                 onStaffAdded={s => setStaff(prev => [...prev.filter(x => x.emp_code !== s.emp_code), s])}
-                label={`Phân công Kỹ thuật viên ${requiresTwoKtv ? '(Tối thiểu 2 KTV)' : ''}`}
+                label={`${t('Phân công Kỹ thuật viên', 'Assign Technicians')} ${requiresTwoKtv ? t('(Tối thiểu 2 KTV)', '(Min 2 Techs)') : ''}`}
               />
             </div>
 
             <div className="px-5 py-3 bg-[#F8F4EC] border-t border-[#E6DDD1] flex justify-end gap-2">
-              <button type="button" onClick={() => setShowNewOrder(false)} className="px-4 py-2 rounded-lg border border-[#D6BCA5] text-xs cursor-pointer">Hủy</button>
+              <button type="button" onClick={() => setShowNewOrder(false)} className="px-4 py-2 rounded-lg border border-[#D6BCA5] text-xs cursor-pointer">{t('Hủy', 'Cancel')}</button>
               <button disabled={savingNew} type="submit" className="px-5 py-2 rounded-lg bg-[#3B281A] text-white text-xs font-semibold hover:bg-[#563C28] cursor-pointer disabled:opacity-60">
-                {savingNew ? 'Đang lưu...' : 'Lưu đơn hàng'}
+                {savingNew ? t('Đang lưu...', 'Saving...') : t('Lưu đơn hàng', 'Save Order')}
               </button>
             </div>
           </form>

@@ -1,5 +1,10 @@
+import { getCurrentLang } from './i18n';
+
 const TOKEN_KEY = 'benom_ops_token';
-const NUM_FMT = new Intl.NumberFormat('vi-VN');
+const NUM_FMT_VI = new Intl.NumberFormat('vi-VN');
+const NUM_FMT_EN = new Intl.NumberFormat('en-US');
+
+const EN_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 // In-flight GET coalescing + short TTL client cache (auto-invalidated on mutations)
 const _inflightGets = new Map<string, Promise<any>>();
@@ -51,7 +56,7 @@ export async function apiGet<T = any>(url: string, opts?: { cacheMs?: number; fo
     }
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error || 'Lỗi tải dữ liệu');
+      throw new Error(err.error || (getCurrentLang() === 'en' ? 'Failed to load data' : 'Lỗi tải dữ liệu'));
     }
     const data = await res.json();
     if (cacheMs > 0) {
@@ -68,20 +73,45 @@ export async function apiGet<T = any>(url: string, opts?: { cacheMs?: number; fo
   }
 }
 
-export async function apiGetPage<T = any>(url: string): Promise<{ data: T[]; total: number }> {
-  const res = await fetch(url, { headers: authHeaders() });
-  if (res.status === 401) {
-    clearAuthToken();
-    window.dispatchEvent(new Event('benom-auth-expired'));
+export async function apiGetPage<T = any>(
+  url: string,
+  opts?: { cacheMs?: number; force?: boolean }
+): Promise<{ data: T[]; total: number }> {
+  const cacheKey = `page:${url}`;
+  const cacheMs = opts?.cacheMs || 0;
+  if (cacheMs > 0 && !opts?.force) {
+    const hit = _clientCache.get(cacheKey);
+    if (hit && hit.exp > Date.now()) return hit.data as { data: T[]; total: number };
   }
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(err.error || 'Lỗi tải dữ liệu');
+  const existing = _inflightGets.get(cacheKey);
+  if (existing) return existing as Promise<{ data: T[]; total: number }>;
+
+  const req = (async () => {
+    const res = await fetch(url, { headers: authHeaders() });
+    if (res.status === 401) {
+      clearAuthToken();
+      window.dispatchEvent(new Event('benom-auth-expired'));
+    }
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || (getCurrentLang() === 'en' ? 'Failed to load data' : 'Lỗi tải dữ liệu'));
+    }
+    const data = await res.json();
+    const totalHeader = Number(res.headers.get('X-Total-Count'));
+    const total = Number.isFinite(totalHeader) && totalHeader >= 0 ? totalHeader : (Array.isArray(data) ? data.length : 0);
+    const out = { data: Array.isArray(data) ? data : [], total };
+    if (cacheMs > 0) {
+      _clientCache.set(cacheKey, { exp: Date.now() + cacheMs, data: out });
+    }
+    return out;
+  })();
+
+  _inflightGets.set(cacheKey, req);
+  try {
+    return await req;
+  } finally {
+    _inflightGets.delete(cacheKey);
   }
-  const data = await res.json();
-  const totalHeader = Number(res.headers.get('X-Total-Count'));
-  const total = Number.isFinite(totalHeader) && totalHeader >= 0 ? totalHeader : (Array.isArray(data) ? data.length : 0);
-  return { data: Array.isArray(data) ? data : [], total };
 }
 
 export async function apiSend<T = any>(url: string, method: 'POST' | 'PUT' | 'DELETE', body?: any): Promise<T> {
@@ -126,7 +156,11 @@ export async function apiDownload(url: string, fallbackFilename: string, postBod
   if (res.status === 401) {
     clearAuthToken();
     window.dispatchEvent(new Event('benom-auth-expired'));
-    throw new Error('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+    throw new Error(
+      getCurrentLang() === 'en'
+        ? 'Your session has expired. Please sign in again.'
+        : 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'
+    );
   }
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: `Lỗi tải file (${res.status})` }));
@@ -147,21 +181,27 @@ export async function apiDownload(url: string, fallbackFilename: string, postBod
 }
 
 export function fmtVnd(v: number | string | null | undefined): string {
-  const n = Number(v || 0);
-  return NUM_FMT.format(Math.round(n)) + ' đ';
+  const n = Math.round(Number(v || 0));
+  if (getCurrentLang() === 'en') {
+    return NUM_FMT_EN.format(n) + ' VND';
+  }
+  return NUM_FMT_VI.format(n) + ' đ';
 }
 
 export function fmtNum(v: number | string | null | undefined): string {
-  return NUM_FMT.format(Number(v || 0));
+  const fmt = getCurrentLang() === 'en' ? NUM_FMT_EN : NUM_FMT_VI;
+  return fmt.format(Number(v || 0));
 }
 
 export function fmtMonth(ym: string): string {
   if (!ym || ym.length < 6) return ym;
-  if (ym.includes('-')) {
-    const [y, m] = ym.split('-');
-    return `T${m}/${y}`;
+  const y = ym.includes('-') ? ym.split('-')[0] : ym.slice(0, 4);
+  const m = ym.includes('-') ? ym.split('-')[1] : ym.slice(4, 6);
+  if (getCurrentLang() === 'en') {
+    const idx = parseInt(m, 10) - 1;
+    return idx >= 0 && idx < 12 ? `${EN_MONTHS[idx]} ${y}` : `${m}/${y}`;
   }
-  return `T${ym.slice(4, 6)}/${ym.slice(0, 4)}`;
+  return `T${m}/${y}`;
 }
 
 export interface AuthUser {

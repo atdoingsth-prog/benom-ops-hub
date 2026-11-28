@@ -4,6 +4,7 @@ import {
   Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis
 } from 'recharts';
 import { apiGet, fmtMonth, fmtNum, fmtVnd } from '../api';
+import { useI18n } from '../i18n';
 
 type StoreMetric = 'close_qty' | 'close_cst' | 'sold_3m';
 type SortCol = 'close_cst' | 'close_qty' | 'stock_9005' | 'sold_3m' | 'sales_amt';
@@ -27,6 +28,7 @@ export default function Store3001DrilldownPanel({
   onClose,
   onToast,
 }: Props) {
+  const { t } = useI18n();
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [productSearch, setProductSearch] = useState('');
@@ -136,19 +138,19 @@ export default function Store3001DrilldownPanel({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-bold text-[#3B281A] text-base">
-                Store 3001 — Chi Tiết Tồn Kho Theo Barcode ({fmtMonth(targetMonth)})
+                Store 3001 — {t('Chi Tiết Tồn Kho Theo Barcode', 'Barcode Stock Breakdown')} ({fmtMonth(targetMonth)})
               </h2>
               {selectedSupplier !== 'ALL' && (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#234E36] text-[#F8F4EC]">
-                  NCC: {selectedSupplier}
-                  <button onClick={() => onSelectSupplier('ALL')} className="hover:text-[#D6BCA5] cursor-pointer" title="Bỏ lọc NCC">
+                  {t('NCC:', 'Supplier:')} {selectedSupplier}
+                  <button onClick={() => onSelectSupplier('ALL')} className="hover:text-[#D6BCA5] cursor-pointer" title={t('Bỏ lọc NCC', 'Clear')}>
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </span>
               )}
             </div>
             <p className="text-[11px] text-[#6e5543] mt-0.5">
-              Tồn kho từng mã sản phẩm tại Parkson Lê Thánh Tôn — đối chiếu trực tiếp tồn Kho 9005, sức bán 3 tháng và giá trị vốn.
+              {t('Tồn kho từng mã sản phẩm tại Parkson Lê Thánh Tôn — đối chiếu trực tiếp tồn Kho 9005, sức bán 3 tháng và giá trị vốn.', 'Per-SKU stock at Parkson Store 3001 vs DC 9005 stock, 3-month velocity, and inventory value.')}
             </p>
           </div>
         </div>
@@ -159,10 +161,10 @@ export default function Store3001DrilldownPanel({
             onChange={(e) => { onSelectSupplier(e.target.value); setHighlightedBarcode(''); }}
             className="px-3 py-1.5 rounded-lg border border-[#D6BCA5] bg-[#FAF7F2] text-xs font-medium text-[#3B281A]"
           >
-            <option value="ALL">Tất cả NCC ({suppliers.length} NCC • {items.length} SKU)</option>
+            <option value="ALL">{t('Tất cả NCC', 'All Suppliers')} ({suppliers.length} • {items.length} SKU)</option>
             {suppliers.map((s: any) => (
               <option key={s.supplier} value={s.supplier}>
-                {s.supplier} ({s.cost_m} tr đ • {s.sku_count} SKU)
+                {s.supplier} ({s.cost_m}M • {s.sku_count} SKU)
               </option>
             ))}
           </select>
@@ -172,7 +174,7 @@ export default function Store3001DrilldownPanel({
             <input
               value={productSearch}
               onChange={(e) => setProductSearch(e.target.value)}
-              placeholder="Tìm Barcode / Tên SP..."
+              placeholder={t('Tìm Barcode / Tên SP...', 'Search Barcode / Product...')}
               className="pl-8 pr-7 py-1.5 rounded-lg border border-[#E6DDD1] text-xs text-[#3B281A] w-44"
             />
             {productSearch && (
@@ -186,33 +188,33 @@ export default function Store3001DrilldownPanel({
             onClick={() => setShowChart(v => !v)}
             className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${showChart ? 'bg-[#234E36] text-white border-[#234E36]' : 'bg-white text-[#3B281A] border-[#D6BCA5] hover:bg-[#F8F4EC]'}`}
           >
-            {showChart ? 'Ẩn biểu đồ SP' : 'Xem biểu đồ SP'}
+            {showChart ? t('Ẩn biểu đồ SP', 'Hide Chart') : t('Xem biểu đồ SP', 'Show Chart')}
           </button>
 
           <button
             onClick={onClose}
             className="px-2.5 py-1.5 rounded-lg border border-[#E6DDD1] text-xs text-[#6e5543] hover:bg-[#FAF7F2] cursor-pointer"
           >
-            Thu gọn
+            {t('Thu gọn', 'Collapse')}
           </button>
         </div>
       </div>
 
       {loading ? (
-        <div className="py-8 text-center text-xs text-[#6e5543]">Đang tải chi tiết từng Barcode Store 3001...</div>
+        <div className="py-8 text-center text-xs text-[#6e5543]">{t('Đang tải chi tiết từng Barcode Store 3001...', 'Loading Store 3001 Barcode details...')}</div>
       ) : (
         <>
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             <div className="rounded-lg bg-[#FAF7F2] border border-[#EFE7DC] px-3 py-2">
-              <div className="text-[11px] text-[#6e5543]">Số mã SKU tồn</div>
+              <div className="text-[11px] text-[#6e5543]">{t('Số mã SKU tồn', 'Stocked SKUs')}</div>
               <div className="text-base font-bold text-[#3B281A]">{fmtNum(filteredTotals.skuCount)}</div>
             </div>
             <div className="rounded-lg bg-[#FAF7F2] border border-[#EFE7DC] px-3 py-2">
-              <div className="text-[11px] text-[#6e5543]">Tổng tồn Store 3001</div>
-              <div className="text-base font-bold text-[#234E36]">{fmtNum(filteredTotals.qty)} sp</div>
+              <div className="text-[11px] text-[#6e5543]">{t('Tổng tồn Store 3001', 'Total 3001 Stock')}</div>
+              <div className="text-base font-bold text-[#234E36]">{fmtNum(filteredTotals.qty)} {t('sp', 'pcs')}</div>
             </div>
             <div className="rounded-lg bg-[#FAF7F2] border border-[#EFE7DC] px-3 py-2">
-              <div className="text-[11px] text-[#6e5543]">Giá trị vốn tồn 3001</div>
+              <div className="text-[11px] text-[#6e5543]">{t('Giá trị vốn tồn 3001', '3001 Stock Cost')}</div>
               <div className="text-base font-bold text-[#3B281A]">
                 {fmtVnd(filteredTotals.cost)}{' '}
                 {totalCost > 0 && (
@@ -223,13 +225,13 @@ export default function Store3001DrilldownPanel({
               </div>
             </div>
             <div className="rounded-lg bg-[#FAF7F2] border border-[#EFE7DC] px-3 py-2">
-              <div className="text-[11px] text-[#6e5543]">Doanh số tháng {fmtMonth(targetMonth)}</div>
+              <div className="text-[11px] text-[#6e5543]">{t('Doanh số tháng', 'Monthly Sales')} {fmtMonth(targetMonth)}</div>
               <div className="text-base font-bold text-[#224B85]">{fmtVnd(filteredTotals.salesAmt)}</div>
             </div>
             <div className="rounded-lg bg-[#FAF7F2] border border-[#EFE7DC] px-3 py-2">
-              <div className="text-[11px] text-[#6e5543]">Bán 3 tháng • Tồn 9005</div>
+              <div className="text-[11px] text-[#6e5543]">{t('Bán 3 tháng • Tồn 9005', '3M Sold • WH 9005 Stock')}</div>
               <div className="text-base font-bold text-[#3B281A]">
-                {fmtNum(filteredTotals.sold3m)} <span className="text-xs font-normal text-[#6e5543]">bán · {fmtNum(filteredTotals.stock9005)} ở 9005</span>
+                {fmtNum(filteredTotals.sold3m)} <span className="text-xs font-normal text-[#6e5543]">{t('bán ·', 'sold ·')} {fmtNum(filteredTotals.stock9005)} {t('ở 9005', 'at 9005')}</span>
               </div>
             </div>
           </div>
@@ -240,15 +242,15 @@ export default function Store3001DrilldownPanel({
                 <div>
                   <h3 className="font-bold text-[#3B281A] text-xs uppercase tracking-wider flex items-center gap-1.5">
                     <Package className="w-4 h-4 text-[#234E36]" />
-                    Biểu Đồ Tổng Hợp Tồn Kho Từng Sản Phẩm ({selectedSupplier === 'ALL' ? 'Toàn Store 3001' : selectedSupplier})
+                    {t('Biểu Đồ Tổng Hợp Tồn Kho Từng Sản Phẩm', 'Product Inventory Breakdown Chart')} ({selectedSupplier === 'ALL' ? t('Toàn Store 3001', 'All Store 3001') : selectedSupplier})
                   </h3>
                   <p className="text-[11px] text-[#6e5543]">
-                    Nhấn thanh sản phẩm để làm nổi bật mã Barcode trong bảng bên dưới
+                    {t('Nhấn thanh sản phẩm để làm nổi bật mã Barcode trong bảng bên dưới', 'Click any bar to highlight that Barcode in the table below')}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="inline-flex rounded-lg border border-[#E6DDD1] bg-white p-0.5 text-[11px]">
-                    {([['close_qty', 'SL tồn'], ['close_cst', 'Vốn (Tr đ)'], ['sold_3m', 'Bán 3T']] as [StoreMetric, string][]).map(([k, lbl]) => (
+                    {([['close_qty', t('SL tồn', 'Stock Qty')], ['close_cst', t('Vốn (Tr đ)', 'Cost (M)')], ['sold_3m', t('Bán 3T', '3M Sold')]] as [StoreMetric, string][]).map(([k, lbl]) => (
                       <button
                         key={k}
                         onClick={() => setProductMetric(k)}
@@ -266,7 +268,7 @@ export default function Store3001DrilldownPanel({
                         className={`px-2 py-1 rounded-md cursor-pointer ${chartLimit === lim ? 'bg-[#D6BCA5] text-[#3B281A] font-semibold' : 'text-[#6e5543]'}`}
                       >
                         {lim === 0
-                          ? (filteredProducts.length > 80 ? 'Top 80' : `Tất cả (${filteredProducts.length})`)
+                          ? (filteredProducts.length > 80 ? 'Top 80' : `${t('Tất cả', 'All')} (${filteredProducts.length})`)
                           : `Top ${lim}`}
                       </button>
                     ))}
@@ -288,15 +290,15 @@ export default function Store3001DrilldownPanel({
                             <div className="bg-white border border-[#D6BCA5] rounded-lg px-3 py-2 shadow-lg text-xs max-w-xs">
                               <div className="font-bold text-[#3B281A]">{it.product_name}</div>
                               <div className="font-mono text-[11px] text-[#6e5543] mt-0.5">
-                                Barcode: {it.barcode} • NCC: {it.supplier}
+                                Barcode: {it.barcode} • {t('NCC:', 'Supplier:')} {it.supplier}
                               </div>
                               <div className="grid grid-cols-2 gap-x-4 gap-y-1 mt-2 pt-1.5 border-t border-[#EFE7DC]">
-                                <div>Tồn Store 3001: <strong className="text-[#234E36]">{fmtNum(it.close_qty)} {it.unit}</strong></div>
-                                <div>Tồn Kho 9005: <strong className="text-[#224B85]">{fmtNum(it.stock_9005)}</strong></div>
-                                <div>Bán 3 tháng: <strong>{fmtNum(it.sold_3m)}</strong></div>
-                                <div>Bán tháng này: <strong>{fmtNum(it.sales_qty)}</strong></div>
-                                <div className="col-span-2">Giá trị vốn tồn: <strong className="text-[#3B281A]">{fmtVnd(it.close_cst)}</strong></div>
-                                <div className="col-span-2">Doanh số tháng: <strong className="text-[#224B85]">{fmtVnd(it.sales_amt)}</strong></div>
+                                <div>{t('Tồn Store 3001:', 'Store 3001:')} <strong className="text-[#234E36]">{fmtNum(it.close_qty)} {it.unit}</strong></div>
+                                <div>{t('Tồn Kho 9005:', 'WH 9005:')} <strong className="text-[#224B85]">{fmtNum(it.stock_9005)}</strong></div>
+                                <div>{t('Bán 3 tháng:', '3M Sold:')} <strong>{fmtNum(it.sold_3m)}</strong></div>
+                                <div>{t('Bán tháng này:', 'This Month:')} <strong>{fmtNum(it.sales_qty)}</strong></div>
+                                <div className="col-span-2">{t('Giá trị vốn tồn:', 'Stock Value:')} <strong className="text-[#3B281A]">{fmtVnd(it.close_cst)}</strong></div>
+                                <div className="col-span-2">{t('Doanh số tháng:', 'Monthly Sales:')} <strong className="text-[#224B85]">{fmtVnd(it.sales_amt)}</strong></div>
                               </div>
                             </div>
                           );
@@ -323,7 +325,7 @@ export default function Store3001DrilldownPanel({
                   </ResponsiveContainer>
                 </div>
               ) : (
-                <div className="py-8 text-center text-xs text-[#6e5543]">Không có sản phẩm phù hợp.</div>
+                <div className="py-8 text-center text-xs text-[#6e5543]">{t('Không có sản phẩm phù hợp.', 'No matching products.')}</div>
               )}
             </div>
           )}
@@ -334,31 +336,31 @@ export default function Store3001DrilldownPanel({
                 <thead className="sticky top-0 z-10 bg-[#F8F4EC] border-b border-[#E6DDD1] text-[#6e5543]">
                   <tr>
                     <th className="py-2.5 px-3">Barcode</th>
-                    <th className="py-2.5 px-3">Tên sản phẩm</th>
-                    <th className="py-2.5 px-3">NCC</th>
+                    <th className="py-2.5 px-3">{t('Tên sản phẩm', 'Product Name')}</th>
+                    <th className="py-2.5 px-3">{t('NCC', 'Supplier')}</th>
                     <th className="py-2.5 px-3 text-right">
                       <button onClick={() => toggleSort('close_qty')} className="inline-flex items-center gap-1 cursor-pointer font-semibold">
-                        Tồn 3001 <ArrowDownUp className="w-3 h-3" />
+                        {t('Tồn 3001', '3001 Stock')} <ArrowDownUp className="w-3 h-3" />
                       </button>
                     </th>
                     <th className="py-2.5 px-3 text-right">
                       <button onClick={() => toggleSort('stock_9005')} className="inline-flex items-center gap-1 cursor-pointer font-semibold">
-                        Tồn 9005 <ArrowDownUp className="w-3 h-3" />
+                        {t('Tồn 9005', '9005 Stock')} <ArrowDownUp className="w-3 h-3" />
                       </button>
                     </th>
                     <th className="py-2.5 px-3 text-right">
                       <button onClick={() => toggleSort('sold_3m')} className="inline-flex items-center gap-1 cursor-pointer font-semibold">
-                        Bán 3T <ArrowDownUp className="w-3 h-3" />
+                        {t('Bán 3T', '3M Sold')} <ArrowDownUp className="w-3 h-3" />
                       </button>
                     </th>
                     <th className="py-2.5 px-3 text-right">
                       <button onClick={() => toggleSort('sales_amt')} className="inline-flex items-center gap-1 cursor-pointer font-semibold">
-                        Doanh số tháng <ArrowDownUp className="w-3 h-3" />
+                        {t('Doanh số tháng', 'Monthly Sales')} <ArrowDownUp className="w-3 h-3" />
                       </button>
                     </th>
                     <th className="py-2.5 px-3 text-right">
                       <button onClick={() => toggleSort('close_cst')} className="inline-flex items-center gap-1 cursor-pointer font-semibold">
-                        Giá trị tồn <ArrowDownUp className="w-3 h-3" />
+                        {t('Giá trị tồn', 'Stock Value')} <ArrowDownUp className="w-3 h-3" />
                       </button>
                     </th>
                   </tr>
@@ -399,7 +401,7 @@ export default function Store3001DrilldownPanel({
                     );
                   })}
                   {filteredProducts.length === 0 && (
-                    <tr><td colSpan={8} className="py-8 text-center text-[#6e5543]">Không tìm thấy sản phẩm nào trong Store 3001.</td></tr>
+                    <tr><td colSpan={8} className="py-8 text-center text-[#6e5543]">{t('Không tìm thấy sản phẩm nào trong Store 3001.', 'No products found in Store 3001.')}</td></tr>
                   )}
                 </tbody>
               </table>

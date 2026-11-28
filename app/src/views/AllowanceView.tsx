@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Calculator, CheckCircle2, Download, Lock, ShieldCheck, Unlock, Users } from 'lucide-react';
 import { apiDownload, apiGet, apiSend, AuthUser, fmtMonth, fmtVnd, NavIntent } from '../api';
+import { useI18n } from '../i18n';
 
 interface Props {
   user: AuthUser;
@@ -9,6 +10,7 @@ interface Props {
 }
 
 export default function AllowanceView({ user, onToast, onNavigate }: Props) {
+  const { t, tr } = useI18n();
   const canExport = user.role === 'ADMIN' || user.role === 'EDITOR';
   const isAdmin = user.role === 'ADMIN';
   const [month, setMonthState] = useState(() => localStorage.getItem('benom_allow_month') || 'LATEST');
@@ -108,9 +110,9 @@ export default function AllowanceView({ user, onToast, onNavigate }: Props) {
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-[#3B281A]">Phụ Cấp Kỹ Thuật Viên (BEN-PRO-TechnicianAllowance)</h1>
+          <h1 className="text-2xl font-bold text-[#3B281A]">{t('Phụ Cấp Kỹ Thuật Viên (BEN-PRO-TechnicianAllowance)', 'Technician Allowance (BEN-PRO-TechnicianAllowance)')}</h1>
           <p className="text-xs text-[#6e5543] mt-0.5">
-            Công thức chuẩn SOP: <code className="bg-[#EFE7DC] px-1 rounded">(P_Handling × SL × K_Floor) + (P_Install × SL) + P_Distance</code> • Tự chia đều N KTV • Đối soát BM-01 trước khi trình ACC.
+            {t('Công thức chuẩn SOP:', 'SOP Formula:')} <code className="bg-[#EFE7DC] px-1 rounded">(P_Handling × SL × K_Floor) + (P_Install × SL) + P_Distance</code> • {t('Tự chia đều N KTV • Đối soát BM-01 trước khi trình ACC.', 'Auto-split across N technicians • Verify BM-01 before Accounting submission.')}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -119,10 +121,10 @@ export default function AllowanceView({ user, onToast, onNavigate }: Props) {
             onChange={e => setMonth(e.target.value)}
             className="px-3 py-2 rounded-lg border border-[#D6BCA5] bg-white text-xs font-semibold text-[#3B281A]"
           >
-            <option value="ALL">Tất cả các tháng</option>
+            <option value="ALL">{t('Tất cả các tháng', 'All Months')}</option>
             {availableMonths.map(m => (
               <option key={m} value={m}>
-                {fmtMonth(m)}{lockedMonths.includes(m) ? ' 🔒 (Đã khóa)' : ''}
+                {fmtMonth(m)}{lockedMonths.includes(m) ? ` 🔒 (${t('Đã khóa', 'Locked')})` : ''}
               </option>
             ))}
           </select>
@@ -131,11 +133,11 @@ export default function AllowanceView({ user, onToast, onNavigate }: Props) {
             value={scope}
             onChange={e => setScope(e.target.value as any)}
             className="px-3 py-2 rounded-lg border border-[#D6BCA5] bg-white text-xs font-semibold text-[#3B281A]"
-            title="Phạm vi đơn hàng tính phụ cấp theo SOP"
+            title={t('Phạm vi đơn hàng tính phụ cấp theo SOP', 'SOP calculation scope')}
           >
-            <option value="completed">Đủ điều kiện thanh toán (Đã hoàn tất / BM-01)</option>
-            <option value="bm01_only">Chặt theo SOP (Chỉ đơn đã ký BM-01 / Nghiệm thu)</option>
-            <option value="all">Xem dự kiến (Bao gồm đơn chưa xong)</option>
+            <option value="completed">{t('Đủ điều kiện thanh toán (Đã hoàn tất / BM-01)', 'Eligible for Payout (Completed / BM-01)')}</option>
+            <option value="bm01_only">{t('Chặt theo SOP (Chỉ đơn đã ký BM-01 / Nghiệm thu)', 'Strict SOP (Signed BM-01 / Accepted Only)')}</option>
+            <option value="all">{t('Xem dự kiến (Bao gồm đơn chưa xong)', 'Forecast (Incl. Pending Jobs)')}</option>
           </select>
 
           {canExport && (
@@ -144,14 +146,14 @@ export default function AllowanceView({ user, onToast, onNavigate }: Props) {
               disabled={exporting || loading}
               className="px-3.5 py-2 rounded-lg bg-[#234E36] text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-[#1b3d2a] cursor-pointer disabled:opacity-60"
             >
-              <Download className="w-4 h-4" /> {exporting ? 'Đang xuất...' : 'Xuất Excel chốt kỳ (HR/ACC)'}
+              <Download className="w-4 h-4" /> {exporting ? t('Đang xuất...', 'Exporting...') : t('Xuất Excel chốt kỳ (HR/ACC)', 'Export Period Excel (HR/ACC)')}
             </button>
           )}
         </div>
       </div>
 
       {loading || !data ? (
-        <div className="p-8 text-center text-[#6e5543]">Đang tính bảng phụ cấp...</div>
+        <div className="p-8 text-center text-[#6e5543]">{t('Đang tính bảng phụ cấp...', 'Calculating allowance sheet...')}</div>
       ) : (
         <>
           {/* Period Lock Banner (TASK-13) */}
@@ -165,12 +167,12 @@ export default function AllowanceView({ user, onToast, onNavigate }: Props) {
                 {data.lock_info ? <Lock className="w-4 h-4 shrink-0" /> : <Unlock className="w-4 h-4 shrink-0 text-[#6e5543]" />}
                 {data.lock_info ? (
                   <span>
-                    <strong>Kỳ {fmtMonth(data.month)} ĐÃ CHỐT & KHÓA</strong> bởi <strong>{data.lock_info.locked_by}</strong> lúc {data.lock_info.locked_at} ({fmtVnd(data.lock_info.grand_total)})
+                    <strong>{t(`Kỳ ${fmtMonth(data.month)} ĐÃ CHỐT & KHÓA`, `Period ${fmtMonth(data.month)} LOCKED`)}</strong> — <strong>{data.lock_info.locked_by}</strong> @ {data.lock_info.locked_at} ({fmtVnd(data.lock_info.grand_total)})
                     {data.lock_info.notes ? ` — "${data.lock_info.notes}"` : ''}
                   </span>
                 ) : (
                   <span>
-                    Kỳ <strong>{fmtMonth(data.month)}</strong> đang mở (có thể cập nhật km, thang bộ, KTV). Admin chốt & khóa kỳ sau khi hoàn tất đối soát để bảo vệ số liệu trình Kế toán.
+                    {t(`Kỳ ${fmtMonth(data.month)} đang mở (có thể cập nhật km, thang bộ, KTV). Admin chốt & khóa kỳ sau khi hoàn tất đối soát.`, `Period ${fmtMonth(data.month)} is OPEN. Admin can lock the period after reconciliation.`)}
                   </span>
                 )}
               </div>
@@ -181,7 +183,7 @@ export default function AllowanceView({ user, onToast, onNavigate }: Props) {
                     onClick={handleUnlockPeriod}
                     className="px-3 py-1.5 rounded-lg border border-[#9A2B26] text-[#9A2B26] bg-white font-semibold hover:bg-red-50 cursor-pointer flex items-center gap-1"
                   >
-                    <Unlock className="w-3.5 h-3.5" /> Mở khóa kỳ
+                    <Unlock className="w-3.5 h-3.5" /> {t('Mở khóa kỳ', 'Unlock Period')}
                   </button>
                 ) : (
                   <button
@@ -189,7 +191,7 @@ export default function AllowanceView({ user, onToast, onNavigate }: Props) {
                     onClick={handleLockPeriod}
                     className="px-3 py-1.5 rounded-lg bg-[#3B281A] text-white font-semibold hover:bg-[#563C28] cursor-pointer flex items-center gap-1"
                   >
-                    <Lock className="w-3.5 h-3.5" /> Chốt & Khóa kỳ (ACC)
+                    <Lock className="w-3.5 h-3.5" /> {t('Chốt & Khóa kỳ (ACC)', 'Close & Lock (ACC)')}
                   </button>
                 )
               )}
@@ -203,7 +205,7 @@ export default function AllowanceView({ user, onToast, onNavigate }: Props) {
                 <div className="flex-1 p-3 rounded-xl bg-blue-50 border border-blue-200 text-[#224B85] flex items-center gap-2">
                   <ShieldCheck className="w-4 h-4 shrink-0" />
                   <span>
-                    Đã tự động loại trừ <strong>{data.excluded_pending_count} đơn</strong> đang ở trạng thái Chờ lắp / Đang giao (chỉ tính khi hoàn tất nghiệm thu theo SOP).
+                    {t(`Đã tự động loại trừ ${data.excluded_pending_count} đơn đang Chờ lắp / Đang giao (chỉ tính khi hoàn tất theo SOP).`, `Excluded ${data.excluded_pending_count} pending/in-transit orders per SOP.`)}
                   </span>
                 </div>
               )}
@@ -211,7 +213,7 @@ export default function AllowanceView({ user, onToast, onNavigate }: Props) {
                 <div className="flex-1 p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" />
                   <span>
-                    Có <strong>{data.unverified_bm01_count} đơn</strong> trong bảng chưa gắn biên bản <strong>BM-01 Completed</strong> — cần bổ sung chữ ký khách hàng trước khi chuyển Kế toán đối soát (Bước 6 SOP).
+                    {t(`Có ${data.unverified_bm01_count} đơn chưa gắn BM-01 Completed — cần bổ sung chữ ký trước khi trình Kế toán.`, `${data.unverified_bm01_count} orders lack a completed BM-01 signature before Accounting sign-off.`)}
                   </span>
                 </div>
               )}
@@ -222,12 +224,12 @@ export default function AllowanceView({ user, onToast, onNavigate }: Props) {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-[#3B281A] text-[#F8F4EC] rounded-xl p-4 shadow-xs">
               <div className="flex items-center justify-between text-xs text-[#D6BCA5]">
-                <span>Tổng Chi Phụ Cấp Kỳ {data.month === 'ALL' ? 'Tất cả' : fmtMonth(data.month)}</span>
+                <span>{t('Tổng Chi Phụ Cấp Kỳ', 'Total Allowance')} ({data.month === 'ALL' ? t('Tất cả', 'All') : fmtMonth(data.month)})</span>
                 <Calculator className="w-4 h-4" />
               </div>
               <div className="text-2xl font-bold mt-2">{fmtVnd(data.grand_total)}</div>
               <div className="text-[11px] text-[#D6BCA5] mt-1 flex items-center gap-1">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> {data.lines.length} dòng sản phẩm • 0 lỗi #REF!
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> {data.lines.length} {t('dòng sản phẩm • 0 lỗi #REF!', 'lines • 0 #REF! errors')}
               </div>
             </div>
 
@@ -241,7 +243,7 @@ export default function AllowanceView({ user, onToast, onNavigate }: Props) {
                   <Users className="w-4 h-4 text-[#224B85]" />
                 </div>
                 <div className="text-2xl font-bold text-[#234E36] mt-2">{fmtVnd(s.total_allowance)}</div>
-                <div className="text-[11px] text-[#6e5543] mt-1">Tham gia {s.order_count} đơn lắp đặt</div>
+                <div className="text-[11px] text-[#6e5543] mt-1">{t('Tham gia', 'Completed')} {s.order_count} {t('đơn lắp đặt', 'orders')}</div>
               </div>
             ))}
           </div>
@@ -249,28 +251,28 @@ export default function AllowanceView({ user, onToast, onNavigate }: Props) {
           {/* 7-Column Detail Table */}
           <div className="bg-white rounded-xl border border-[#E6DDD1] overflow-hidden">
             <div className="px-4 py-3 bg-[#F8F4EC] border-b border-[#E6DDD1] flex flex-wrap items-center justify-between gap-2">
-              <span className="font-bold text-sm text-[#3B281A]">Bảng Chi Tiết Theo Từng Sản Phẩm & Trạng Thái BM-01</span>
-              <span className="text-[11px] text-[#6e5543]">P_Distance chỉ cộng 1 lần/đơn • K_Floor = 1.2 khi đi thang bộ</span>
+              <span className="font-bold text-sm text-[#3B281A]">{t('Bảng Chi Tiết Theo Từng Sản Phẩm & Trạng Thái BM-01', 'Item-Level Allowance & BM-01 Verification')}</span>
+              <span className="text-[11px] text-[#6e5543]">{t('P_Distance chỉ cộng 1 lần/đơn • K_Floor = 1.2 khi đi thang bộ', 'P_Distance applied once per order • K_Floor = 1.2 for stairs')}</span>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
                 <thead>
                   <tr className="bg-[#FAF7F2] border-b border-[#E6DDD1] text-[#6e5543]">
-                    <th className="py-2.5 px-3">Ngày / Hóa đơn</th>
-                    <th className="py-2.5 px-2 text-center">Đối soát BM-01</th>
-                    <th className="py-2.5 px-3">Sản phẩm</th>
-                    <th className="py-2.5 px-2 text-center">SL</th>
+                    <th className="py-2.5 px-3">{t('Ngày / Hóa đơn', 'Date / Invoice')}</th>
+                    <th className="py-2.5 px-2 text-center">{t('Đối soát BM-01', 'BM-01 Check')}</th>
+                    <th className="py-2.5 px-3">{t('Sản phẩm', 'Product')}</th>
+                    <th className="py-2.5 px-2 text-center">{t('SL', 'Qty')}</th>
                     <th className="py-2.5 px-2 text-center">K_Floor</th>
                     <th className="py-2.5 px-2 text-right">P_Handling</th>
                     <th className="py-2.5 px-2 text-right">P_Install</th>
                     <th className="py-2.5 px-2 text-right">P_Dist (km)</th>
-                    <th className="py-2.5 px-3 text-right font-bold">Tổng Dòng</th>
-                    <th className="py-2.5 px-3">Danh sách KTV & Thù lao chia đều</th>
+                    <th className="py-2.5 px-3 text-right font-bold">{t('Tổng Dòng', 'Line Total')}</th>
+                    <th className="py-2.5 px-3">{t('Danh sách KTV & Thù lao chia đều', 'Tech Split Payout')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F0E9DF]">
                   {data.lines.length === 0 ? (
-                    <tr><td colSpan={10} className="py-8 text-center text-[#6e5543]">Không có đơn lắp đặt đủ điều kiện trong kỳ này.</td></tr>
+                    <tr><td colSpan={10} className="py-8 text-center text-[#6e5543]">{t('Không có đơn lắp đặt đủ điều kiện trong kỳ này.', 'No eligible installation orders in this period.')}</td></tr>
                   ) : data.lines.map((l: any, idx: number) => (
                     <tr key={idx} className="hover:bg-[#FAF7F2]">
                       <td className="py-2.5 px-3 whitespace-nowrap">
@@ -300,7 +302,7 @@ export default function AllowanceView({ user, onToast, onNavigate }: Props) {
                           }`}
                           title={l.bm01_id ? `Mở biên bản ${l.bm01_doc_no}` : 'Mở hoặc lập biên bản BM-01'}
                         >
-                          {l.bm01_doc_no ? `${l.bm01_doc_no}` : l.bm01_status}
+                          {l.bm01_doc_no ? `${l.bm01_doc_no}` : tr(l.bm01_status)}
                         </button>
                       </td>
                       <td className="py-2.5 px-3 max-w-[210px]">

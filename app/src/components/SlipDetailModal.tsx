@@ -4,6 +4,7 @@ import {
   ShieldAlert, Star, Truck, Unlink, User, Warehouse, Wrench, X
 } from 'lucide-react';
 import { apiGet, apiSend, fmtVnd, NavIntent } from '../api';
+import { useI18n } from '../i18n';
 
 interface Props {
   slipNo: string | null;
@@ -60,6 +61,7 @@ export default function SlipDetailModal({
   onNavigateOrders,
   onToast,
 }: Props) {
+  const { t, tr: translateStatus } = useI18n();
   const [detail, setDetail] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [pushing, setPushing] = useState(false);
@@ -243,8 +245,8 @@ export default function SlipDetailModal({
               ) : null}
             </div>
             <div className="text-[11px] text-[#D6BCA5] mt-0.5">
-              Ngày bán POS: {tr?.sales_day || pos?.sales_day || ord?.order_date || '—'}
-              {ord?.delivery_date ? ` • Ngày giao thực tế: ${ord.delivery_date}` : ''}
+              {t('Ngày bán POS:', 'POS Date:')} {tr?.sales_day || pos?.sales_day || ord?.order_date || '—'}
+              {ord?.delivery_date ? ` • ${t('Ngày giao:', 'Delivery Date:')} ${ord.delivery_date}` : ''}
               {tr?.store_code || pos?.store_code ? ` • Store POS: ${tr?.store_code || pos?.store_code}` : ''}
             </div>
           </div>
@@ -261,7 +263,7 @@ export default function SlipDetailModal({
         {/* Body */}
         <div className="p-5 overflow-y-auto space-y-5 text-xs">
           {loading || !detail ? (
-            <div className="py-12 text-center text-[#6e5543]">Đang tải chi tiết hóa đơn {slipNo}...</div>
+            <div className="py-12 text-center text-[#6e5543]">{t(`Đang tải chi tiết hóa đơn ${slipNo}...`, `Loading details for ${slipNo}...`)}</div>
           ) : (
             <>
               {/* 1. POS Financial & 3PL Cost Strip */}
@@ -270,28 +272,28 @@ export default function SlipDetailModal({
                   <div className="text-[11px] text-[#6e5543]">Net Sales (Tax excl.)</div>
                   <div className="text-base font-bold text-[#224B85] mt-0.5">{fmtVnd(netSales)}</div>
                   {pos?.gross_sales_incl_tax ? (
-                    <div className="text-[10px] text-[#6e5543] mt-0.5">Gồm VAT (bill gốc): {fmtVnd(pos.gross_sales_incl_tax)}</div>
+                    <div className="text-[10px] text-[#6e5543] mt-0.5">{t('Gồm VAT (bill gốc):', 'Incl. VAT:')} {fmtVnd(pos.gross_sales_incl_tax)}</div>
                   ) : null}
                 </div>
                 <div className="rounded-xl bg-[#FAF7F2] border border-[#EFE7DC] p-3">
-                  <div className="text-[11px] text-[#6e5543]">Khách đóng (Giao + Lắp)</div>
+                  <div className="text-[11px] text-[#6e5543]">{t('Khách đóng (Giao + Lắp)', 'Customer Paid (Deliv. + Inst.)')}</div>
                   <div className="text-base font-bold text-[#234E36] mt-0.5">{fmtVnd(custTotal)}</div>
                   <div className="text-[10px] text-[#6e5543] mt-0.5">
-                    Giao: {fmtVnd(delCust)} • Lắp: {fmtVnd(instCust)}
+                    {t('Giao:', 'Deliv.:')} {fmtVnd(delCust)} • {t('Lắp:', 'Inst.:')} {fmtVnd(instCust)}
                   </div>
                 </div>
                 <div className="rounded-xl bg-[#FAF7F2] border border-[#EFE7DC] p-3">
-                  <div className="text-[11px] text-[#6e5543]">Chi phí 3PL ({carrierLabel})</div>
+                  <div className="text-[11px] text-[#6e5543]">{t('Chi phí 3PL', '3PL Cost')} ({carrierLabel})</div>
                   <div className="text-base font-bold text-[#9A2B26] mt-0.5">{fmtVnd(fee3pl)}</div>
-                  <div className="text-[10px] text-[#6e5543] mt-0.5">Tỷ lệ / Net Sales: <strong>{feeRatio}%</strong></div>
+                  <div className="text-[10px] text-[#6e5543] mt-0.5">{t('Tỷ lệ / Net Sales:', 'Fee / Net Sales:')} <strong>{feeRatio}%</strong></div>
                 </div>
                 <div className="rounded-xl bg-[#FAF7F2] border border-[#EFE7DC] p-3">
-                  <div className="text-[11px] text-[#6e5543]">Chênh lệch vận chuyển</div>
+                  <div className="text-[11px] text-[#6e5543]">{t('Chênh lệch vận chuyển', 'Shipping Net Gap')}</div>
                   <div className={`text-base font-bold mt-0.5 ${shipGap >= 0 ? 'text-[#234E36]' : 'text-[#9A2B26]'}`}>
                     {shipGap >= 0 ? '+' : ''}{fmtVnd(shipGap)}
                   </div>
                   <div className="text-[10px] text-[#6e5543] mt-0.5">
-                    {shipGap >= 0 ? 'Khách đóng đủ / dư' : 'benom hỗ trợ bù ship'}
+                    {shipGap >= 0 ? t('Khách đóng đủ / dư', 'Covered by Customer') : t('benom hỗ trợ bù ship', 'benom Subsidized')}
                   </div>
                 </div>
               </div>
@@ -302,9 +304,9 @@ export default function SlipDetailModal({
                   <div className="px-3.5 py-2.5 bg-purple-100/70 border-b border-purple-200 flex items-center justify-between gap-2">
                     <span className="font-bold text-purple-950 flex items-center gap-1.5">
                       <GitMerge className="w-4 h-4 text-purple-700" />
-                      Các Bill Đã Gộp Vào Đơn Này ({mergedSlips.length} bill phụ)
+                      {t(`Các Bill Đã Gộp Vào Đơn Này (${mergedSlips.length} bill phụ)`, `Merged Child Bills (${mergedSlips.length})`)}
                     </span>
-                    <span className="text-[10px] text-purple-800">Doanh thu & phí đã tự cộng dồn vào tổng phía trên</span>
+                    <span className="text-[10px] text-purple-800">{t('Doanh thu & phí đã tự cộng dồn vào tổng phía trên', 'Sales & fees are auto-aggregated into totals above')}</span>
                   </div>
                   <div className="divide-y divide-purple-200/70">
                     {mergedSlips.map((ms: any) => (
@@ -314,12 +316,12 @@ export default function SlipDetailModal({
                             <span className="font-mono font-bold text-purple-950">{ms.slip_no}</span>
                             <span className="text-[10px] text-[#6e5543]">{ms.sales_day}</span>
                             {Number(ms.net_sales_excl_tax || 0) === 0 && (Number(ms.delivery_cust_pay || 0) > 0 || Number(ms.install_cust_pay || 0) > 0) && (
-                              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-semibold">Bill thu phí</span>
+                              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-semibold">{t('Bill thu phí', 'Fee bill')}</span>
                             )}
                           </div>
                           <div className="text-[11px] text-[#3B281A] mt-0.5">
-                            Net Sales: <strong>{fmtVnd(ms.net_sales_excl_tax)}</strong> • Giao: <strong className="text-[#234E36]">{fmtVnd(ms.delivery_cust_pay)}</strong>
-                            {Number(ms.install_cust_pay || 0) > 0 ? ` • Lắp: ${fmtVnd(ms.install_cust_pay)}` : ''}
+                            Net Sales: <strong>{fmtVnd(ms.net_sales_excl_tax)}</strong> • {t('Giao:', 'Deliv.:')} <strong className="text-[#234E36]">{fmtVnd(ms.delivery_cust_pay)}</strong>
+                            {Number(ms.install_cust_pay || 0) > 0 ? ` • ${t('Lắp:', 'Inst.:')} ${fmtVnd(ms.install_cust_pay)}` : ''}
                           </div>
                           {(ms.items_summary || ms.note) && (
                             <div className="text-[10px] text-[#6e5543] mt-0.5 truncate" title={ms.items_summary || ms.note}>
@@ -334,7 +336,7 @@ export default function SlipDetailModal({
                             onClick={() => handleUnmergeChild(ms.slip_no)}
                             className="px-2.5 py-1.5 rounded-lg bg-white border border-purple-300 text-purple-900 text-[11px] font-semibold hover:bg-purple-100 cursor-pointer inline-flex items-center gap-1 shrink-0 disabled:opacity-50"
                           >
-                            <Unlink className="w-3 h-3" /> {unmergingSlip === ms.slip_no ? 'Đang tách...' : 'Tách bill'}
+                            <Unlink className="w-3 h-3" /> {unmergingSlip === ms.slip_no ? t('Đang tách...', 'Unmerging...') : t('Tách bill', 'Unmerge')}
                           </button>
                         )}
                       </div>
@@ -349,7 +351,7 @@ export default function SlipDetailModal({
                   <div className="rounded-xl border border-[#E6DDD1] p-4 space-y-2">
                     <div className="font-bold text-[#3B281A] flex items-center justify-between gap-1.5 pb-1.5 border-b border-[#EFE7DC]">
                       <span className="flex items-center gap-1.5">
-                        <User className="w-4 h-4 text-[#3B281A]" /> Thông Tin Khách Hàng & Sales
+                        <User className="w-4 h-4 text-[#3B281A]" /> {t('Thông Tin Khách Hàng & Sales', 'Customer & Sales Info')}
                       </span>
                       {canEdit && (
                         <button
@@ -357,7 +359,7 @@ export default function SlipDetailModal({
                           onClick={() => setEditingCust(v => !v)}
                           className="px-2 py-0.5 rounded border border-[#D6BCA5] bg-[#FAF7F2] text-[10px] font-semibold text-[#3B281A] hover:bg-[#EFE7DC] cursor-pointer inline-flex items-center gap-1"
                         >
-                          <Edit3 className="w-3 h-3" /> {editingCust ? 'Hủy' : 'Sửa KH'}
+                          <Edit3 className="w-3 h-3" /> {editingCust ? t('Hủy', 'Cancel') : t('Sửa KH', 'Edit')}
                         </button>
                       )}
                     </div>
@@ -365,7 +367,7 @@ export default function SlipDetailModal({
                     {editingCust ? (
                       <div className="space-y-2 pt-1">
                         <div>
-                          <label className="text-[10px] font-semibold text-[#6e5543]">Tên khách hàng</label>
+                          <label className="text-[10px] font-semibold text-[#6e5543]">{t('Tên khách hàng', 'Customer Name')}</label>
                           <input
                             value={custForm.customer_name}
                             onChange={e => setCustForm({ ...custForm, customer_name: e.target.value })}
@@ -374,7 +376,7 @@ export default function SlipDetailModal({
                         </div>
                         <div className="grid grid-cols-2 gap-2">
                           <div>
-                            <label className="text-[10px] font-semibold text-[#6e5543]">Số điện thoại</label>
+                            <label className="text-[10px] font-semibold text-[#6e5543]">{t('Số điện thoại', 'Phone')}</label>
                             <input
                               value={custForm.customer_phone}
                               onChange={e => setCustForm({ ...custForm, customer_phone: e.target.value })}
@@ -382,7 +384,7 @@ export default function SlipDetailModal({
                             />
                           </div>
                           <div>
-                            <label className="text-[10px] font-semibold text-[#6e5543]">Khu vực</label>
+                            <label className="text-[10px] font-semibold text-[#6e5543]">{t('Khu vực', 'Region')}</label>
                             <input
                               value={custForm.region}
                               onChange={e => setCustForm({ ...custForm, region: e.target.value })}
@@ -391,7 +393,7 @@ export default function SlipDetailModal({
                           </div>
                         </div>
                         <div>
-                          <label className="text-[10px] font-semibold text-[#6e5543]">Địa chỉ giao hàng</label>
+                          <label className="text-[10px] font-semibold text-[#6e5543]">{t('Địa chỉ giao hàng', 'Delivery Address')}</label>
                           <input
                             value={custForm.address}
                             onChange={e => setCustForm({ ...custForm, address: e.target.value })}
@@ -404,31 +406,31 @@ export default function SlipDetailModal({
                           onClick={handleSaveCustomer}
                           className="w-full py-1.5 rounded-lg bg-[#234E36] text-white text-xs font-semibold hover:bg-[#1a3c29] cursor-pointer inline-flex items-center justify-center gap-1 disabled:opacity-60"
                         >
-                          <Check className="w-3.5 h-3.5" /> {savingCust ? 'Đang lưu...' : 'Lưu & Đồng bộ sang Biên bản'}
+                          <Check className="w-3.5 h-3.5" /> {savingCust ? t('Đang lưu...', 'Saving...') : t('Lưu & Đồng bộ sang Biên bản', 'Save & Sync to Handover')}
                         </button>
                       </div>
                     ) : (
                       <div className="space-y-1.5">
                         <div className="flex items-start justify-between gap-2">
-                          <span className="text-[#6e5543]">Khách hàng:</span>
+                          <span className="text-[#6e5543]">{t('Khách hàng:', 'Customer:')}</span>
                           <span className="font-bold text-[#3B281A] text-right">{ord.customer_name || '—'}</span>
                         </div>
                         <div className="flex items-start justify-between gap-2">
-                          <span className="text-[#6e5543] flex items-center gap-1"><Phone className="w-3 h-3" /> SĐT:</span>
+                          <span className="text-[#6e5543] flex items-center gap-1"><Phone className="w-3 h-3" /> {t('SĐT:', 'Phone:')}</span>
                           <span className="font-mono text-[#3B281A]">{ord.customer_phone || '—'}</span>
                         </div>
                         <div className="flex items-start justify-between gap-2">
-                          <span className="text-[#6e5543] shrink-0 flex items-center gap-1"><MapPin className="w-3 h-3" /> Địa chỉ:</span>
+                          <span className="text-[#6e5543] shrink-0 flex items-center gap-1"><MapPin className="w-3 h-3" /> {t('Địa chỉ:', 'Address:')}</span>
                           <span className="text-[#3B281A] text-right">{ord.address || '—'}</span>
                         </div>
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[#6e5543]">Khu vực / Khoảng cách:</span>
+                          <span className="text-[#6e5543]">{t('Khu vực / Khoảng cách:', 'Region / Distance:')}</span>
                           <span className="text-[#3B281A] font-medium">
                             {ord.region || tr?.area || 'HCM'}{ord.distance_km ? ` • ${ord.distance_km} km` : ''}
                           </span>
                         </div>
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[#6e5543]">PIC Sales / Kênh:</span>
+                          <span className="text-[#6e5543]">{t('PIC Sales / Kênh:', 'PIC Sales / Channel:')}</span>
                           <span className="text-[#3B281A]">
                             {ord.pic_sales || '—'}{ord.channel ? ` • ${ord.channel}` : ''}
                           </span>
@@ -439,28 +441,28 @@ export default function SlipDetailModal({
 
                   <div className="rounded-xl border border-[#E6DDD1] p-4 space-y-2">
                     <div className="font-bold text-[#3B281A] flex items-center gap-1.5 pb-1.5 border-b border-[#EFE7DC]">
-                      <Truck className="w-4 h-4 text-[#224B85]" /> Giao Nhận, Kho & Kỹ Thuật Viên
+                      <Truck className="w-4 h-4 text-[#224B85]" /> {t('Giao Nhận, Kho & Kỹ Thuật Viên', 'Delivery, Warehouse & Technicians')}
                     </div>
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[#6e5543]">Đơn vị 3PL:</span>
+                        <span className="text-[#6e5543]">{t('Đơn vị 3PL:', '3PL Carrier:')}</span>
                         <span className="font-bold text-[#224B85]">{carrierLabel}</span>
                       </div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[#6e5543]">Mã vận đơn:</span>
+                        <span className="text-[#6e5543]">{t('Mã vận đơn:', 'AWB / Tracking:')}</span>
                         <span className="font-mono font-semibold text-[#3B281A]">{ord.tracking_no || '—'}</span>
                       </div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[#6e5543] flex items-center gap-1"><Warehouse className="w-3 h-3" /> Điểm lấy hàng:</span>
+                        <span className="text-[#6e5543] flex items-center gap-1"><Warehouse className="w-3 h-3" /> {t('Điểm lấy hàng:', 'Pickup WH:')}</span>
                         <span className="font-semibold text-[#3B281A]">
                           {ord.source_warehouse || '—'}{ord.moving_no ? ` (Moving: ${ord.moving_no})` : ''}
                         </span>
                       </div>
                       <div className="flex items-start justify-between gap-2">
-                        <span className="text-[#6e5543] shrink-0 flex items-center gap-1"><Wrench className="w-3 h-3" /> KTV phụ trách:</span>
+                        <span className="text-[#6e5543] shrink-0 flex items-center gap-1"><Wrench className="w-3 h-3" /> {t('KTV phụ trách:', 'Technicians:')}</span>
                         <div className="text-right">
                           {isNoKtvInstall ? (
-                            <span className="text-[#6e5543] italic">Không cần gán ({noKtvLabel})</span>
+                            <span className="text-[#6e5543] italic">{t('Không cần gán', 'No tech needed')} ({translateStatus(noKtvLabel)})</span>
                           ) : ktvList.length > 0 ? (
                             <div className="flex flex-wrap justify-end gap-1">
                               {ktvList.map((k, i) => (
@@ -470,16 +472,16 @@ export default function SlipDetailModal({
                               ))}
                             </div>
                           ) : (
-                            <span className="text-[#6e5543]">Chưa gán</span>
+                            <span className="text-[#6e5543]">{t('Chưa gán', 'Unassigned')}</span>
                           )}
                         </div>
                       </div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[#6e5543]">Lắp đặt (BM-01):</span>
+                        <span className="text-[#6e5543]">{t('Lắp đặt (BM-01):', 'Install (BM-01):')}</span>
                         <span className="font-medium text-[#3B281A]">
                           {isNoKtvInstall
-                            ? noKtvLabel
-                            : (ord.install_status || (ord.require_install ? 'Yêu cầu lắp đặt' : 'Không yêu cầu'))}
+                            ? translateStatus(noKtvLabel)
+                            : translateStatus(ord.install_status || (ord.require_install ? 'Yêu cầu lắp đặt' : 'Không yêu cầu'))}
                         </span>
                       </div>
                     </div>
@@ -489,10 +491,10 @@ export default function SlipDetailModal({
                 <div className="rounded-xl border border-dashed border-[#D6BCA5] bg-[#FAF7F2] p-4 space-y-3">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div>
-                      <div className="font-bold text-[#3B281A]">Hóa đơn này chưa có hồ sơ bên Điều phối & BM-01</div>
+                      <div className="font-bold text-[#3B281A]">{t('Hóa đơn này chưa có hồ sơ bên Điều phối & BM-01', 'This invoice is not yet in Dispatch & BM-01')}</div>
                       <div className="text-[11px] text-[#6e5543] mt-0.5">
-                        Khu vực: <strong>{tr?.area || 'HCM'}</strong> • 3PL: <strong>{carrierLabel}</strong>
-                        {tr?.note ? ` • Ghi chú: ${tr.note}` : ''}
+                        {t('Khu vực:', 'Region:')} <strong>{tr?.area || 'HCM'}</strong> • 3PL: <strong>{carrierLabel}</strong>
+                        {tr?.note ? ` • ${t('Ghi chú:', 'Note:')} ${tr.note}` : ''}
                       </div>
                     </div>
                     {canEdit && (
@@ -502,7 +504,7 @@ export default function SlipDetailModal({
                         onClick={handlePush}
                         className="px-3.5 py-2 rounded-lg bg-[#224B85] text-white text-xs font-semibold hover:bg-[#1a3a68] cursor-pointer shrink-0 disabled:opacity-60"
                       >
-                        {pushing ? 'Đang đẩy...' : '+ Đẩy sang Điều phối & BM-01'}
+                        {pushing ? t('Đang đẩy...', 'Pushing...') : t('+ Đẩy sang Điều phối & BM-01', '+ Push to Dispatch & BM-01')}
                       </button>
                     )}
                   </div>
@@ -511,19 +513,19 @@ export default function SlipDetailModal({
                       <input
                         value={custForm.customer_name}
                         onChange={e => setCustForm({ ...custForm, customer_name: e.target.value })}
-                        placeholder="Tên khách hàng (tùy chọn)..."
+                        placeholder={t('Tên khách hàng (tùy chọn)...', 'Customer name (optional)...')}
                         className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs"
                       />
                       <input
                         value={custForm.customer_phone}
                         onChange={e => setCustForm({ ...custForm, customer_phone: e.target.value })}
-                        placeholder="SĐT khách hàng..."
+                        placeholder={t('SĐT khách hàng...', 'Customer phone...')}
                         className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs font-mono"
                       />
                       <input
                         value={custForm.address}
                         onChange={e => setCustForm({ ...custForm, address: e.target.value })}
-                        placeholder="Địa chỉ giao hàng..."
+                        placeholder={t('Địa chỉ giao hàng...', 'Delivery address...')}
                         className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs"
                       />
                     </div>
@@ -534,7 +536,7 @@ export default function SlipDetailModal({
               {/* Notes if present */}
               {(ord?.notes || tr?.note) && (
                 <div className="rounded-xl bg-amber-50/60 border border-amber-200/80 px-3.5 py-2.5 text-[#3B281A]">
-                  <span className="font-bold text-[#6e5543] mr-1.5">Ghi chú:</span>
+                  <span className="font-bold text-[#6e5543] mr-1.5">{t('Ghi chú:', 'Notes:')}</span>
                   {ord?.notes || ''}
                   {ord?.notes && tr?.note && !ord.notes.includes(tr.note) ? ` | 3PL: ${tr.note}` : (!ord?.notes ? tr?.note : '')}
                 </div>
@@ -545,7 +547,7 @@ export default function SlipDetailModal({
                 <div className="px-3.5 py-2.5 bg-[#F8F4EC] border-b border-[#E6DDD1] font-bold text-[#3B281A] flex items-center justify-between">
                   <span className="flex items-center gap-1.5">
                     <Package className="w-4 h-4 text-[#3B281A]" />
-                    Danh Sách Sản Phẩm ({items.length > 0 ? `${items.length} dòng` : 'Theo POS'})
+                    {t('Danh Sách Sản Phẩm', 'Product Line Items')} ({items.length > 0 ? `${items.length} ${t('dòng', 'items')}` : t('Theo POS', 'Per POS')})
                   </span>
                 </div>
                 {items.length > 0 ? (
@@ -554,10 +556,10 @@ export default function SlipDetailModal({
                       <thead>
                         <tr className="bg-[#FAF7F2] border-b border-[#EFE7DC] text-[#6e5543]">
                           <th className="py-2 px-3">Barcode</th>
-                          <th className="py-2 px-3">Tên sản phẩm</th>
-                          <th className="py-2 px-2 text-center">SL</th>
-                          <th className="py-2 px-3">Điểm lấy / Moving</th>
-                          <th className="py-2 px-3">Bảo hành</th>
+                          <th className="py-2 px-3">{t('Tên sản phẩm', 'Product Name')}</th>
+                          <th className="py-2 px-2 text-center">{t('SL', 'Qty')}</th>
+                          <th className="py-2 px-3">{t('Điểm lấy / Moving', 'Pickup WH / Moving')}</th>
+                          <th className="py-2 px-3">{t('Bảo hành', 'Warranty')}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#F0E9DF]">
@@ -582,7 +584,7 @@ export default function SlipDetailModal({
                               )}
                             </td>
                             <td className="py-2 px-3 text-[11px] text-[#6e5543] whitespace-nowrap">
-                              {it.warranty_months > 0 ? `${it.warranty_months} tháng` : (it.warranty_policy || 'Không BH')}
+                              {it.warranty_months > 0 ? `${it.warranty_months} ${t('tháng', 'months')}` : (it.warranty_policy || t('Không BH', 'No warranty'))}
                             </td>
                           </tr>
                         ))}
@@ -591,7 +593,7 @@ export default function SlipDetailModal({
                   </div>
                 ) : (
                   <div className="p-3.5 text-[#3B281A]">
-                    {tr?.items_summary || pos?.items_summary || 'Không có danh sách sản phẩm chi tiết.'}
+                    {tr?.items_summary || pos?.items_summary || t('Không có danh sách sản phẩm chi tiết.', 'No itemized products found.')}
                   </div>
                 )}
               </div>
@@ -602,7 +604,7 @@ export default function SlipDetailModal({
                   {handovers.length > 0 && (
                     <div className="rounded-xl border border-[#E6DDD1] p-3 space-y-1.5">
                       <div className="font-bold text-[#3B281A] flex items-center gap-1.5 text-[11px] uppercase">
-                        <ClipboardCheck className="w-3.5 h-3.5 text-[#234E36]" /> Biên bản ({handovers.length})
+                        <ClipboardCheck className="w-3.5 h-3.5 text-[#234E36]" /> {t('Biên bản', 'Handovers')} ({handovers.length})
                       </div>
                       {handovers.map((h: any) => (
                         <button
@@ -615,13 +617,13 @@ export default function SlipDetailModal({
                             }
                           }}
                           className="w-full text-left p-2 rounded-lg bg-[#FAF7F2] border border-[#EFE7DC] hover:border-[#234E36] hover:bg-emerald-50/40 transition-colors cursor-pointer"
-                          title={`Mở popup ${h.doc_type} ${h.doc_no}`}
+                          title={t(`Mở popup ${h.doc_type} ${h.doc_no}`, `Open ${h.doc_type} ${h.doc_no}`)}
                         >
                           <div className="flex items-center justify-between gap-1">
                             <span className="font-mono font-bold text-[#3B281A] inline-flex items-center gap-0.5">
                               {h.doc_no} <ArrowUpRight className="w-3 h-3 text-[#234E36]" />
                             </span>
-                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${statusBadgeClass(h.status)}`}>{h.status}</span>
+                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${statusBadgeClass(h.status)}`}>{translateStatus(h.status)}</span>
                           </div>
                           <div className="text-[10px] text-[#6e5543] mt-0.5">
                             {h.doc_type} • {h.handover_date || '—'}
@@ -639,7 +641,7 @@ export default function SlipDetailModal({
                   {slips.length > 0 && (
                     <div className="rounded-xl border border-[#E6DDD1] p-3 space-y-1.5">
                       <div className="font-bold text-[#3B281A] flex items-center gap-1.5 text-[11px] uppercase">
-                        <FileText className="w-3.5 h-3.5 text-[#224B85]" /> Phiếu kho ({slips.length})
+                        <FileText className="w-3.5 h-3.5 text-[#224B85]" /> {t('Phiếu kho', 'Warehouse Slips')} ({slips.length})
                       </div>
                       {slips.map((s: any) => (
                         <button
@@ -652,16 +654,16 @@ export default function SlipDetailModal({
                             }
                           }}
                           className="w-full text-left p-2 rounded-lg bg-[#FAF7F2] border border-[#EFE7DC] hover:border-[#224B85] hover:bg-blue-50/40 transition-colors cursor-pointer"
-                          title={`Mở popup phiếu kho ${s.slip_no}`}
+                          title={t(`Mở popup phiếu kho ${s.slip_no}`, `Open slip ${s.slip_no}`)}
                         >
                           <div className="flex items-center justify-between gap-1">
                             <span className="font-mono font-bold text-[#3B281A] inline-flex items-center gap-0.5">
                               {s.slip_no} <ArrowUpRight className="w-3 h-3 text-[#224B85]" />
                             </span>
-                            <span className="text-[10px] font-semibold text-[#224B85]">{s.status}</span>
+                            <span className="text-[10px] font-semibold text-[#224B85]">{translateStatus(s.status)}</span>
                           </div>
                           <div className="text-[10px] text-[#6e5543] mt-0.5">
-                            Kho {s.warehouse_code} • {s.slip_date || s.expected_date || '—'}
+                            {t('Kho', 'WH')} {s.warehouse_code} • {s.slip_date || s.expected_date || '—'}
                           </div>
                         </button>
                       ))}
@@ -671,29 +673,29 @@ export default function SlipDetailModal({
                   {tickets.length > 0 && (
                     <div className="rounded-xl border border-[#E6DDD1] p-3 space-y-1.5">
                       <div className="font-bold text-[#3B281A] flex items-center gap-1.5 text-[11px] uppercase">
-                        <ShieldAlert className="w-3.5 h-3.5 text-[#9A2B26]" /> Bảo hành ({tickets.length})
+                        <ShieldAlert className="w-3.5 h-3.5 text-[#9A2B26]" /> {t('Bảo hành', 'Warranty')} ({tickets.length})
                       </div>
-                      {tickets.map((t: any) => (
+                      {tickets.map((tk: any) => (
                         <button
                           type="button"
-                          key={t.id}
+                          key={tk.id}
                           onClick={() => {
                             if (onNavigate) {
                               onClose();
-                              onNavigate('warranty', { subTab: 'warranty', openTicketNo: t.ticket_no });
+                              onNavigate('warranty', { subTab: 'warranty', openTicketNo: tk.ticket_no });
                             }
                           }}
                           className="w-full text-left p-2 rounded-lg bg-[#FAF7F2] border border-[#EFE7DC] hover:border-[#9A2B26] hover:bg-red-50/40 transition-colors cursor-pointer"
-                          title={`Mở Ticket bảo hành ${t.ticket_no}`}
+                          title={t(`Mở Ticket bảo hành ${tk.ticket_no}`, `Open ticket ${tk.ticket_no}`)}
                         >
                           <div className="flex items-center justify-between gap-1">
                             <span className="font-mono font-bold text-[#9A2B26] inline-flex items-center gap-0.5">
-                              {t.ticket_no} <ArrowUpRight className="w-3 h-3" />
+                              {tk.ticket_no} <ArrowUpRight className="w-3 h-3" />
                             </span>
-                            <span className="text-[10px] font-semibold text-[#3B281A]">{t.service_level} • {t.status}</span>
+                            <span className="text-[10px] font-semibold text-[#3B281A]">{tk.service_level} • {translateStatus(tk.status)}</span>
                           </div>
-                          <div className="text-[10px] text-[#6e5543] mt-0.5 truncate" title={t.product_name}>
-                            {t.product_name}
+                          <div className="text-[10px] text-[#6e5543] mt-0.5 truncate" title={tk.product_name}>
+                            {tk.product_name}
                           </div>
                         </button>
                       ))}
@@ -719,7 +721,7 @@ export default function SlipDetailModal({
                     }}
                     className="px-3 py-2 rounded-lg border border-[#3B281A] bg-white text-[#3B281A] text-xs font-semibold hover:bg-[#FAF7F2] cursor-pointer inline-flex items-center gap-1"
                   >
-                    Sửa đơn điều phối <ArrowUpRight className="w-3.5 h-3.5" />
+                    {t('Sửa đơn điều phối', 'Edit Dispatch Order')} <ArrowUpRight className="w-3.5 h-3.5" />
                   </button>
                 )}
                 <button
@@ -739,7 +741,7 @@ export default function SlipDetailModal({
                   }}
                   className="px-3.5 py-2 rounded-lg bg-[#234E36] text-white text-xs font-semibold hover:bg-[#1a3c29] cursor-pointer inline-flex items-center gap-1"
                 >
-                  Mở Biên bản / PGH <ArrowUpRight className="w-3.5 h-3.5" />
+                  {t('Mở Biên bản / PGH', 'Open Handover / Note')} <ArrowUpRight className="w-3.5 h-3.5" />
                 </button>
               </>
             )}
@@ -749,7 +751,7 @@ export default function SlipDetailModal({
             onClick={onClose}
             className="px-4 py-2 rounded-lg border border-[#D6BCA5] bg-white text-[#3B281A] text-xs font-semibold hover:bg-[#FAF7F2] cursor-pointer"
           >
-            Đóng
+            {t('Đóng', 'Close')}
           </button>
         </div>
       </div>

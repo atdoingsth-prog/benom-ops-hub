@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { BookOpen, Camera, CheckCircle2, Edit3, Eraser, MapPin, Phone, Printer, Star, Trash2, X } from 'lucide-react';
 import { apiGet, apiSend } from '../api';
 import { compressImageFile } from '../utils/imageCompress';
+import { useI18n } from '../i18n';
 import KtvListPicker, { KtvEntry, StaffItem } from './KtvListPicker';
 
 interface Props {
@@ -30,8 +31,10 @@ function initKtvsFromHandover(h: any): KtvEntry[] {
 }
 
 export default function HandoverModal({ handover, staffList, readOnly = false, onStaffAdded, onClose, onSaved, onPrint }: Props) {
+  const { t } = useI18n();
   const initialInstallMode = handover.install_mode || (handover.doc_type === 'BM-05' ? 'Sản phẩm không cần lắp đặt' : 'Kỹ thuật Benom lắp đặt');
   const [staff, setStaff] = useState<StaffItem[]>(staffList || []);
+  const [items, setItems] = useState<any[]>(Array.isArray(handover.items) ? handover.items : []);
   const [ktvs, setKtvs] = useState<KtvEntry[]>(() =>
     isNoKtvMode(initialInstallMode) ? [] : initKtvsFromHandover(handover)
   );
@@ -76,8 +79,8 @@ export default function HandoverModal({ handover, staffList, readOnly = false, o
     if (next && matchedGuides.length === 0) {
       setLoadingGuides(true);
       try {
-        const names = (handover.items || []).map((it: any) => it.product_name || '').join(' ');
-        const barcodes = (handover.items || []).map((it: any) => String(it.barcode || '').trim()).filter(Boolean).join(',');
+        const names = items.map((it: any) => it.product_name || '').join(' ');
+        const barcodes = items.map((it: any) => String(it.barcode || '').trim()).filter(Boolean).join(',');
         setMatchedGuides(await apiGet(`/api/guides/match?barcodes=${encodeURIComponent(barcodes)}&names=${encodeURIComponent(names)}`));
       } catch { /* ignore */ } finally {
         setLoadingGuides(false);
@@ -97,6 +100,7 @@ export default function HandoverModal({ handover, staffList, readOnly = false, o
         .then(full => {
           setSigUrl(full.signature_data || '');
           setHasSig(Boolean(full.signature_data));
+          if (Array.isArray(full.items)) setItems(full.items);
           try {
             const parsed = JSON.parse(full.photos_json || '[]');
             if (Array.isArray(parsed)) setPhotos(parsed);
@@ -226,13 +230,13 @@ export default function HandoverModal({ handover, staffList, readOnly = false, o
         <div className="px-5 py-4 bg-[#3B281A] text-[#F8F4EC] flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="text-xs uppercase tracking-wider text-[#D6BCA5]">
-              {handover.doc_type === 'BM-05' ? 'Phiếu Giao Hàng (BM-05)' : 'Biên Bản Giao Nhận & Lắp Đặt (BM-01)'}
+              {handover.doc_type === 'BM-05' ? t('Phiếu Giao Hàng (BM-05)', 'Delivery Note (BM-05)') : t('Biên Bản Giao Nhận & Lắp Đặt (BM-01)', 'Delivery & Installation Handover (BM-01)')}
             </div>
             <div className="text-lg font-bold flex flex-wrap items-center gap-2">
-              <span>{handover.doc_no} • ĐH {handover.invoice_no}</span>
+              <span>{handover.doc_no} • {t('ĐH', 'Order')} {handover.invoice_no}</span>
               {handover.merged_invoices && (
                 <span className="px-2 py-0.5 rounded-full bg-purple-400/25 text-purple-100 text-[11px] font-semibold">
-                  Gộp: {handover.merged_invoices}
+                  {t('Gộp:', 'Merged:')} {handover.merged_invoices}
                 </span>
               )}
             </div>
@@ -244,6 +248,7 @@ export default function HandoverModal({ handover, staffList, readOnly = false, o
                 onPrint({
                   ...handover,
                   ...form,
+                  items,
                   ktvs: printKtvs,
                   ktv1_code: printKtvs[0]?.code || '',
                   ktv1_name: printKtvs[0]?.name || '',
@@ -254,7 +259,7 @@ export default function HandoverModal({ handover, staffList, readOnly = false, o
               }}
               className="px-3 py-1.5 rounded-lg bg-[#563C28] text-xs font-medium flex items-center gap-1 hover:bg-[#6a4b33] cursor-pointer"
             >
-              <Printer className="w-3.5 h-3.5" /> In PDF
+              <Printer className="w-3.5 h-3.5" /> {t('In PDF', 'Print PDF')}
             </button>
             <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/15 cursor-pointer">
               <X className="w-5 h-5" />
@@ -266,7 +271,7 @@ export default function HandoverModal({ handover, staffList, readOnly = false, o
         <div className="p-5 overflow-y-auto space-y-5 text-sm">
           {loadingMedia && (
             <div className="px-3 py-2 rounded-lg bg-[#F8F4EC] border border-[#D6BCA5] text-xs text-[#6e5543]">
-              Đang tải chữ ký & ảnh nghiệm thu từ Cloud...
+              {t('Đang tải chữ ký & ảnh nghiệm thu từ Cloud...', 'Loading signature & field photos from Cloud...')}
             </div>
           )}
 
@@ -275,9 +280,9 @@ export default function HandoverModal({ handover, staffList, readOnly = false, o
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0 flex-1">
                 <div className="font-semibold text-[#3B281A]">
-                  {form.customer_name || 'Chưa có tên khách'} {form.customer_phone ? `— ${form.customer_phone}` : ''}
+                  {form.customer_name || t('Chưa có tên khách', 'No customer name')} {form.customer_phone ? `— ${form.customer_phone}` : ''}
                 </div>
-                <div className="text-xs text-[#6e5543] mt-0.5">{form.address || 'Chưa có địa chỉ giao hàng'}</div>
+                <div className="text-xs text-[#6e5543] mt-0.5">{form.address || t('Chưa có địa chỉ giao hàng', 'No delivery address')}</div>
               </div>
               <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                 {!readOnly && (
@@ -290,7 +295,7 @@ export default function HandoverModal({ handover, staffList, readOnly = false, o
                         : 'bg-white text-[#3B281A] border-[#D6BCA5] hover:bg-[#FAF7F2]'
                     }`}
                   >
-                    <Edit3 className="w-3 h-3" /> {editingCustomer ? 'Xong sửa KH' : 'Sửa thông tin KH'}
+                    <Edit3 className="w-3 h-3" /> {editingCustomer ? t('Xong sửa KH', 'Done') : t('Sửa thông tin KH', 'Edit Customer')}
                   </button>
                 )}
                 {form.customer_phone && (
@@ -298,7 +303,7 @@ export default function HandoverModal({ handover, staffList, readOnly = false, o
                     href={`tel:${String(form.customer_phone).replace(/\s+/g, '')}`}
                     className="px-2.5 py-1.5 rounded-lg bg-[#234E36] text-white text-[11px] font-semibold flex items-center gap-1 hover:bg-[#1b3d2a]"
                   >
-                    <Phone className="w-3 h-3" /> Gọi khách
+                    <Phone className="w-3 h-3" /> {t('Gọi khách', 'Call')}
                   </a>
                 )}
                 {form.address && (
@@ -308,7 +313,7 @@ export default function HandoverModal({ handover, staffList, readOnly = false, o
                     rel="noreferrer"
                     className="px-2.5 py-1.5 rounded-lg bg-white border border-[#D6BCA5] text-[#224B85] text-[11px] font-semibold flex items-center gap-1 hover:bg-blue-50"
                   >
-                    <MapPin className="w-3 h-3" /> Bản đồ
+                    <MapPin className="w-3 h-3" /> {t('Bản đồ', 'Maps')}
                   </a>
                 )}
               </div>
@@ -317,38 +322,38 @@ export default function HandoverModal({ handover, staffList, readOnly = false, o
             {!readOnly && editingCustomer && (
               <div className="pt-2.5 border-t border-[#E6DDD1] grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#6e5543] mb-1">Tên khách hàng</label>
+                  <label className="block text-[11px] font-semibold text-[#6e5543] mb-1">{t('Tên khách hàng', 'Customer Name')}</label>
                   <input
                     value={form.customer_name}
                     onChange={e => setForm({ ...form, customer_name: e.target.value })}
-                    placeholder="VD: Chị Lan / Anh Minh..."
+                    placeholder={t('VD: Chị Lan / Anh Minh...', 'e.g. Ms. Lan / Mr. Minh...')}
                     className="w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs text-[#3B281A]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#6e5543] mb-1">Số điện thoại</label>
+                  <label className="block text-[11px] font-semibold text-[#6e5543] mb-1">{t('Số điện thoại', 'Phone Number')}</label>
                   <input
                     value={form.customer_phone}
                     onChange={e => setForm({ ...form, customer_phone: e.target.value })}
-                    placeholder="VD: 0909 123 456"
+                    placeholder={t('VD: 0909 123 456', 'e.g. 0909 123 456')}
                     className="w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs text-[#3B281A] font-mono"
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-semibold text-[#6e5543] mb-1">Địa chỉ giao hàng (Tự động đồng bộ về Đơn hàng gốc)</label>
+                  <label className="block text-[11px] font-semibold text-[#6e5543] mb-1">{t('Địa chỉ giao hàng (Tự động đồng bộ về Đơn hàng gốc)', 'Delivery Address (Auto-syncs to Order)')}</label>
                   <input
                     value={form.address}
                     onChange={e => setForm({ ...form, address: e.target.value })}
-                    placeholder="Nhập địa chỉ giao hàng chi tiết..."
+                    placeholder={t('Nhập địa chỉ giao hàng chi tiết...', 'Enter detailed delivery address...')}
                     className="w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs text-[#3B281A]"
                   />
                 </div>
               </div>
             )}
 
-            {handover.items?.length > 0 && (
+            {items.length > 0 && (
               <div className="pt-2 border-t border-[#E6DDD1] space-y-1 text-xs">
-                {handover.items.map((it: any, i: number) => (
+                {items.map((it: any, i: number) => (
                   <div key={i} className="flex justify-between items-center gap-2">
                     <span>
                       {it.source_warehouse ? <strong className="font-mono text-[10px] px-1 py-0.5 mr-1 rounded bg-white border border-[#D6BCA5]">{it.source_warehouse}</strong> : '• '}
@@ -440,7 +445,7 @@ export default function HandoverModal({ handover, staffList, readOnly = false, o
           {/* Date & Install Mode */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-[#6e5543] mb-1">Ngày bàn giao</label>
+              <label className="block text-xs font-semibold text-[#6e5543] mb-1">{t('Ngày bàn giao', 'Handover Date')}</label>
               <input
                 type="date"
                 disabled={readOnly}
@@ -450,7 +455,7 @@ export default function HandoverModal({ handover, staffList, readOnly = false, o
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#6e5543] mb-1">Hình thức lắp đặt</label>
+              <label className="block text-xs font-semibold text-[#6e5543] mb-1">{t('Hình thức lắp đặt', 'Installation Mode')}</label>
               <select
                 disabled={readOnly}
                 value={form.install_mode}
@@ -461,10 +466,10 @@ export default function HandoverModal({ handover, staffList, readOnly = false, o
                 }}
                 className="w-full px-3 py-2 rounded-lg border border-[#D6BCA5] text-sm bg-white disabled:bg-gray-50"
               >
-                <option value="Sản phẩm không cần lắp đặt">Sản phẩm không cần lắp đặt</option>
-                <option value="Khách hàng tự lắp đặt">Khách hàng tự lắp đặt</option>
-                <option value="Kỹ thuật Benom lắp đặt">Kỹ thuật Benom lắp đặt</option>
-                <option value="Hẹn kỹ thuật Benom lắp sau">Hẹn kỹ thuật Benom lắp sau (Tự tạo BM-01)</option>
+                <option value="Sản phẩm không cần lắp đặt">{t('Sản phẩm không cần lắp đặt', 'No Installation Required')}</option>
+                <option value="Khách hàng tự lắp đặt">{t('Khách hàng tự lắp đặt', 'Customer Self-Installation')}</option>
+                <option value="Kỹ thuật Benom lắp đặt">{t('Kỹ thuật Benom lắp đặt', 'benom Technician Installation')}</option>
+                <option value="Hẹn kỹ thuật Benom lắp sau">{t('Hẹn kỹ thuật Benom lắp sau (Tự tạo BM-01)', 'Schedule benom Tech Later (Auto-create BM-01)')}</option>
               </select>
             </div>
           </div>
@@ -476,10 +481,10 @@ export default function HandoverModal({ handover, staffList, readOnly = false, o
             disabled={readOnly || isNoKtvInstall}
             disabledReason={
               form.install_mode === 'Sản phẩm không cần lắp đặt'
-                ? 'Sản phẩm không cần lắp đặt — Không cần gán Kỹ thuật viên và không được chọn danh sách KTV tham gia.'
+                ? t('Sản phẩm không cần lắp đặt — Không cần gán Kỹ thuật viên và không được chọn danh sách KTV tham gia.', 'No installation required — Technicians cannot be assigned.')
                 : form.install_mode === 'Khách hàng tự lắp đặt'
-                  ? 'Khách hàng tự lắp đặt — Không cần gán Kỹ thuật viên và không được chọn danh sách KTV tham gia.'
-                  : 'Chế độ chỉ xem — Không thể chỉnh sửa danh sách Kỹ thuật viên.'
+                  ? t('Khách hàng tự lắp đặt — Không cần gán Kỹ thuật viên và không được chọn danh sách KTV tham gia.', 'Customer self-installation — Technicians cannot be assigned.')
+                  : t('Chế độ chỉ xem — Không thể chỉnh sửa danh sách Kỹ thuật viên.', 'Read-only mode — Cannot edit technicians.')
             }
             onChange={v => !readOnly && !isNoKtvInstall && setKtvs(v)}
             onStaffAdded={s => {
@@ -490,12 +495,12 @@ export default function HandoverModal({ handover, staffList, readOnly = false, o
 
           {/* 4-point checklist */}
           <div className="space-y-2">
-            <div className="font-semibold text-[#3B281A]">Checklist nghiệm thu 4 điểm</div>
+            <div className="font-semibold text-[#3B281A]">{t('Checklist nghiệm thu 4 điểm', '4-Point Acceptance Checklist')}</div>
             {[
-              ['check_1', '1. Đúng mẫu mã, kích thước, màu sắc và đủ số lượng'],
-              ['check_2', '2. Ngoại quan nguyên vẹn, không trầy xước / móp méo'],
-              ['check_3', '3. Lắp đặt chắc chắn, cân bằng, vận hành trơn tru'],
-              ['check_4', '4. Đã vệ sinh khu vực lắp & hướng dẫn sử dụng / HDBQ'],
+              ['check_1', t('1. Đúng mẫu mã, kích thước, màu sắc và đủ số lượng', '1. Correct model, size, color, and full quantity')],
+              ['check_2', t('2. Ngoại quan nguyên vẹn, không trầy xước / móp méo', '2. Intact appearance, no scratches or dents')],
+              ['check_3', t('3. Lắp đặt chắc chắn, cân bằng, vận hành trơn tru', '3. Securely installed, leveled, and operating smoothly')],
+              ['check_4', t('4. Đã vệ sinh khu vực lắp & hướng dẫn sử dụng / HDBQ', '4. Cleaned work area & provided care instructions')],
             ].map(([key, label]) => (
               <label key={key} className="flex items-start gap-2.5 p-2.5 rounded-lg border border-[#E6DDD1] hover:bg-[#F8F4EC] cursor-pointer">
                 <input
@@ -514,12 +519,12 @@ export default function HandoverModal({ handover, staffList, readOnly = false, o
           <div>
             <div className="flex items-center justify-between mb-2">
               <div>
-                <span className="font-semibold text-[#3B281A]">Ảnh nghiệm thu hiện trường ({photos.length}/4)</span>
-                <div className="text-[10px] text-[#6e5543]">Tự động nén nhẹ JPEG 1280px để gửi siêu nhanh qua 4G & tiết kiệm Cloud</div>
+                <span className="font-semibold text-[#3B281A]">{t('Ảnh nghiệm thu hiện trường', 'Field Sign-off Photos')} ({photos.length}/4)</span>
+                <div className="text-[10px] text-[#6e5543]">{t('Tự động nén nhẹ JPEG 1280px để gửi siêu nhanh qua 4G & tiết kiệm Cloud', 'Auto-compressed JPEG 1280px for fast 4G upload')}</div>
               </div>
               {!readOnly && (
                 <label className="px-3 py-1.5 rounded-lg bg-[#F8F4EC] border border-[#D6BCA5] text-xs font-semibold text-[#3B281A] flex items-center gap-1.5 cursor-pointer hover:bg-[#efe6d8]">
-                  <Camera className="w-3.5 h-3.5" /> {compressing ? 'Đang nén ảnh...' : 'Chụp / Tải ảnh'}
+                  <Camera className="w-3.5 h-3.5" /> {compressing ? t('Đang nén ảnh...', 'Compressing...') : t('Chụp / Tải ảnh', 'Take / Upload Photos')}
                   <input type="file" accept="image/*" capture="environment" multiple className="hidden" onChange={handlePhotoUpload} />
                 </label>
               )}
@@ -528,12 +533,12 @@ export default function HandoverModal({ handover, staffList, readOnly = false, o
               <div className="grid grid-cols-4 gap-2">
                 {photos.map((src, i) => (
                   <div key={i} className="relative group">
-                    <img src={src} alt={`Nghiệm thu ${i + 1}`} className="w-full h-20 object-cover rounded-lg border border-[#D6BCA5]" />
+                    <img src={src} alt={`Acceptance ${i + 1}`} className="w-full h-20 object-cover rounded-lg border border-[#D6BCA5]" />
                     {!readOnly && (
                       <button
                         type="button"
                         onClick={() => setPhotos(prev => prev.filter((_, idx) => idx !== i))}
-                        title="Xóa ảnh này"
+                        title={t('Xóa ảnh này', 'Remove photo')}
                         className="absolute top-1 right-1 p-1 rounded-full bg-black/65 text-white hover:bg-[#9A2B26] cursor-pointer"
                       >
                         <Trash2 className="w-3 h-3" />
@@ -547,7 +552,7 @@ export default function HandoverModal({ handover, staffList, readOnly = false, o
 
           {/* CSAT 1-5 stars */}
           <div className="bg-[#F8F4EC] p-4 rounded-xl border border-[#D6BCA5]">
-            <div className="font-semibold text-[#3B281A] mb-2">Khách hàng đánh giá dịch vụ giao lắp (CSAT)</div>
+            <div className="font-semibold text-[#3B281A] mb-2">{t('Khách hàng đánh giá dịch vụ giao lắp (CSAT)', 'Customer Service Rating (CSAT)')}</div>
             <div className="flex items-center gap-2 mb-2">
               {[1, 2, 3, 4, 5].map(star => (
                 <button
@@ -560,13 +565,13 @@ export default function HandoverModal({ handover, staffList, readOnly = false, o
                   <Star className={`w-7 h-7 ${star <= form.csat_rating ? 'fill-amber-500 text-amber-500' : 'text-gray-300'}`} />
                 </button>
               ))}
-              <span className="text-xs font-semibold text-[#3B281A] ml-2">{form.csat_rating}/5 sao</span>
+              <span className="text-xs font-semibold text-[#3B281A] ml-2">{form.csat_rating}/5 {t('sao', 'stars')}</span>
             </div>
             <input
               disabled={readOnly}
               value={form.csat_comment}
               onChange={e => setForm({ ...form, csat_comment: e.target.value })}
-              placeholder="Góp ý nhanh của khách hàng (tùy chọn)..."
+              placeholder={t('Góp ý nhanh của khách hàng (tùy chọn)...', 'Optional customer feedback...')}
               className="w-full px-3 py-2 rounded-lg border border-[#D6BCA5] bg-white text-xs disabled:bg-gray-50"
             />
           </div>
@@ -574,10 +579,10 @@ export default function HandoverModal({ handover, staffList, readOnly = false, o
           {/* Signature Pad */}
           <div>
             <div className="flex items-center justify-between mb-1.5">
-              <span className="font-semibold text-[#3B281A]">Chữ ký điện tử khách hàng</span>
+              <span className="font-semibold text-[#3B281A]">{t('Chữ ký điện tử khách hàng', 'Customer E-Signature')}</span>
               {!readOnly && (
                 <button type="button" onClick={clearSignature} className="text-xs text-[#9A2B26] flex items-center gap-1 hover:underline cursor-pointer">
-                  <Eraser className="w-3.5 h-3.5" /> Ký lại
+                  <Eraser className="w-3.5 h-3.5" /> {t('Ký lại', 'Clear')}
                 </button>
               )}
             </div>
@@ -591,17 +596,17 @@ export default function HandoverModal({ handover, staffList, readOnly = false, o
               onPointerLeave={onPointerUp}
               className={`w-full h-36 border-2 border-dashed border-[#D6BCA5] rounded-xl bg-white touch-none ${readOnly ? 'cursor-default' : 'cursor-crosshair'}`}
             />
-            <div className="text-[11px] text-[#6e5543] mt-1">Ký trực tiếp bằng tay (trên điện thoại/tablet) hoặc chuột.</div>
+            <div className="text-[11px] text-[#6e5543] mt-1">{t('Ký trực tiếp bằng tay (trên điện thoại/tablet) hoặc chuột.', 'Sign directly with touch or mouse.')}</div>
           </div>
 
           {/* Issue note */}
           <div>
-            <label className="block text-xs font-semibold text-[#6e5543] mb-1">Ghi chú phát sinh / tồn đọng (nếu có)</label>
+            <label className="block text-xs font-semibold text-[#6e5543] mb-1">{t('Ghi chú phát sinh / tồn đọng (nếu có)', 'Issue / Follow-up Notes (if any)')}</label>
             <input
               disabled={readOnly}
               value={form.issue_note}
               onChange={e => setForm({ ...form, issue_note: e.target.value })}
-              placeholder="VD: Thiếu 1 nút bọc chân ghế, hẹn bổ sung..."
+              placeholder={t('VD: Thiếu 1 nút bọc chân ghế, hẹn bổ sung...', 'e.g. Missing 1 felt pad, scheduled follow-up...')}
               className="w-full px-3 py-2 rounded-lg border border-[#D6BCA5] text-sm disabled:bg-gray-50"
             />
           </div>
@@ -614,7 +619,7 @@ export default function HandoverModal({ handover, staffList, readOnly = false, o
               onClick={onClose}
               className="px-4 py-2 rounded-lg bg-[#3B281A] text-white font-semibold text-xs hover:bg-[#563C28] cursor-pointer"
             >
-              Đóng (Chế độ chỉ xem)
+              {t('Đóng (Chế độ chỉ xem)', 'Close (Read-only)')}
             </button>
           ) : (
             <>
@@ -623,14 +628,14 @@ export default function HandoverModal({ handover, staffList, readOnly = false, o
                 onClick={() => handleSave(false)}
                 className="px-4 py-2 rounded-lg border border-[#3B281A] text-[#3B281A] font-semibold text-xs hover:bg-[#efe6d8] cursor-pointer"
               >
-                Lưu nháp
+                {t('Lưu nháp', 'Save Draft')}
               </button>
               <button
                 disabled={saving || compressing}
                 onClick={() => handleSave(true)}
                 className="px-4 py-2 rounded-lg bg-[#234E36] text-white font-semibold text-xs flex items-center gap-1.5 hover:bg-[#1c3e2b] cursor-pointer"
               >
-                <CheckCircle2 className="w-4 h-4" /> Hoàn tất & Tự động đồng bộ ĐH
+                <CheckCircle2 className="w-4 h-4" /> {t('Hoàn tất & Tự động đồng bộ ĐH', 'Complete & Auto-sync Order')}
               </button>
             </>
           )}

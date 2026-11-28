@@ -4,6 +4,8 @@ import {
   Plus, Printer, UploadCloud, Warehouse, X
 } from 'lucide-react';
 import { apiDownload, apiGet, apiGetPage, apiSend, apiUpload, AuthUser, NavIntent, PrintDoc } from '../api';
+import { useI18n } from '../i18n';
+import NumberInput from '../components/NumberInput';
 
 const SparePartsPanel = lazy(() => import('../components/SparePartsPanel'));
 const PurchaseOrdersPanel = lazy(() => import('../components/PurchaseOrdersPanel'));
@@ -19,6 +21,7 @@ interface Props {
 }
 
 export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, navIntent, onConsumeIntent }: Props) {
+  const { t, tr } = useI18n();
   const canEditSlips = user.role === 'ADMIN' || user.role === 'EDITOR';
   const canUploadErp = user.role === 'ADMIN';
 
@@ -71,7 +74,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
   const loadSlips = async (offset = 0, append = false) => {
     if (append) setLoadingMoreSlips(true);
     try {
-      const { data, total } = await apiGetPage(`/api/slips?type=${encodeURIComponent(slipFilter)}&limit=${SLIP_PAGE_SIZE}&offset=${offset}`);
+      const { data, total } = await apiGetPage(`/api/slips?type=${encodeURIComponent(slipFilter)}&limit=${SLIP_PAGE_SIZE}&offset=${offset}`, { cacheMs: 25000 });
       setSlips(prev => (append ? [...prev, ...data] : data));
       setTotalSlips(total);
     } catch (e: any) {
@@ -146,12 +149,15 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
     e.preventDefault();
     const validItems = (newSlip.items || []).filter((it: any) => it.barcode || it.product_name);
     if (validItems.length === 0) {
-      onToast('Vui lòng chọn ít nhất 1 sản phẩm cho phiếu NK/XK!', 'err');
+      onToast(t('Vui lòng chọn ít nhất 1 sản phẩm cho phiếu NK/XK!', 'Please add at least 1 product to the slip!'), 'err');
       return;
     }
     try {
       const res = await apiSend('/api/slips', 'POST', { ...newSlip, items: validItems });
-      onToast(`Đã tạo phiếu ${res.slip_no}${res.cutoff_warning ? ' (Có cảnh báo Cut-off)' : ''}`);
+      onToast(
+        t(`Đã tạo phiếu ${res.slip_no}`, `Created slip ${res.slip_no}`) +
+          (res.cutoff_warning ? t(' (Có cảnh báo Cut-off)', ' (Cut-off warning)') : '')
+      );
       setShowNewSlip(false);
       setNewSlip({ ...newSlip, ref_invoice: '', notes: '', items: [] });
       loadSlips();
@@ -187,7 +193,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
           note: it.note,
         })),
       });
-      onToast(`Đã cập nhật ${completingSlip.slip_no} → ${completingSlip.nextStatus} kèm số lượng thực tế!`);
+      onToast(t(`Đã cập nhật ${completingSlip.slip_no} → ${completingSlip.nextStatus} kèm số lượng thực tế!`, `Updated ${completingSlip.slip_no} → ${completingSlip.nextStatus} with actual counts!`));
       setCompletingSlip(null);
       loadSlips();
     } catch (err: any) {
@@ -198,11 +204,11 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
   };
 
   const cancelSlip = async (s: any) => {
-    const reason = prompt(`Nhập lý do hủy phiếu ${s.slip_no} (Lưu ý Đ5.3: hủy < 2h bị tính 50% phí xếp dỡ):`);
+    const reason = prompt(t(`Nhập lý do hủy phiếu ${s.slip_no} (Lưu ý Đ5.3: hủy < 2h bị tính 50% phí xếp dỡ):`, `Reason for cancelling ${s.slip_no} (Contract 5.3: <2h notice incurs 50% handling fee):`));
     if (reason === null) return;
     try {
       await apiSend(`/api/slips/${s.id}/status`, 'PUT', { status: 'Cancelled', cancel_reason: reason || 'Hủy lệnh' });
-      onToast(`Đã chuyển phiếu ${s.slip_no} sang trạng thái Cancelled (giữ nguyên số thứ tự).`);
+      onToast(t(`Đã chuyển phiếu ${s.slip_no} sang trạng thái Cancelled (giữ nguyên số thứ tự).`, `Cancelled ${s.slip_no} (sequence number preserved).`));
       loadSlips();
     } catch (e: any) {
       onToast(e.message, 'err');
@@ -215,7 +221,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
     try {
       const res = await apiUpload('/api/erp/upload', file);
       setErpResult(res);
-      onToast(`Đã nạp ${res.imported_skus} SKU benom cho Store ${res.store_code} (${res.target_month})!`);
+      onToast(t(`Đã nạp ${res.imported_skus} SKU benom cho Store ${res.store_code} (${res.target_month})!`, `Imported ${res.imported_skus} benom SKUs for Store ${res.store_code} (${res.target_month})!`));
     } catch (e: any) {
       onToast(e.message, 'err');
     } finally {
@@ -229,7 +235,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
     try {
       const res = await apiUpload('/api/toannhat/reconcile', file);
       setRecData(res);
-      onToast(`Đối soát xong ${res.total_skus} SKU: Khớp ${res.matched}, Lệch ${res.mismatched}`);
+      onToast(t(`Đối soát xong ${res.total_skus} SKU: Khớp ${res.matched}, Lệch ${res.mismatched}`, `Reconciled ${res.total_skus} SKUs: ${res.matched} matched, ${res.mismatched} mismatched`));
     } catch (e: any) {
       onToast(e.message, 'err');
     } finally {
@@ -246,7 +252,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
         `Bien_Ban_Doi_Soat_Toan_Nhat_9005_${recData.erp_month || '2026'}.xlsx`,
         { erp_month: recData.erp_month, sheet_used: recData.sheet_used, comparison: recData.comparison }
       );
-      onToast('Đã xuất Excel Biên bản Đối soát Toàn Nhất (HĐ 019-2026)!');
+      onToast(t('Đã xuất Excel Biên bản Đối soát Toàn Nhất (HĐ 019-2026)!', 'Exported Toàn Nhất Reconciliation Report (.xlsx)!'));
     } catch (e: any) {
       onToast(e.message, 'err');
     } finally {
@@ -285,16 +291,16 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-[#3B281A]">Kho 9005 Toàn Nhất, ERP Sidecar & Ngũ Kim KTV</h1>
-          <p className="text-xs text-[#6e5543]">Quản lý Phiếu NK/XK (SKU tồn 9005, SL thực tế, Cut-off HĐ 019-2026), nạp ERP CSV, đối soát Toàn Nhất & Kho Ngũ Kim KTV.</p>
+          <h1 className="text-2xl font-bold text-[#3B281A]">{t('Kho 9005 Toàn Nhất, ERP Sidecar & Ngũ Kim KTV', 'WH 9005 Toàn Nhất, ERP Sidecar & Spare Parts')}</h1>
+          <p className="text-xs text-[#6e5543]">{t('Quản lý Phiếu NK/XK (SKU tồn 9005, SL thực tế, Cut-off HĐ 019-2026), nạp ERP CSV, đối soát Toàn Nhất & Kho Ngũ Kim KTV.', 'Manage Inbound/Outbound slips (9005 stock, actual count, Contract 019-2026 cut-off), ERP CSV upload, 3-way reconciliation & Spare Parts.')}</p>
         </div>
         <div className="flex flex-wrap bg-[#EFE7DC] p-1 rounded-lg self-start gap-0.5 shrink-0">
           {[
-            ['slips', 'Phiếu NK / XK'],
-            ['po', 'Đơn Đặt Hàng (PO)'],
-            ['erp', 'Nạp ERP CSV'],
-            ['reconcile', 'Đối soát Toàn Nhất'],
-            ['spare_parts', 'Kho Ngũ Kim (KTV)'],
+            ['slips', t('Phiếu NK / XK', 'Warehouse Slips')],
+            ['po', t('Đơn Đặt Hàng (PO)', 'Purchase Orders (PO)')],
+            ['erp', t('Nạp ERP CSV', 'ERP CSV Drop')],
+            ['reconcile', t('Đối soát Toàn Nhất', '3-Way Reconcile')],
+            ['spare_parts', t('Kho Ngũ Kim (KTV)', 'Spare Parts')],
           ].map(([id, label]) => (
             <button
               key={id}
@@ -312,7 +318,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex gap-2">
-              {[['', 'Tất cả'], ['NK', 'Nhập kho (NK)'], ['XK', 'Xuất kho (XK)']].map(([val, lbl]) => (
+              {[['', t('Tất cả', 'All')], ['NK', t('Nhập kho (NK)', 'Inbound (NK)')], ['XK', t('Xuất kho (XK)', 'Outbound (XK)')]].map(([val, lbl]) => (
                 <button
                   key={val}
                   onClick={() => setSlipFilter(val)}
@@ -327,7 +333,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
                 onClick={() => setShowNewSlip(true)}
                 className="px-3.5 py-2 rounded-lg bg-[#3B281A] text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-[#563C28] cursor-pointer"
               >
-                <Plus className="w-4 h-4" /> Lập phiếu NK / XK
+                <Plus className="w-4 h-4" /> {t('Lập phiếu NK / XK', 'New Slip (NK/XK)')}
               </button>
             )}
           </div>
@@ -337,12 +343,12 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
               <table className="w-full text-xs text-left">
                 <thead>
                   <tr className="bg-[#F8F4EC] border-b border-[#E6DDD1] text-[#6e5543]">
-                    <th className="py-2.5 px-3">Số phiếu</th>
-                    <th className="py-2.5 px-3">Ngày lập / Hẹn kho</th>
-                    <th className="py-2.5 px-3">Mục đích & Đối tác</th>
-                    <th className="py-2.5 px-3">Hàng hóa (YC / Thực tế)</th>
-                    <th className="py-2.5 px-2 text-center">Trạng thái</th>
-                    <th className="py-2.5 px-3 text-right">Thao tác</th>
+                    <th className="py-2.5 px-3">{t('Số phiếu', 'Slip No.')}</th>
+                    <th className="py-2.5 px-3">{t('Ngày lập / Hẹn kho', 'Date / Slot')}</th>
+                    <th className="py-2.5 px-3">{t('Mục đích & Đối tác', 'Purpose & Partner')}</th>
+                    <th className="py-2.5 px-3">{t('Hàng hóa (YC / Thực tế)', 'Items (Req / Actual)')}</th>
+                    <th className="py-2.5 px-2 text-center">{t('Trạng thái', 'Status')}</th>
+                    <th className="py-2.5 px-3 text-right">{t('Thao tác', 'Actions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F0E9DF]">
@@ -355,14 +361,14 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
                           className={`px-2 py-0.5 rounded font-bold text-[11px] font-mono cursor-pointer hover:opacity-80 inline-flex items-center gap-0.5 ${
                             s.slip_type === 'NK' ? 'bg-emerald-50 text-[#234E36]' : 'bg-blue-50 text-[#224B85]'
                           }`}
-                          title="Mở chi tiết & kiểm đếm phiếu kho"
+                          title={t('Mở chi tiết & kiểm đếm phiếu kho', 'Open slip details & actual count')}
                         >
                           {s.slip_no} <ArrowUpRight className="w-3 h-3" />
                         </button>
                       </td>
                       <td className="py-2.5 px-3 whitespace-nowrap">
                         <div className="font-medium text-[#3B281A]">{s.slip_date}</div>
-                        {s.expected_date && <div className="text-[10px] text-[#6e5543]">Hẹn: {s.expected_date} {s.expected_time}</div>}
+                        {s.expected_date && <div className="text-[10px] text-[#6e5543]">{t('Hẹn:', 'Slot:')} {s.expected_date} {s.expected_time}</div>}
                       </td>
                       <td className="py-2.5 px-3">
                         <div className="font-semibold text-[#3B281A]">{s.purpose}</div>
@@ -375,9 +381,9 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
                                 type="button"
                                 onClick={() => onNavigate?.('orders', { subTab: 'orders', openOrderInvoice: s.ref_invoice })}
                                 className="font-mono font-semibold text-[#224B85] hover:underline cursor-pointer"
-                                title={`Mở đơn hàng ${s.ref_invoice} bên Điều phối`}
+                                title={t(`Mở đơn hàng ${s.ref_invoice} bên Điều phối`, `Open order ${s.ref_invoice} in Dispatch`)}
                               >
-                                ĐH {s.ref_invoice}
+                                {t('ĐH', 'Ord')} {s.ref_invoice}
                               </button>
                             </>
                           ) : ''}
@@ -391,20 +397,20 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
                       <td className="py-2.5 px-3 max-w-[240px]">
                         {s.items?.slice(0, 2).map((it: any, i: number) => (
                           <div key={i} className="truncate">
-                            • {it.product_name || it.barcode} (YC: {it.qty}
+                            • {it.product_name || it.barcode} ({t('YC:', 'Req:')} {it.qty}
                             {it.actual_qty !== null && it.actual_qty !== undefined ? (
-                              <span className={it.actual_qty !== it.qty ? ' text-[#9A2B26] font-bold' : ' text-[#234E36] font-semibold'}> / TT: {it.actual_qty}</span>
+                              <span className={it.actual_qty !== it.qty ? ' text-[#9A2B26] font-bold' : ' text-[#234E36] font-semibold'}> / {t('TT:', 'Act:')} {it.actual_qty}</span>
                             ) : ''})
                           </div>
                         ))}
-                        {s.items?.length > 2 && <div className="text-[10px] text-[#6e5543]">+{s.items.length - 2} dòng khác</div>}
+                        {s.items?.length > 2 && <div className="text-[10px] text-[#6e5543]">+{s.items.length - 2} {t('dòng khác', 'more items')}</div>}
                       </td>
                       <td className="py-2.5 px-2 text-center">
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                           s.status === 'Cancelled' ? 'bg-red-50 text-[#9A2B26]' :
                           s.status === 'Completed' || s.status === 'Confirmed' ? 'bg-emerald-50 text-[#234E36]' : 'bg-amber-50 text-amber-800'
                         }`}>
-                          {s.status}
+                          {tr(s.status)}
                         </span>
                       </td>
                       <td className="py-2.5 px-3 text-right whitespace-nowrap space-x-1">
@@ -412,22 +418,22 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
                           <button
                             onClick={() => openCompleteSlip(s)}
                             className="px-2 py-1 rounded bg-[#234E36] text-white hover:bg-[#1b3d2a] text-[11px] font-semibold cursor-pointer"
-                            title="Cập nhật SL thực tế & Trạng thái phiếu"
+                            title={t('Cập nhật SL thực tế & Trạng thái phiếu', 'Update actual count & status')}
                           >
-                            <ClipboardCheck className="w-3 h-3 inline mr-0.5" /> Thực tế
+                            <ClipboardCheck className="w-3 h-3 inline mr-0.5" /> {t('Thực tế', 'Count')}
                           </button>
                         )}
                         <button
                           onClick={() => onPrint({ type: 'SLIP', data: s })}
                           className="px-2 py-1 rounded border border-[#D6BCA5] text-[#3B281A] hover:bg-[#F8F4EC] text-[11px] font-semibold cursor-pointer"
                         >
-                          <Printer className="w-3 h-3 inline mr-0.5" /> In PDF
+                          <Printer className="w-3 h-3 inline mr-0.5" /> {t('In PDF', 'PDF')}
                         </button>
                         {canEditSlips && s.status !== 'Cancelled' && (
                           <button
                             onClick={() => cancelSlip(s)}
                             className="px-2 py-1 rounded border border-red-200 text-[#9A2B26] hover:bg-red-50 text-[11px] cursor-pointer"
-                            title="Hủy phiếu (không xóa số thứ tự)"
+                            title={t('Hủy phiếu (không xóa số thứ tự)', 'Cancel slip (preserves sequence)')}
                           >
                             <Ban className="w-3 h-3 inline" />
                           </button>
@@ -440,13 +446,13 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
             </div>
             {slips.length < totalSlips && (
               <div className="p-3 bg-[#FAF7F2] border-t border-[#E6DDD1] flex items-center justify-between text-xs">
-                <span className="text-[#6e5543]">Đang hiển thị <strong>{slips.length}</strong> / {totalSlips} phiếu</span>
+                <span className="text-[#6e5543]">{t('Đang hiển thị', 'Showing')} <strong>{slips.length}</strong> / {totalSlips} {t('phiếu', 'slips')}</span>
                 <button
                   disabled={loadingMoreSlips}
                   onClick={() => loadSlips(slips.length, true)}
                   className="px-4 py-1.5 rounded-lg bg-[#3B281A] text-white font-semibold hover:bg-[#563C28] cursor-pointer disabled:opacity-60"
                 >
-                  {loadingMoreSlips ? 'Đang tải...' : `Tải thêm ${Math.min(SLIP_PAGE_SIZE, totalSlips - slips.length)} phiếu cũ`}
+                  {loadingMoreSlips ? t('Đang tải...', 'Loading...') : t(`Tải thêm ${Math.min(SLIP_PAGE_SIZE, totalSlips - slips.length)} phiếu cũ`, `Load ${Math.min(SLIP_PAGE_SIZE, totalSlips - slips.length)} older slips`)}
                 </button>
               </div>
             )}
@@ -456,7 +462,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
 
       {/* TAB 2: PURCHASE ORDERS (PO) */}
       {subTab === 'po' && (
-        <Suspense fallback={<div className="p-8 text-center text-xs text-[#6e5543] bg-white rounded-xl border border-[#E6DDD1]">Đang tải phân hệ Đơn Đặt Hàng (PO)...</div>}>
+        <Suspense fallback={<div className="p-8 text-center text-xs text-[#6e5543] bg-white rounded-xl border border-[#E6DDD1]">{t('Đang tải phân hệ Đơn Đặt Hàng (PO)...', 'Loading Purchase Orders (PO)...')}</div>}>
           <PurchaseOrdersPanel
             user={user}
             onToast={onToast}
@@ -478,9 +484,12 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
           <div className="flex items-start gap-3">
             <Warehouse className="w-6 h-6 text-[#3B281A] shrink-0 mt-0.5" />
             <div>
-              <h2 className="font-bold text-[#3B281A]">Nạp File InventoryPLU CSV từ ERP Kohnan (Sidecar Mode)</h2>
+              <h2 className="font-bold text-[#3B281A]">{t('Nạp File InventoryPLU CSV từ ERP Kohnan (Sidecar Mode)', 'Upload Kohnan ERP InventoryPLU CSV (Sidecar Mode)')}</h2>
               <p className="text-xs text-[#6e5543] mt-1">
-                Kéo thả file CSV 69 cột tải từ ERP Kohnan (áp dụng cho cả Store <strong>3001</strong>, Kho <strong>9005</strong>, và Pop-up <strong>1001</strong>). Hệ thống tự động nhận diện tháng/kho, lọc sạch các mã không phải benom và cập nhật tức thì Dashboard & Diện tích kho 9005.
+                {t(
+                  'Kéo thả file CSV 69 cột tải từ ERP Kohnan (áp dụng cho cả Store 3001, Kho 9005, và Pop-up 1001). Hệ thống tự động nhận diện tháng/kho, lọc sạch các mã không phải benom và cập nhật tức thì Dashboard & Diện tích kho 9005.',
+                  'Drop the 69-column InventoryPLU CSV exported from Kohnan ERP (Store 3001, WH 9005, or Pop-up 1001). Auto-detects month/store, filters benom SKUs, and updates Dashboard & WH 9005 area immediately.'
+                )}
               </p>
             </div>
           </div>
@@ -489,14 +498,14 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
             <label className="block border-2 border-dashed border-[#D6BCA5] rounded-2xl p-10 text-center bg-[#FAF7F2] hover:bg-[#F3ECE0] cursor-pointer transition-colors">
               <UploadCloud className="w-10 h-10 text-[#3B281A] mx-auto mb-2" />
               <div className="font-bold text-sm text-[#3B281A]">
-                {erpUploading ? 'Đang xử lý & lọc SKU benom...' : 'Nhấn để chọn file InventoryPLU_*.csv'}
+                {erpUploading ? t('Đang xử lý & lọc SKU benom...', 'Processing & filtering benom SKUs...') : t('Nhấn để chọn file InventoryPLU_*.csv', 'Click to select InventoryPLU_*.csv')}
               </div>
-              <div className="text-xs text-[#6e5543] mt-1">Hỗ trợ file dung lượng lớn (tối đa 150 MB — đọc stream chống tràn RAM)</div>
+              <div className="text-xs text-[#6e5543] mt-1">{t('Hỗ trợ file dung lượng lớn (tối đa 150 MB — đọc stream chống tràn RAM)', 'Supports large CSV files (up to 150 MB — streamed parser)')}</div>
               <input type="file" accept=".csv" className="hidden" onChange={e => handleErpFile(e.target.files?.[0])} />
             </label>
           ) : (
             <div className="p-5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
-              Chỉ tài khoản <strong>Admin</strong> được phép nạp file <code>InventoryPLU_*.csv</code> ghi đè snapshot ERP. Liên hệ Operations Lead nếu cần cập nhật số liệu tháng mới.
+              {t('Chỉ tài khoản Admin được phép nạp file InventoryPLU_*.csv ghi đè snapshot ERP. Liên hệ Operations Lead nếu cần cập nhật số liệu tháng mới.', 'Only Admin accounts can upload InventoryPLU_*.csv ERP snapshots. Contact Operations Lead to refresh monthly data.')}
             </div>
           )}
 
@@ -504,7 +513,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
             <div className="p-4 rounded-xl bg-emerald-50 border border-[#234E36] text-[#234E36] text-xs flex items-center gap-3">
               <CheckCircle2 className="w-5 h-5 shrink-0" />
               <div>
-                <strong>Nạp thành công!</strong> Kho/Store: <strong>{erpResult.store_code}</strong> • Tháng: <strong>{erpResult.target_month}</strong> • Đã lưu <strong>{erpResult.imported_skus}</strong> SKU benom có phát sinh (từ {erpResult.total_raw_lines.toLocaleString()} dòng ERP gốc).
+                <strong>{t('Nạp thành công!', 'Upload succeeded!')}</strong> {t('Kho/Store:', 'WH/Store:')} <strong>{erpResult.store_code}</strong> • {t('Tháng:', 'Month:')} <strong>{erpResult.target_month}</strong> • {t('Đã lưu', 'Saved')} <strong>{erpResult.imported_skus}</strong> {t('SKU benom có phát sinh (từ', 'active benom SKUs (from')} {erpResult.total_raw_lines.toLocaleString()} {t('dòng ERP gốc).', 'raw ERP rows).')}
               </div>
             </div>
           )}
@@ -518,9 +527,12 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
             <div className="flex items-start gap-3">
               <FileSpreadsheet className="w-6 h-6 text-[#234E36] shrink-0 mt-0.5" />
               <div>
-                <h2 className="font-bold text-[#3B281A]">Đối Soát 3 Chiều: Báo Cáo Excel Toàn Nhất (BD02) vs ERP Kho 9005</h2>
+                <h2 className="font-bold text-[#3B281A]">{t('Đối Soát 3 Chiều: Báo Cáo Excel Toàn Nhất (BD02) vs ERP Kho 9005', '3-Way Reconciliation: Toàn Nhất (BD02) Excel vs ERP WH 9005')}</h2>
                 <p className="text-xs text-[#6e5543] mt-1">
-                  Tải lên file <code>BÁO CÁO TỒN KHO CÔNG TY KOHNAN THÁNG ...xlsx</code> từ Toàn Nhất. Hệ thống tự động bóc tiền tố <code>BD02- </code> / <code>BD02- R</code> (hàng hư hỏng), so khớp với ERP 9005 và xuất Biên bản Excel gửi Toàn Nhất ký trong hạn 2 ngày làm việc (HĐ 019-2026).
+                  {t(
+                    'Tải lên file BÁO CÁO TỒN KHO CÔNG TY KOHNAN THÁNG ...xlsx từ Toàn Nhất. Hệ thống tự động bóc tiền tố BD02- / BD02- R (hàng hư hỏng), so khớp với ERP 9005 và xuất Biên bản Excel gửi Toàn Nhất ký trong hạn 2 ngày làm việc (HĐ 019-2026).',
+                    'Upload the monthly stock report (.xlsx) from Toàn Nhất. Automatically strips BD02- / BD02- R (damaged) prefixes, matches against ERP 9005, and exports a sign-off Excel sheet within 2 business days (Contract 019-2026).'
+                  )}
                 </p>
               </div>
             </div>
@@ -529,13 +541,13 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
               <label className="block border-2 border-dashed border-[#D6BCA5] rounded-2xl p-8 text-center bg-[#FAF7F2] hover:bg-[#F3ECE0] cursor-pointer">
                 <UploadCloud className="w-9 h-9 text-[#234E36] mx-auto mb-2" />
                 <div className="font-bold text-sm text-[#3B281A]">
-                  {recUploading ? 'Đang đối soát tồn kho 3 chiều...' : 'Chọn file Excel (.xlsx) Báo cáo tồn kho Toàn Nhất'}
+                  {recUploading ? t('Đang đối soát tồn kho 3 chiều...', 'Running 3-way stock reconciliation...') : t('Chọn file Excel (.xlsx) Báo cáo tồn kho Toàn Nhất', 'Select Toàn Nhất Inventory Report (.xlsx)')}
                 </div>
                 <input type="file" accept=".xlsx,.xls" className="hidden" onChange={e => handleReconcileFile(e.target.files?.[0])} />
               </label>
             ) : (
               <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
-                Tính năng tải lên đối soát Excel Toàn Nhất chỉ dành cho vai trò <strong>Admin / Editor</strong>.
+                {t('Tính năng tải lên đối soát Excel Toàn Nhất chỉ dành cho vai trò Admin / Editor.', 'Toàn Nhất Excel reconciliation upload is restricted to Admin / Editor roles.')}
               </div>
             )}
           </div>
@@ -545,13 +557,13 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
               <div className="p-4 bg-[#F8F4EC] border-b border-[#E6DDD1] flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-3 text-xs">
                   <span>Sheet: <strong>{recData.sheet_used}</strong> (ERP {recData.erp_month})</span>
-                  <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-[#234E36] font-bold">Khớp: {recData.matched} SKU</span>
-                  <span className="px-2.5 py-1 rounded-full bg-red-50 text-[#9A2B26] font-bold">Lệch: {recData.mismatched} SKU</span>
+                  <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-[#234E36] font-bold">{t('Khớp:', 'Matched:')} {recData.matched} SKU</span>
+                  <span className="px-2.5 py-1 rounded-full bg-red-50 text-[#9A2B26] font-bold">{t('Lệch:', 'Mismatch:')} {recData.mismatched} SKU</span>
                 </div>
                 <div className="flex items-center gap-3">
                   <label className="flex items-center gap-2 text-xs font-semibold text-[#3B281A] cursor-pointer">
                     <input type="checkbox" checked={onlyDiff} onChange={e => setOnlyDiff(e.target.checked)} className="accent-[#9A2B26]" />
-                    Chỉ hiện mã lệch
+                    {t('Chỉ hiện mã lệch', 'Only mismatches')}
                   </label>
                   {canEditSlips && (
                     <button
@@ -559,7 +571,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
                       onClick={exportReconcileExcel}
                       className="px-3 py-1.5 rounded-lg bg-[#234E36] text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-[#1b3d2a] cursor-pointer disabled:opacity-60"
                     >
-                      <Download className="w-3.5 h-3.5" /> {recExporting ? 'Đang xuất...' : 'Xuất Biên bản Excel'}
+                      <Download className="w-3.5 h-3.5" /> {recExporting ? t('Đang xuất...', 'Exporting...') : t('Xuất Biên bản Excel', 'Export Excel Report')}
                     </button>
                   )}
                 </div>
@@ -568,13 +580,13 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
                 <table className="w-full text-xs text-left">
                   <thead>
                     <tr className="bg-[#FAF7F2] border-b border-[#E6DDD1] text-[#6e5543]">
-                      <th className="py-2.5 px-3">Barcode (Đã chuẩn hóa)</th>
-                      <th className="py-2.5 px-3">Tên sản phẩm</th>
+                      <th className="py-2.5 px-3">{t('Barcode (Đã chuẩn hóa)', 'Barcode (Normalized)')}</th>
+                      <th className="py-2.5 px-3">{t('Tên sản phẩm', 'Product Name')}</th>
                       <th className="py-2.5 px-3 text-right">ERP 9005</th>
-                      <th className="py-2.5 px-3 text-right">TN Hàng tốt</th>
-                      <th className="py-2.5 px-3 text-right">TN Hư (R)</th>
-                      <th className="py-2.5 px-3 text-right">Chênh lệch</th>
-                      <th className="py-2.5 px-3 text-center">Kết luận</th>
+                      <th className="py-2.5 px-3 text-right">{t('TN Hàng tốt', 'TN Good')}</th>
+                      <th className="py-2.5 px-3 text-right">{t('TN Hư (R)', 'TN Damaged (R)')}</th>
+                      <th className="py-2.5 px-3 text-right">{t('Chênh lệch', 'Diff')}</th>
+                      <th className="py-2.5 px-3 text-center">{t('Kết luận', 'Result')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#F0E9DF]">
@@ -607,7 +619,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
 
       {/* TAB 4: SPARE PARTS / HARDWARE MINI WAREHOUSE (TASK-15, lazy-loaded) */}
       {subTab === 'spare_parts' && (
-        <Suspense fallback={<div className="bg-white rounded-xl p-6 border border-[#E6DDD1] text-center text-xs text-[#6e5543]">Đang tải Kho Ngũ Kim KTV...</div>}>
+        <Suspense fallback={<div className="bg-white rounded-xl p-6 border border-[#E6DDD1] text-center text-xs text-[#6e5543]">{t('Đang tải Kho Ngũ Kim KTV...', 'Loading Spare Parts Inventory...')}</div>}>
           <SparePartsPanel user={user} onToast={onToast} />
         </Suspense>
       )}
@@ -621,7 +633,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
             <div className="px-5 py-3.5 bg-[#3B281A] text-[#F8F4EC] flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="text-[11px] text-[#D6BCA5] uppercase">
-                  {completingSlip.slip_type === 'NK' ? 'Phiếu Nhập Kho Toàn Nhất (NK)' : 'Phiếu Xuất Kho Toàn Nhất (XK)'}
+                  {completingSlip.slip_type === 'NK' ? t('Phiếu Nhập Kho Toàn Nhất (NK)', 'Toàn Nhất Inbound Slip (NK)') : t('Phiếu Xuất Kho Toàn Nhất (XK)', 'Toàn Nhất Outbound Slip (XK)')}
                 </div>
                 <div className="font-bold text-sm flex flex-wrap items-center gap-2">
                   <span>{completingSlip.slip_no}</span>
@@ -634,9 +646,9 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
                         onNavigate?.('orders', { subTab: 'orders', openOrderInvoice: inv });
                       }}
                       className="px-2 py-0.5 rounded-full bg-white/15 text-[#F8F4EC] hover:bg-white/25 text-[11px] font-mono inline-flex items-center gap-1 cursor-pointer"
-                      title="Mở đơn hàng tham chiếu bên Điều phối"
+                      title={t('Mở đơn hàng tham chiếu bên Điều phối', 'Open referenced order in Dispatch')}
                     >
-                      ĐH {completingSlip.ref_invoice} <ArrowUpRight className="w-3 h-3" />
+                      {t('ĐH', 'Ord')} {completingSlip.ref_invoice} <ArrowUpRight className="w-3 h-3" />
                     </button>
                   )}
                 </div>
@@ -647,17 +659,17 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
                   onClick={() => onPrint({ type: 'SLIP', data: completingSlip })}
                   className="px-2.5 py-1.5 rounded-lg bg-[#563C28] text-xs font-semibold hover:bg-[#6a4b33] cursor-pointer inline-flex items-center gap-1"
                 >
-                  <Printer className="w-3.5 h-3.5" /> In PDF
+                  <Printer className="w-3.5 h-3.5" /> {t('In PDF', 'PDF')}
                 </button>
                 <button type="button" onClick={() => setCompletingSlip(null)} className="p-1 cursor-pointer"><X className="w-5 h-5" /></button>
               </div>
             </div>
             <div className="p-5 space-y-3.5 text-xs max-h-[75vh] overflow-y-auto">
               <div className="p-3 rounded-xl bg-[#FAF7F2] border border-[#E6DDD1] grid grid-cols-2 gap-2 text-[11px]">
-                <div><span className="text-[#6e5543]">Mục đích:</span> <strong className="text-[#3B281A]">{completingSlip.purpose || '—'}</strong></div>
-                <div><span className="text-[#6e5543]">Đối tác / ĐVVC:</span> <strong className="text-[#3B281A]">{completingSlip.partner_name}{completingSlip.carrier ? ` • ${completingSlip.carrier}` : ''}</strong></div>
-                <div><span className="text-[#6e5543]">Ngày lập:</span> <strong className="text-[#3B281A]">{completingSlip.slip_date || '—'}</strong></div>
-                <div><span className="text-[#6e5543]">Hẹn kho {completingSlip.warehouse_code || '9005'}:</span> <strong className="text-[#3B281A]">{completingSlip.expected_date || '—'} {completingSlip.expected_time || ''}</strong></div>
+                <div><span className="text-[#6e5543]">{t('Mục đích:', 'Purpose:')}</span> <strong className="text-[#3B281A]">{completingSlip.purpose || '—'}</strong></div>
+                <div><span className="text-[#6e5543]">{t('Đối tác / ĐVVC:', 'Partner / Carrier:')}</span> <strong className="text-[#3B281A]">{completingSlip.partner_name}{completingSlip.carrier ? ` • ${completingSlip.carrier}` : ''}</strong></div>
+                <div><span className="text-[#6e5543]">{t('Ngày lập:', 'Created:')}</span> <strong className="text-[#3B281A]">{completingSlip.slip_date || '—'}</strong></div>
+                <div><span className="text-[#6e5543]">{t('Hẹn kho', 'WH Slot')} {completingSlip.warehouse_code || '9005'}:</span> <strong className="text-[#3B281A]">{completingSlip.expected_date || '—'} {completingSlip.expected_time || ''}</strong></div>
               </div>
 
               {completingSlip.cutoff_warning && (
@@ -669,22 +681,22 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Trạng thái phiếu</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Trạng thái phiếu', 'Slip Status')}</label>
                   <select
                     disabled={readOnlySlip}
                     value={readOnlySlip ? completingSlip.status : completingSlip.nextStatus}
                     onChange={e => setCompletingSlip({ ...completingSlip, nextStatus: e.target.value })}
                     className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg bg-white font-semibold disabled:bg-gray-50"
                   >
-                    <option value="Draft">Draft (Nháp)</option>
-                    <option value="Sent">Sent (Đã gửi Toàn Nhất)</option>
-                    <option value="Confirmed">Confirmed (Kho đã xác nhận)</option>
-                    <option value="Completed">Completed (Hoàn tất xuất/nhập)</option>
-                    <option value="Cancelled">Cancelled (Đã hủy)</option>
+                    <option value="Draft">{t('Draft (Nháp)', 'Draft')}</option>
+                    <option value="Sent">{t('Sent (Đã gửi Toàn Nhất)', 'Sent to Toàn Nhất')}</option>
+                    <option value="Confirmed">{t('Confirmed (Kho đã xác nhận)', 'Confirmed by WH')}</option>
+                    <option value="Completed">{t('Completed (Hoàn tất xuất/nhập)', 'Completed')}</option>
+                    <option value="Cancelled">{t('Cancelled (Đã hủy)', 'Cancelled')}</option>
                   </select>
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Ghi chú biên bản</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Ghi chú biên bản', 'Slip Notes')}</label>
                   <input
                     disabled={readOnlySlip}
                     value={completingSlip.editNotes}
@@ -695,7 +707,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
               </div>
 
               <div className="space-y-2">
-                <div className="font-bold text-[#3B281A]">Kiểm đếm số lượng thực tế tại Kho {completingSlip.warehouse_code || '9005'}</div>
+                <div className="font-bold text-[#3B281A]">{t(`Kiểm đếm số lượng thực tế tại Kho ${completingSlip.warehouse_code || '9005'}`, `Actual Physical Count at WH ${completingSlip.warehouse_code || '9005'}`)}</div>
                 {completingSlip.editItems.map((it: any, idx: number) => {
                   const diff = Number(it.actual_qty) - Number(it.qty);
                   return (
@@ -703,18 +715,17 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
                       <div className="flex items-center justify-between gap-2">
                         <div>
                           <div className="font-semibold text-[#3B281A]">{it.product_name || it.barcode}</div>
-                          <div className="font-mono text-[10px] text-[#6e5543]">{it.barcode} • SL yêu cầu: <strong>{it.qty}</strong> {it.unit}</div>
+                          <div className="font-mono text-[10px] text-[#6e5543]">{it.barcode} • {t('SL yêu cầu:', 'Req qty:')} <strong>{it.qty}</strong> {it.unit}</div>
                         </div>
                         <div className="flex items-center gap-1.5">
-                          <span className="text-[11px] text-[#6e5543]">Thực tế:</span>
-                          <input
-                            type="number"
+                          <span className="text-[11px] text-[#6e5543]">{t('Thực tế:', 'Actual:')}</span>
+                          <NumberInput
                             min={0}
                             disabled={readOnlySlip}
                             value={it.actual_qty}
-                            onChange={e => {
+                            onChange={v => {
                               const arr = [...completingSlip.editItems];
-                              arr[idx].actual_qty = Number(e.target.value);
+                              arr[idx].actual_qty = v;
                               setCompletingSlip({ ...completingSlip, editItems: arr });
                             }}
                             className={`w-16 px-2 py-1 rounded border text-center font-bold bg-white disabled:bg-gray-50 ${diff !== 0 ? 'border-[#9A2B26] text-[#9A2B26]' : 'border-[#234E36] text-[#234E36]'}`}
@@ -729,7 +740,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
                           arr[idx].note = e.target.value;
                           setCompletingSlip({ ...completingSlip, editItems: arr });
                         }}
-                        placeholder="Ghi chú chênh lệch / tình trạng thùng..."
+                        placeholder={t('Ghi chú chênh lệch / tình trạng thùng...', 'Discrepancy / carton condition note...')}
                         className="w-full px-2.5 py-1 rounded border border-[#D6BCA5] bg-white text-[11px] disabled:bg-gray-50"
                       />
                     </div>
@@ -739,11 +750,11 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
             </div>
             <div className="px-5 py-3 bg-[#F8F4EC] border-t border-[#E6DDD1] flex justify-end gap-2">
               <button type="button" onClick={() => setCompletingSlip(null)} className="px-4 py-2 rounded-lg border border-[#D6BCA5] text-xs cursor-pointer">
-                {readOnlySlip ? 'Đóng' : 'Hủy'}
+                {readOnlySlip ? t('Đóng', 'Close') : t('Hủy', 'Cancel')}
               </button>
               {!readOnlySlip && (
                 <button disabled={savingActual} type="submit" className="px-5 py-2 rounded-lg bg-[#234E36] text-white text-xs font-semibold hover:bg-[#1b3d2a] cursor-pointer disabled:opacity-60">
-                  {savingActual ? 'Đang lưu...' : 'Lưu thực tế & Cập nhật'}
+                  {savingActual ? t('Đang lưu...', 'Saving...') : t('Lưu thực tế & Cập nhật', 'Save Count & Update')}
                 </button>
               )}
             </div>
@@ -757,43 +768,43 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
         <div className="fixed inset-0 z-40 bg-black/50 flex items-center justify-center p-3 overflow-y-auto">
           <form onSubmit={submitNewSlip} className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden">
             <div className="px-5 py-3.5 bg-[#3B281A] text-[#F8F4EC] flex items-center justify-between">
-              <div className="font-bold">Lập Phiếu Yêu Cầu Nhập / Xuất Kho 9005</div>
+              <div className="font-bold">{t('Lập Phiếu Yêu Cầu Nhập / Xuất Kho 9005', 'Create WH 9005 Inbound / Outbound Slip')}</div>
               <button type="button" onClick={() => setShowNewSlip(false)} className="cursor-pointer"><X className="w-5 h-5" /></button>
             </div>
             <div className="p-5 space-y-3 text-xs max-h-[75vh] overflow-y-auto">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Loại phiếu</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Loại phiếu', 'Slip Type')}</label>
                   <select value={newSlip.slip_type} onChange={e => setNewSlip({ ...newSlip, slip_type: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg bg-white">
-                    <option value="XK">Xuất kho (XK)</option>
-                    <option value="NK">Nhập kho (NK)</option>
+                    <option value="XK">{t('Xuất kho (XK)', 'Outbound (XK)')}</option>
+                    <option value="NK">{t('Nhập kho (NK)', 'Inbound (NK)')}</option>
                   </select>
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Mục đích</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Mục đích', 'Purpose')}</label>
                   <input value={newSlip.purpose} onChange={e => setNewSlip({ ...newSlip, purpose: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Ngày hẹn kho</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Ngày hẹn kho', 'Scheduled Date')}</label>
                   <input type="date" value={newSlip.expected_date} onChange={e => setNewSlip({ ...newSlip, expected_date: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Giờ hẹn</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Giờ hẹn', 'Time Slot')}</label>
                   <input type="time" value={newSlip.expected_time} onChange={e => setNewSlip({ ...newSlip, expected_time: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Chứng từ tham chiếu (ĐH/PO)</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Chứng từ tham chiếu (ĐH/PO)', 'Ref Doc (Order / PO)')}</label>
                   <input value={newSlip.ref_invoice} onChange={e => setNewSlip({ ...newSlip, ref_invoice: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Đơn vị vận chuyển</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Đơn vị vận chuyển', 'Carrier')}</label>
                   <input value={newSlip.carrier} onChange={e => setNewSlip({ ...newSlip, carrier: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
                 </div>
               </div>
 
               {cutoffPreview.length > 0 && (
                 <div className="p-3 rounded-lg bg-red-50 border border-[#9A2B26] text-[#9A2B26] space-y-1">
-                  <div className="font-bold flex items-center gap-1"><AlertTriangle className="w-4 h-4" /> Cảnh báo Hợp đồng 019-2026 (Toàn Nhất):</div>
+                  <div className="font-bold flex items-center gap-1"><AlertTriangle className="w-4 h-4" /> {t('Cảnh báo Hợp đồng 019-2026 (Toàn Nhất):', 'Contract 019-2026 Cut-off Alert (Toàn Nhất):')}</div>
                   {cutoffPreview.map((w, i) => <div key={i}>• {w}</div>)}
                 </div>
               )}
@@ -801,20 +812,20 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
               {/* SKU Autocomplete with live 9005 stock */}
               <div className="bg-[#F8F4EC] p-3.5 rounded-xl border border-[#D6BCA5] space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-[#3B281A]">Chọn hàng hóa từ Master Data (Hiện tồn ERP 9005)</span>
+                  <span className="font-bold text-[#3B281A]">{t('Chọn hàng hóa từ Master Data (Hiện tồn ERP 9005)', 'Pick from Master Data (shows ERP 9005 stock)')}</span>
                   <button
                     type="button"
                     onClick={() => setNewSlip({ ...newSlip, items: [...newSlip.items, { barcode: '', product_name: '', unit: 'Thùng', qty: 1 }] })}
                     className="text-[#224B85] font-semibold hover:underline cursor-pointer"
                   >
-                    + Nhập tay 1 dòng
+                    + {t('Nhập tay 1 dòng', 'Add manual line')}
                   </button>
                 </div>
                 <div className="relative">
                   <input
                     value={skuSearch}
                     onChange={e => searchSkuWithStock(e.target.value)}
-                    placeholder="Gõ tên sản phẩm hoặc Barcode để thêm (VD: Noma, Kito, 893...)"
+                    placeholder={t('Gõ tên sản phẩm hoặc Barcode để thêm (VD: Noma, Kito, 893...)', 'Type product name or Barcode (e.g. Noma, Kito, 893...)')}
                     className="w-full px-3 py-2 border border-[#D6BCA5] rounded-lg bg-white"
                   />
                   {skuResults.length > 0 && (
@@ -831,7 +842,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
                             <div className="font-mono text-[10px] text-[#6e5543]">{p.barcode} • {p.supplier_name || 'benom'}</div>
                           </div>
                           <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${Number(p.stock_9005) > 0 ? 'bg-emerald-50 text-[#234E36]' : 'bg-red-50 text-[#9A2B26]'}`}>
-                            Tồn 9005: {p.stock_9005 || 0}
+                            {t('Tồn 9005:', '9005 Stock:')} {p.stock_9005 || 0}
                           </span>
                         </button>
                       ))}
@@ -847,16 +858,16 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
                         <div key={i} className={`p-2 rounded-lg bg-white border space-y-1 ${overStock ? 'border-[#9A2B26]' : 'border-[#E6DDD1]'}`}>
                           <div className="grid grid-cols-12 gap-2 items-center">
                             <input placeholder="Barcode" value={it.barcode} onChange={e => { const a = [...newSlip.items]; a[i].barcode = e.target.value; setNewSlip({ ...newSlip, items: a }); }} className="col-span-3 px-2 py-1 border border-[#D6BCA5] rounded font-mono text-[11px]" />
-                            <input placeholder="Tên sản phẩm" value={it.product_name} onChange={e => { const a = [...newSlip.items]; a[i].product_name = e.target.value; setNewSlip({ ...newSlip, items: a }); }} className="col-span-5 px-2 py-1 border border-[#D6BCA5] rounded" />
-                            <input placeholder="ĐVT" value={it.unit} onChange={e => { const a = [...newSlip.items]; a[i].unit = e.target.value; setNewSlip({ ...newSlip, items: a }); }} className="col-span-2 px-1.5 py-1 border border-[#D6BCA5] rounded text-center" />
-                            <input type="number" min={1} value={it.qty} onChange={e => { const a = [...newSlip.items]; a[i].qty = Number(e.target.value) || 1; setNewSlip({ ...newSlip, items: a }); }} className="col-span-1 px-1 py-1 border border-[#D6BCA5] rounded text-center font-bold" />
+                            <input placeholder={t('Tên sản phẩm', 'Product name')} value={it.product_name} onChange={e => { const a = [...newSlip.items]; a[i].product_name = e.target.value; setNewSlip({ ...newSlip, items: a }); }} className="col-span-5 px-2 py-1 border border-[#D6BCA5] rounded" />
+                            <input placeholder={t('ĐVT', 'Unit')} value={it.unit} onChange={e => { const a = [...newSlip.items]; a[i].unit = e.target.value; setNewSlip({ ...newSlip, items: a }); }} className="col-span-2 px-1.5 py-1 border border-[#D6BCA5] rounded text-center" />
+                            <NumberInput min={1} format={false} value={it.qty} onChange={v => { const a = [...newSlip.items]; a[i].qty = Math.max(1, v || 1); setNewSlip({ ...newSlip, items: a }); }} className="col-span-1 px-1 py-1 border border-[#D6BCA5] rounded text-center font-bold" />
                             <button type="button" onClick={() => setNewSlip({ ...newSlip, items: newSlip.items.filter((_: any, idx: number) => idx !== i) })} className="col-span-1 flex justify-center text-[#9A2B26] cursor-pointer">
                               <X className="w-4 h-4" />
                             </button>
                           </div>
                           {overStock && (
                             <div className="text-[10px] text-[#9A2B26] font-semibold">
-                              ⚠ Cảnh báo: Số lượng xuất ({it.qty}) vượt tồn ERP 9005 hiện tại ({it.stock_9005})!
+                              ⚠ {t(`Cảnh báo: Số lượng xuất (${it.qty}) vượt tồn ERP 9005 hiện tại (${it.stock_9005})!`, `Warning: Outbound qty (${it.qty}) exceeds current ERP 9005 stock (${it.stock_9005})!`)}
                             </div>
                           )}
                         </div>
@@ -867,8 +878,8 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
               </div>
             </div>
             <div className="px-5 py-3 bg-[#F8F4EC] border-t border-[#E6DDD1] flex justify-end gap-2">
-              <button type="button" onClick={() => setShowNewSlip(false)} className="px-4 py-2 rounded-lg border border-[#D6BCA5] text-xs cursor-pointer">Hủy</button>
-              <button type="submit" className="px-5 py-2 rounded-lg bg-[#3B281A] text-white text-xs font-semibold cursor-pointer">Tạo phiếu</button>
+              <button type="button" onClick={() => setShowNewSlip(false)} className="px-4 py-2 rounded-lg border border-[#D6BCA5] text-xs cursor-pointer">{t('Hủy', 'Cancel')}</button>
+              <button type="submit" className="px-5 py-2 rounded-lg bg-[#3B281A] text-white text-xs font-semibold cursor-pointer">{t('Tạo phiếu', 'Create Slip')}</button>
             </div>
           </form>
         </div>

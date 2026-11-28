@@ -1,27 +1,35 @@
 export type DeliveryZone = 'HCM' | 'INTRA_REGIONAL' | 'SUB_REGIONAL' | 'CROSS_REGIONAL';
 
-export const DELIVERY_ZONE_META: Record<DeliveryZone, { label: string; excelLabel: string; badgeClass: string }> = {
+export const DELIVERY_ZONE_META: Record<DeliveryZone, { label: string; labelEn: string; excelLabel: string; badgeClass: string }> = {
   HCM: {
     label: 'Nội thành HCM',
+    labelEn: 'HCM Intra-city',
     excelLabel: 'Nội thành HCM/ HCM Intra-province',
     badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200',
   },
   INTRA_REGIONAL: {
     label: 'Nội vùng (Miền Đông / ĐBSCL)',
+    labelEn: 'Intra-regional (Southeast / Mekong)',
     excelLabel: 'Nội vùng/ Intra-regional',
     badgeClass: 'bg-blue-50 text-blue-800 border-blue-200',
   },
   SUB_REGIONAL: {
     label: 'Cận vùng (Miền Trung / Tây Nguyên)',
+    labelEn: 'Sub-regional (Central / Highlands)',
     excelLabel: 'Cận vùng/ Sub-regional',
     badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
   },
   CROSS_REGIONAL: {
     label: 'Liên vùng (Bắc Trung Bộ / Miền Bắc)',
+    labelEn: 'Cross-regional (North Central / North)',
     excelLabel: 'Liên vùng/ Cross-regional',
     badgeClass: 'bg-purple-50 text-purple-800 border-purple-200',
   },
 };
+
+export function getZoneLabel(zone: DeliveryZone, lang: 'vi' | 'en' = 'vi'): string {
+  return lang === 'en' ? DELIVERY_ZONE_META[zone].labelEn : DELIVERY_ZONE_META[zone].label;
+}
 
 export interface ProvinceZoneEntry {
   province: string;
@@ -753,10 +761,13 @@ export interface ShippingEvaluationResult {
 
 export function evaluateShippingOptions(
   input: EvaluateShippingInput,
-  config: ShippingConfig = DEFAULT_SHIPPING_CONFIG
+  config: ShippingConfig = DEFAULT_SHIPPING_CONFIG,
+  lang: 'vi' | 'en' = 'vi'
 ): ShippingEvaluationResult {
+  const isEn = lang === 'en';
   const summary = computeCartMetrics(input.items);
   const zone = getZoneForProvince(input.province);
+  const zoneLabel = getZoneLabel(zone, lang);
   const km = Math.max(0, Number(input.distanceKm) || 0);
 
   // Baseline = Excel formula (Ahamove Van 1000kg when km > 0 in HCM/INTRA_REGIONAL, else Freight/Express)
@@ -783,13 +794,19 @@ export function evaluateShippingOptions(
 
       if (zone === 'SUB_REGIONAL' || zone === 'CROSS_REGIONAL') {
         eligible = false;
-        rejectionReason = 'Tuyến cận vùng / liên vùng — dùng Chuyển phát nhanh hoặc Chành xe.';
+        rejectionReason = isEn
+          ? 'Sub-regional / Cross-regional route — use Express or Line-haul Freight.'
+          : 'Tuyến cận vùng / liên vùng — dùng Chuyển phát nhanh hoặc Chành xe.';
       } else if (km <= 0) {
         eligible = false;
-        rejectionReason = 'Nhập số km (> 0) để tính cước Ahamove / Xanh SM.';
+        rejectionReason = isEn
+          ? 'Enter distance (km > 0) to calculate Ahamove / Xanh SM fare.'
+          : 'Nhập số km (> 0) để tính cước Ahamove / Xanh SM.';
       } else if (zone === 'INTRA_REGIONAL' && v.category === 'BIKE' && km > 35) {
         eligible = false;
-        rejectionReason = `Quãng đường ${km} km quá xa cho xe máy nội vùng (khuyên dùng CPN / Van).`;
+        rejectionReason = isEn
+          ? `Distance ${km} km is too far for intra-regional motorbike (use Express / Van).`
+          : `Quãng đường ${km} km quá xa cho xe máy nội vùng (khuyên dùng CPN / Van).`;
       }
 
       // Check every item's single-package fit into cargo bay
@@ -802,11 +819,17 @@ export function evaluateShippingOptions(
         if (oversizedItem) {
           eligible = false;
           if (v.maxEdgeCm && oversizedItem.maxDimCm > v.maxEdgeCm) {
-            rejectionReason = `Kiện "${oversizedItem.product_name}" cạnh ${oversizedItem.maxDimCm} cm vượt giới hạn ${v.maxEdgeCm} cm.`;
+            rejectionReason = isEn
+              ? `Parcel "${oversizedItem.product_name}" edge ${oversizedItem.maxDimCm} cm exceeds ${v.maxEdgeCm} cm limit.`
+              : `Kiện "${oversizedItem.product_name}" cạnh ${oversizedItem.maxDimCm} cm vượt giới hạn ${v.maxEdgeCm} cm.`;
           } else if (v.maxSum3EdgesCm && oversizedItem.sum3DimsCm > v.maxSum3EdgesCm) {
-            rejectionReason = `Tổng 3 chiều "${oversizedItem.product_name}" (${oversizedItem.sum3DimsCm} cm) vượt ${v.maxSum3EdgesCm} cm.`;
+            rejectionReason = isEn
+              ? `L+W+H "${oversizedItem.product_name}" (${oversizedItem.sum3DimsCm} cm) exceeds ${v.maxSum3EdgesCm} cm.`
+              : `Tổng 3 chiều "${oversizedItem.product_name}" (${oversizedItem.sum3DimsCm} cm) vượt ${v.maxSum3EdgesCm} cm.`;
           } else {
-            rejectionReason = `Kích thước "${oversizedItem.product_name}" (${oversizedItem.sortedDimsCm.join('×')} cm) vượt thùng (${bayLabel}).`;
+            rejectionReason = isEn
+              ? `Dimensions "${oversizedItem.product_name}" (${oversizedItem.sortedDimsCm.join('×')} cm) exceed bay (${bayLabel}).`
+              : `Kích thước "${oversizedItem.product_name}" (${oversizedItem.sortedDimsCm.join('×')} cm) vượt thùng (${bayLabel}).`;
           }
         }
       }
@@ -816,10 +839,14 @@ export function evaluateShippingOptions(
         if (!v.allowMultiVehicle) {
           if (summary.totalChargeableWeightKg > v.maxWeightKg) {
             eligible = false;
-            rejectionReason = `Tổng trọng lượng tính cước ${summary.totalChargeableWeightKg.toFixed(1)} kg vượt mức ${v.maxWeightKg} kg.`;
+            rejectionReason = isEn
+              ? `Chargeable weight ${summary.totalChargeableWeightKg.toFixed(1)} kg exceeds ${v.maxWeightKg} kg limit.`
+              : `Tổng trọng lượng tính cước ${summary.totalChargeableWeightKg.toFixed(1)} kg vượt mức ${v.maxWeightKg} kg.`;
           } else if (summary.totalCbm > v.maxCbm) {
             eligible = false;
-            rejectionReason = `Tổng thể tích ${summary.totalCbm.toFixed(3)} m³ vượt thùng xe (${v.maxCbm} m³).`;
+            rejectionReason = isEn
+              ? `Total volume ${summary.totalCbm.toFixed(3)} m³ exceeds cargo bay (${v.maxCbm} m³).`
+              : `Tổng thể tích ${summary.totalCbm.toFixed(3)} m³ vượt thùng xe (${v.maxCbm} m³).`;
           }
         } else {
           vehicleCount = Math.max(
@@ -828,16 +855,22 @@ export function evaluateShippingOptions(
             Math.ceil((summary.totalCbm || 0.001) / v.maxCbm)
           );
           if (vehicleCount > 1) {
-            warnings.push(`Tự tách ${vehicleCount} chuyến/xe do vượt tải (${v.maxWeightKg} kg / ${v.maxCbm} m³).`);
+            warnings.push(
+              isEn
+                ? `Auto-split into ${vehicleCount} trips/vehicles due to load (${v.maxWeightKg} kg / ${v.maxCbm} m³).`
+                : `Tự tách ${vehicleCount} chuyến/xe do vượt tải (${v.maxWeightKg} kg / ${v.maxCbm} m³).`
+            );
           }
         }
       }
 
       if (eligible && input.rushHourRestricted && v.rushHourBanned) {
         eligible = false;
-        rejectionReason = 'Khung giờ cấm tải TP.HCM (06h–09h & 16h–20h) — chọn Xe Van / Xanh SM Van.';
+        rejectionReason = isEn
+          ? 'HCMC rush-hour truck ban (06:00–09:00 & 16:00–20:00) — choose Van / Xanh SM Van.'
+          : 'Khung giờ cấm tải TP.HCM (06h–09h & 16h–20h) — chọn Xe Van / Xanh SM Van.';
       } else if (v.rushHourBanned && zone === 'HCM') {
-        warnings.push('Lưu ý giờ cấm tải TP.HCM: 06h–09h & 16h–20h.');
+        warnings.push(isEn ? 'Note HCMC truck curfew: 06:00–09:00 & 16:00–20:00.' : 'Lưu ý giờ cấm tải TP.HCM: 06h–09h & 16h–20h.');
       }
 
       // Compute cost
@@ -858,10 +891,20 @@ export function evaluateShippingOptions(
       const shippingCost = km > 0 ? applyRounding(rawTotal, input.rounding) : 0;
 
       const breakdownParts = [
-        `${km} km × ${vehicleCount} xe = ${baseFreightCost.toLocaleString('vi-VN')}đ`,
+        isEn
+          ? `${km} km × ${vehicleCount} veh = ${baseFreightCost.toLocaleString('en-US')} VND`
+          : `${km} km × ${vehicleCount} xe = ${baseFreightCost.toLocaleString('vi-VN')}đ`,
       ];
-      if (bulkySurcharge > 0) breakdownParts.push(`+ Cồng kềnh ${bulkySurcharge.toLocaleString('vi-VN')}đ`);
-      if (loadingHelperFee > 0) breakdownParts.push(`+ Bốc xếp ${loadingHelperFee.toLocaleString('vi-VN')}đ`);
+      if (bulkySurcharge > 0) {
+        breakdownParts.push(
+          isEn ? `+ Bulky ${bulkySurcharge.toLocaleString('en-US')} VND` : `+ Cồng kềnh ${bulkySurcharge.toLocaleString('vi-VN')}đ`
+        );
+      }
+      if (loadingHelperFee > 0) {
+        breakdownParts.push(
+          isEn ? `+ Loading ${loadingHelperFee.toLocaleString('en-US')} VND` : `+ Bốc xếp ${loadingHelperFee.toLocaleString('vi-VN')}đ`
+        );
+      }
 
       options.push({
         id: v.id,
@@ -882,7 +925,7 @@ export function evaluateShippingOptions(
         bulkySurcharge,
         loadingHelperFee,
         shippingCost,
-        breakdownText: km > 0 ? breakdownParts.join(' ') : 'Chưa nhập km',
+        breakdownText: km > 0 ? breakdownParts.join(' ') : (isEn ? 'Distance missing' : 'Chưa nhập km'),
         savingsVsBaseline: 0,
         savingsPctVsBaseline: 0,
         note: v.note,
@@ -900,24 +943,36 @@ export function evaluateShippingOptions(
     }
     const sagEligible = w > 0 && summary.max1DimCm <= 220 && summary.totalCbm <= 2.5;
     const sagRejection = w <= 0
-      ? 'Chưa có thông tin cân nặng / kích thước.'
+      ? (isEn ? 'Missing weight / dimension data.' : 'Chưa có thông tin cân nặng / kích thước.')
       : summary.max1DimCm > 220
-        ? `Kiện dài ${summary.max1DimCm} cm vượt giới hạn Sagawa (≤ 220 cm) — dùng Toàn Nhất Logistics.`
-        : `Tổng thể tích ${summary.totalCbm.toFixed(2)} m³ vượt ngưỡng 2.5 m³ — chuyển sang Toàn Nhất Logistics.`;
+        ? (isEn
+            ? `Edge ${summary.max1DimCm} cm exceeds Sagawa limit (≤ 220 cm) — use Toàn Nhất Logistics.`
+            : `Kiện dài ${summary.max1DimCm} cm vượt giới hạn Sagawa (≤ 220 cm) — dùng Toàn Nhất Logistics.`)
+        : (isEn
+            ? `Total volume ${summary.totalCbm.toFixed(2)} m³ exceeds 2.5 m³ — switch to Toàn Nhất Logistics.`
+            : `Tổng thể tích ${summary.totalCbm.toFixed(2)} m³ vượt ngưỡng 2.5 m³ — chuyển sang Toàn Nhất Logistics.`);
     const sagWarnings: string[] = [];
     if (zone !== 'HCM' && summary.totalCbm >= 1) {
-      sagWarnings.push('Tổng thể tích ≥ 1 m³ — Toàn Nhất Logistics (Chành xe) thường tiết kiệm hơn.');
+      sagWarnings.push(
+        isEn
+          ? 'Volume ≥ 1 m³ — Toàn Nhất Logistics (Freight) is usually cheaper.'
+          : 'Tổng thể tích ≥ 1 m³ — Toàn Nhất Logistics (Chành xe) thường tiết kiệm hơn.'
+      );
     }
     if (summary.highValueSagawaNotice) {
-      sagWarnings.push('Đơn > 20 triệu đ: SOP benom ưu tiên Sagawa / bảo hiểm hàng hóa.');
+      sagWarnings.push(
+        isEn
+          ? 'Order > 20M VND: benom SOP prefers Sagawa / cargo insurance.'
+          : 'Đơn > 20 triệu đ: SOP benom ưu tiên Sagawa / bảo hiểm hàng hóa.'
+      );
     }
-    const sagHighlight = zone !== 'HCM' && summary.totalCbm < 1 ? 'Tối ưu < 1 m³' : undefined;
+    const sagHighlight = zone !== 'HCM' && summary.totalCbm < 1 ? (isEn ? 'Best for < 1 m³' : 'Tối ưu < 1 m³') : undefined;
 
     options.push({
       id: 'sagawa_express',
       carrier: 'Sagawa',
       serviceType: 'SAGAWA',
-      name: `Sagawa Đường Bộ / Express (${DELIVERY_ZONE_META[zone].label})`,
+      name: isEn ? `Sagawa Road / Express (${zoneLabel})` : `Sagawa Đường Bộ / Express (${zoneLabel})`,
       dispatchCarrierValue: 'Sagawa',
       eligible: sagEligible,
       rejectionReason: sagRejection,
@@ -926,17 +981,21 @@ export function evaluateShippingOptions(
       vehicleCount: 1,
       maxWeightKg: 500,
       maxCbm: 2.5,
-      bayLabel: '1 cạnh ≤ 220 cm • ≤ 2.5 m³',
+      bayLabel: isEn ? 'Max edge ≤ 220 cm • ≤ 2.5 m³' : '1 cạnh ≤ 220 cm • ≤ 2.5 m³',
       rushHourBanned: false,
       isExcelBaseline: false,
       baseFreightCost: Math.round(sagCost),
       bulkySurcharge: 0,
       loadingHelperFee: 0,
       shippingCost: applyRounding(sagCost, input.rounding),
-      breakdownText: `Tính cước ${w.toFixed(2)} kg • ${summary.totalCbm.toFixed(3)} m³ (${summary.totalCbm < 1 ? '< 1 m³' : '≥ 1 m³'})`,
+      breakdownText: isEn
+        ? `Chargeable ${w.toFixed(2)} kg • ${summary.totalCbm.toFixed(3)} m³ (${summary.totalCbm < 1 ? '< 1 m³' : '≥ 1 m³'})`
+        : `Tính cước ${w.toFixed(2)} kg • ${summary.totalCbm.toFixed(3)} m³ (${summary.totalCbm < 1 ? '< 1 m³' : '≥ 1 m³'})`,
       savingsVsBaseline: 0,
       savingsPctVsBaseline: 0,
-      note: 'Hiệu chuẩn theo đơn thực tế benom (VD: 3001020005047 Kệ Claro 13kg Hà Nội = 221k). Tối ưu cho hàng đi tỉnh < 1 m³.',
+      note: isEn
+        ? 'Calibrated against benom orders (e.g. 3001020005047 Claro Shelf 13kg Hanoi = 221k). Optimal for inter-province < 1 m³.'
+        : 'Hiệu chuẩn theo đơn thực tế benom (VD: 3001020005047 Kệ Claro 13kg Hà Nội = 221k). Tối ưu cho hàng đi tỉnh < 1 m³.',
     });
 
     // 3. Evaluate 247 Express weight-tier (Hàng nhỏ gọn ≤ 10 kg, cạnh ≤ 90 cm — Chuẩn Excel)
@@ -949,20 +1008,26 @@ export function evaluateShippingOptions(
     }
     const expEligible = w > 0 && w <= 10 && summary.max1DimCm <= 90 && summary.max3DimsCm <= 180;
     const expRejection = w <= 0
-      ? 'Chưa có thông tin cân nặng / kích thước.'
+      ? (isEn ? 'Missing weight / dimension data.' : 'Chưa có thông tin cân nặng / kích thước.')
       : w > 10
-        ? `Trọng lượng tính cước ${w.toFixed(1)} kg vượt ngưỡng 247 Express (≤ 10 kg) — chọn Sagawa hoặc Toàn Nhất.`
+        ? (isEn
+            ? `Chargeable weight ${w.toFixed(1)} kg exceeds 247 Express limit (≤ 10 kg) — choose Sagawa or Toàn Nhất.`
+            : `Trọng lượng tính cước ${w.toFixed(1)} kg vượt ngưỡng 247 Express (≤ 10 kg) — chọn Sagawa hoặc Toàn Nhất.`)
         : summary.max1DimCm > 90
-          ? `Kiện dài ${summary.max1DimCm} cm vượt giới hạn cạnh 247 Express (≤ 90 cm).`
+          ? (isEn
+              ? `Edge ${summary.max1DimCm} cm exceeds 247 Express limit (≤ 90 cm).`
+              : `Kiện dài ${summary.max1DimCm} cm vượt giới hạn cạnh 247 Express (≤ 90 cm).`)
           : summary.max3DimsCm > 180
-            ? `Tổng 3 chiều (${summary.max3DimsCm} cm) vượt giới hạn 247 Express (≤ 180 cm).`
+            ? (isEn
+                ? `L+W+H (${summary.max3DimsCm} cm) exceeds 247 Express limit (≤ 180 cm).`
+                : `Tổng 3 chiều (${summary.max3DimsCm} cm) vượt giới hạn 247 Express (≤ 180 cm).`)
             : '';
 
     options.push({
       id: 'cpn_247_sagawa',
       carrier: '247 Express',
       serviceType: 'EXPRESS',
-      name: '247 Express (Chuyển phát nhanh ≤ 10 kg)',
+      name: isEn ? '247 Express (Courier ≤ 10 kg)' : '247 Express (Chuyển phát nhanh ≤ 10 kg)',
       dispatchCarrierValue: '247 Express',
       eligible: expEligible,
       rejectionReason: expRejection,
@@ -970,17 +1035,21 @@ export function evaluateShippingOptions(
       vehicleCount: 1,
       maxWeightKg: 10,
       maxCbm: 0.25,
-      bayLabel: '1 cạnh ≤ 90 cm • 3 chiều ≤ 180 cm',
+      bayLabel: isEn ? 'Max edge ≤ 90 cm • L+W+H ≤ 180 cm' : '1 cạnh ≤ 90 cm • 3 chiều ≤ 180 cm',
       rushHourBanned: false,
       isExcelBaseline: false,
       baseFreightCost: expCost,
       bulkySurcharge: 0,
       loadingHelperFee: 0,
       shippingCost: applyRounding(expCost, input.rounding),
-      breakdownText: `Tính cước ${w.toFixed(2)} kg • Vùng ${DELIVERY_ZONE_META[zone].label}`,
+      breakdownText: isEn
+        ? `Chargeable ${w.toFixed(2)} kg • Zone ${zoneLabel}`
+        : `Tính cước ${w.toFixed(2)} kg • Vùng ${zoneLabel}`,
       savingsVsBaseline: 0,
       savingsPctVsBaseline: 0,
-      note: 'Bảng cước chuẩn Excel (≤1.5kg, ≤3kg, bước +0.5kg). Rẻ cho phụ kiện/hàng nhẹ ≤10kg.',
+      note: isEn
+        ? 'Excel tariff (≤1.5kg, ≤3kg, +0.5kg step). Economical for accessories/light parcels ≤10kg.'
+        : 'Bảng cước chuẩn Excel (≤1.5kg, ≤3kg, bước +0.5kg). Rẻ cho phụ kiện/hàng nhẹ ≤10kg.',
     });
 
     // 4. Evaluate Toàn Nhất Logistics / Chành xe (Ưu tiên hàng đi tỉnh ≥ 1 m³)
@@ -992,34 +1061,46 @@ export function evaluateShippingOptions(
       const freightRaw = summary.totalCbm > 0 ? baseCbmCost + fr.pickupFlat : 0;
       const frWarnings: string[] = [];
       if (summary.totalCbm < minCbm) {
-        frWarnings.push(`Hàng < ${minCbm} m³ (tối thiểu ${minCbm} m³) — nên ưu tiên Sagawa để tiết kiệm hơn.`);
+        frWarnings.push(
+          isEn
+            ? `Volume < ${minCbm} m³ (min ${minCbm} m³) — Sagawa is recommended for better rates.`
+            : `Hàng < ${minCbm} m³ (tối thiểu ${minCbm} m³) — nên ưu tiên Sagawa để tiết kiệm hơn.`
+        );
       } else {
-        frWarnings.push('Phí đã ước tính gồm trung chuyển & VAT 8% (giao chành/tận nơi tùy tuyến).');
+        frWarnings.push(
+          isEn
+            ? 'Estimate includes feeder pickup & 8% VAT (hub/doorstep depending on route).'
+            : 'Phí đã ước tính gồm trung chuyển & VAT 8% (giao chành/tận nơi tùy tuyến).'
+        );
       }
       options.push({
         id: 'toan_nhat_logistics',
         carrier: 'Toàn Nhất Logistics',
         serviceType: 'FREIGHT',
-        name: `Toàn Nhất Logistics / Chành xe (${DELIVERY_ZONE_META[zone].label})`,
+        name: isEn ? `Toàn Nhất Logistics / Freight (${zoneLabel})` : `Toàn Nhất Logistics / Chành xe (${zoneLabel})`,
         dispatchCarrierValue: 'Toàn Nhất Logistics',
         eligible: summary.totalCbm > 0,
-        rejectionReason: summary.totalCbm <= 0 ? 'Chưa có kích thước thùng để tính CBM.' : '',
+        rejectionReason: summary.totalCbm <= 0 ? (isEn ? 'Missing carton dimensions to compute CBM.' : 'Chưa có kích thước thùng để tính CBM.') : '',
         warnings: frWarnings,
-        highlightBadge: summary.totalCbm >= 1 ? 'Tối ưu ≥ 1 m³' : undefined,
+        highlightBadge: summary.totalCbm >= 1 ? (isEn ? 'Best for ≥ 1 m³' : 'Tối ưu ≥ 1 m³') : undefined,
         vehicleCount: 1,
         maxWeightKg: 5000,
         maxCbm: 20,
-        bayLabel: 'Hàng khối CBM (Tối ưu ≥ 1 m³)',
+        bayLabel: isEn ? 'CBM Freight (Optimal ≥ 1 m³)' : 'Hàng khối CBM (Tối ưu ≥ 1 m³)',
         rushHourBanned: false,
         isExcelBaseline: false,
         baseFreightCost: baseCbmCost,
         bulkySurcharge: fr.pickupFlat,
         loadingHelperFee: 0,
         shippingCost: applyRounding(freightRaw, input.rounding),
-        breakdownText: `${billableCbm.toFixed(3)} m³${summary.totalCbm < minCbm ? ' (tối thiểu)' : ''} × ${fr.perCbm.toLocaleString('vi-VN')}đ + ${fr.pickupFlat.toLocaleString('vi-VN')}đ trung chuyển`,
+        breakdownText: isEn
+          ? `${billableCbm.toFixed(3)} m³${summary.totalCbm < minCbm ? ' (min)' : ''} × ${fr.perCbm.toLocaleString('en-US')} + ${fr.pickupFlat.toLocaleString('en-US')} transfer`
+          : `${billableCbm.toFixed(3)} m³${summary.totalCbm < minCbm ? ' (tối thiểu)' : ''} × ${fr.perCbm.toLocaleString('vi-VN')}đ + ${fr.pickupFlat.toLocaleString('vi-VN')}đ trung chuyển`,
         savingsVsBaseline: 0,
         savingsPctVsBaseline: 0,
-        note: 'Hiệu chuẩn theo đơn thực tế benom (3001020004889 Sofa Murest Quảng Ngãi 1.24m³ = 1.36tr). Tối ưu cho hàng ≥ 1 m³.',
+        note: isEn
+          ? 'Calibrated against benom orders (3001020004889 Murest Sofa Quang Ngai 1.24m³ = 1.36M). Optimal for ≥ 1 m³.'
+          : 'Hiệu chuẩn theo đơn thực tế benom (3001020004889 Sofa Murest Quảng Ngãi 1.24m³ = 1.36tr). Tối ưu cho hàng ≥ 1 m³.',
       });
     }
   }
@@ -1034,10 +1115,10 @@ export function evaluateShippingOptions(
       : intercityHigherCost;
   const baselineLabel =
     van1000Cost > 0
-      ? 'Xe Van 1000kg (Chuẩn Excel)'
+      ? (isEn ? 'Van 1000kg (Excel Baseline)' : 'Xe Van 1000kg (Chuẩn Excel)')
       : summary.totalCbm >= 1
-        ? 'Phương án còn lại (Sagawa)'
-        : 'Phương án còn lại (Chành xe)';
+        ? (isEn ? 'Alternative option (Sagawa)' : 'Phương án còn lại (Sagawa)')
+        : (isEn ? 'Alternative option (Freight)' : 'Phương án còn lại (Chành xe)');
 
   for (const opt of options) {
     if (baselineCost > 0 && opt.shippingCost > 0) {
@@ -1086,19 +1167,30 @@ export function formatCustomerQuoteText(params: {
   option: EvaluatedShippingOption;
   includeInstallFee: boolean;
   installFeeOverride: number;
+  lang?: 'vi' | 'en';
 }): string {
-  const fmt = (n: number) => `${Math.round(n).toLocaleString('vi-VN')} đ`;
-  const destination = `${params.address ? `${params.address}, ` : ''}${params.province} (${DELIVERY_ZONE_META[params.zone].label})${params.distanceKm > 0 ? ` — ${params.distanceKm} km` : ''}`;
-  const lines: string[] = [
-    `Điểm giao: ${destination}`,
-    `Phương án đề xuất: ${params.option.name}${params.option.vehicleCount > 1 ? ` (${params.option.vehicleCount} xe)` : ''}`,
-    `Phí vận chuyển dự kiến: ${fmt(params.option.shippingCost)}`,
-  ];
+  const isEn = params.lang === 'en';
+  const fmt = (n: number) =>
+    isEn ? `${Math.round(n).toLocaleString('en-US')} VND` : `${Math.round(n).toLocaleString('vi-VN')} đ`;
+  const zLabel = getZoneLabel(params.zone, params.lang || 'vi');
+  const destination = `${params.address ? `${params.address}, ` : ''}${params.province} (${zLabel})${params.distanceKm > 0 ? ` — ${params.distanceKm} km` : ''}`;
+  const vehSuffix = params.option.vehicleCount > 1 ? ` (${params.option.vehicleCount} ${isEn ? 'vehicles' : 'xe'})` : '';
+  const lines: string[] = isEn
+    ? [
+        `Delivery destination: ${destination}`,
+        `Recommended carrier: ${params.option.name}${vehSuffix}`,
+        `Estimated shipping fee: ${fmt(params.option.shippingCost)}`,
+      ]
+    : [
+        `Điểm giao: ${destination}`,
+        `Phương án đề xuất: ${params.option.name}${vehSuffix}`,
+        `Phí vận chuyển dự kiến: ${fmt(params.option.shippingCost)}`,
+      ];
 
   const installCost = params.includeInstallFee ? Math.max(0, Number(params.installFeeOverride) || 0) : 0;
   if (installCost > 0) {
-    lines.push(`Phí lắp đặt dự kiến: ${fmt(installCost)}`);
-    lines.push(`Tổng cộng: ${fmt(params.option.shippingCost + installCost)}`);
+    lines.push(isEn ? `Estimated installation fee: ${fmt(installCost)}` : `Phí lắp đặt dự kiến: ${fmt(installCost)}`);
+    lines.push(isEn ? `Total: ${fmt(params.option.shippingCost + installCost)}` : `Tổng cộng: ${fmt(params.option.shippingCost + installCost)}`);
   }
   return lines.join('\n');
 }

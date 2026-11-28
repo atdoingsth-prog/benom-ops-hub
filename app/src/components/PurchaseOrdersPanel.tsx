@@ -4,6 +4,7 @@ import {
   Plus, Printer, Search, Trash2, Warehouse
 } from 'lucide-react';
 import { apiGet, apiSend, AuthUser, fmtNum, fmtVnd, NavIntent, PrintDoc } from '../api';
+import { useI18n } from '../i18n';
 import type { PoPrefillPayload } from './PurchaseOrderFormModal';
 
 const PurchaseOrderFormModal = lazy(() => import('./PurchaseOrderFormModal'));
@@ -37,6 +38,7 @@ export default function PurchaseOrdersPanel({
   openPoId,
   onConsumedPrefill,
 }: Props) {
+  const { t } = useI18n();
   const canEdit = user.role === 'ADMIN' || user.role === 'EDITOR';
   const isAdmin = user.role === 'ADMIN';
 
@@ -166,19 +168,19 @@ export default function PurchaseOrdersPanel({
       {/* KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="bg-white rounded-xl p-4 border border-[#E6DDD1]">
-          <div className="text-[11px] text-[#6e5543]">Tổng Đơn Đặt Hàng (PO)</div>
+          <div className="text-[11px] text-[#6e5543]">{t('Tổng Đơn Đặt Hàng (PO)', 'Total Purchase Orders')}</div>
           <div className="text-2xl font-bold text-[#3B281A] mt-1">{fmtNum(summary.total_pos)} PO</div>
         </div>
         <div className="bg-white rounded-xl p-4 border border-[#E6DDD1]">
-          <div className="text-[11px] text-[#6e5543]">Đang triển khai (Mở)</div>
+          <div className="text-[11px] text-[#6e5543]">{t('Đang triển khai (Mở)', 'Active / Open POs')}</div>
           <div className="text-2xl font-bold text-[#224B85] mt-1">{fmtNum(summary.active_pos)} PO</div>
         </div>
         <div className="bg-white rounded-xl p-4 border border-[#E6DDD1]">
-          <div className="text-[11px] text-[#6e5543]">Chờ Final Inspection</div>
+          <div className="text-[11px] text-[#6e5543]">{t('Chờ Final Inspection', 'Awaiting Final Inspection')}</div>
           <div className="text-2xl font-bold text-amber-700 mt-1">{fmtNum(summary.inspecting_pos)} PO</div>
         </div>
         <div className="bg-white rounded-xl p-4 border border-[#E6DDD1]">
-          <div className="text-[11px] text-[#6e5543]">Tổng giá trị PO (Sau VAT)</div>
+          <div className="text-[11px] text-[#6e5543]">{t('Tổng giá trị PO (Sau VAT)', 'Total PO Value (Incl. VAT)')}</div>
           <div className="text-xl font-bold text-[#234E36] mt-1">{fmtVnd(summary.total_value_vnd)}</div>
         </div>
       </div>
@@ -188,8 +190,8 @@ export default function PurchaseOrdersPanel({
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex rounded-lg bg-[#EFE7DC] p-0.5 text-xs">
             {[
-              ['ALL', 'Tất cả'],
-              ['FACTORY', 'FACTORY (SX)'],
+              ['ALL', t('Tất cả', 'All')],
+              ['FACTORY', 'FACTORY'],
               ['TRADING', 'TRAFFIC / TRADING'],
             ].map(([id, lbl]) => (
               <button
@@ -208,7 +210,7 @@ export default function PurchaseOrdersPanel({
             onChange={e => setStatusFilter(e.target.value)}
             className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs font-semibold text-[#3B281A]"
           >
-            <option value="">Tất cả trạng thái</option>
+            <option value="">{t('Tất cả trạng thái', 'All Statuses')}</option>
             {['Draft', 'Sent', 'Confirmed', 'Inspecting', 'Delivered', 'Completed', 'Cancelled'].map(s => (
               <option key={s} value={s}>{s}</option>
             ))}
@@ -219,7 +221,7 @@ export default function PurchaseOrdersPanel({
             <input
               value={q}
               onChange={e => setQ(e.target.value)}
-              placeholder="Tìm Mã PO / NCC / Hợp đồng..."
+              placeholder={t('Tìm Mã PO / NCC / Hợp đồng...', 'Search PO No. / Supplier / Contract...')}
               className="pl-8 pr-3 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs w-52 outline-none"
             />
           </div>
@@ -231,7 +233,7 @@ export default function PurchaseOrdersPanel({
             onClick={() => setFormModal({ open: true, editingPoId: null, prefill: null })}
             className="px-3.5 py-2 rounded-lg bg-[#3B281A] text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-[#563C28] cursor-pointer self-start lg:self-auto"
           >
-            <Plus className="w-4 h-4" /> Tạo Đơn Đặt Hàng (PO)
+            <Plus className="w-4 h-4" /> {t('Tạo Đơn Đặt Hàng (PO)', 'Create Purchase Order')}
           </button>
         )}
       </div>
@@ -242,14 +244,14 @@ export default function PurchaseOrdersPanel({
           <table className="w-full text-xs text-left">
             <thead>
               <tr className="bg-[#F8F4EC] border-b border-[#E6DDD1] text-[#6e5543]">
-                <th className="py-2.5 px-3">Mã PO / Ngày</th>
-                <th className="py-2.5 px-3">Nhà Cung Cấp & Hợp đồng</th>
-                <th className="py-2.5 px-3">Giao hàng & Kiểm hàng</th>
-                <th className="py-2.5 px-3">Hàng đặt & Nhập kho</th>
-                <th className="py-2.5 px-3 text-right">Tổng sau VAT</th>
-                <th className="py-2.5 px-2 text-center">Thanh toán</th>
-                <th className="py-2.5 px-2 text-center">Trạng thái</th>
-                <th className="py-2.5 px-3 text-right">Thao tác</th>
+                <th className="py-2.5 px-3">{t('Mã PO / Ngày', 'PO No. / Date')}</th>
+                <th className="py-2.5 px-3">{t('Nhà Cung Cấp & Hợp đồng', 'Supplier & Contract')}</th>
+                <th className="py-2.5 px-3">{t('Giao hàng & Kiểm hàng', 'Delivery & Inspection')}</th>
+                <th className="py-2.5 px-3">{t('Hàng đặt & Nhập kho', 'Items & NK Slip')}</th>
+                <th className="py-2.5 px-3 text-right">{t('Tổng sau VAT', 'Total (Incl. VAT)')}</th>
+                <th className="py-2.5 px-2 text-center">{t('Thanh toán', 'Payments')}</th>
+                <th className="py-2.5 px-2 text-center">{t('Trạng thái', 'Status')}</th>
+                <th className="py-2.5 px-3 text-right">{t('Thao tác', 'Actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F0E9DF]">
@@ -366,13 +368,13 @@ export default function PurchaseOrdersPanel({
                       className="px-2 py-1 rounded border border-[#D6BCA5] text-[#3B281A] hover:bg-[#F8F4EC] text-[11px] font-semibold cursor-pointer"
                       title="In PDF chuẩn biểu mẫu benom PO"
                     >
-                      <Printer className="w-3 h-3 inline mr-0.5" /> In PO
+                      <Printer className="w-3 h-3 inline mr-0.5" /> {t('In PO', 'Print PO')}
                     </button>
                     <button
                       type="button"
                       onClick={() => copyPoEmail(po)}
                       className="px-2 py-1 rounded border border-blue-200 text-[#224B85] bg-blue-50 hover:bg-blue-100 text-[11px] font-semibold cursor-pointer"
-                      title="Copy mẫu Email gửi NCC"
+                      title={t('Copy mẫu Email gửi NCC', 'Copy Supplier Email')}
                     >
                       <Copy className="w-3 h-3 inline" />
                     </button>
@@ -382,7 +384,7 @@ export default function PurchaseOrdersPanel({
                           type="button"
                           onClick={() => setFormModal({ open: true, editingPoId: po.id, prefill: null })}
                           className="px-2 py-1 rounded border border-[#D6BCA5] text-[#3B281A] hover:bg-[#FAF7F2] text-[11px] font-semibold cursor-pointer"
-                          title="Sửa / Tạo Revision"
+                          title={t('Sửa / Tạo Revision', 'Edit / Revision')}
                         >
                           <Edit3 className="w-3 h-3 inline" />
                         </button>
@@ -391,9 +393,9 @@ export default function PurchaseOrdersPanel({
                             type="button"
                             onClick={() => createNkFromPo(po)}
                             className="px-2 py-1 rounded bg-[#234E36] text-white hover:bg-[#1b3d2a] text-[11px] font-semibold cursor-pointer"
-                            title="Tạo Phiếu Nhập Kho (NK) từ PO này"
+                            title={t('Tạo Phiếu Nhập Kho (NK) từ PO này', 'Create Stock-In Slip (NK)')}
                           >
-                            <Warehouse className="w-3 h-3 inline mr-0.5" /> Tạo NK
+                            <Warehouse className="w-3 h-3 inline mr-0.5" /> {t('Tạo NK', 'NK Slip')}
                           </button>
                         )}
                       </>

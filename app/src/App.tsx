@@ -3,6 +3,7 @@ import {
   BarChart3, BookOpen, Calculator, Database, History, KeyRound, LayoutDashboard, LogOut, ShieldCheck, Truck, Users, Warehouse
 } from 'lucide-react';
 import { apiGet, AuthUser, clearAuthToken, getAuthToken, NavIntent, PrintDoc } from './api';
+import { useI18n } from './i18n';
 import LoginScreen from './components/LoginScreen';
 
 // On-demand lazy chunks: views & modals only download when opened
@@ -21,29 +22,37 @@ const AuditLogModal = lazy(() => import('./components/AuditLogModal'));
 const BackupHealthModal = lazy(() => import('./components/BackupHealthModal'));
 
 function ViewFallback() {
+  const { t } = useI18n();
   return (
     <div className="p-10 text-center text-xs text-[#6e5543]">
       <div className="inline-block w-5 h-5 border-2 border-[#D6BCA5] border-t-[#3B281A] rounded-full animate-spin mb-2" />
-      <div>Đang tải phân hệ...</div>
+      <div>{t('Đang tải phân hệ...', 'Loading module...')}</div>
     </div>
   );
 }
 
 const NAV_ITEMS = [
-  { id: 'dashboard', label: 'Tổng quan', icon: LayoutDashboard },
-  { id: 'delivery3pl', label: 'Báo cáo 3PL (POS)', icon: BarChart3 },
-  { id: 'orders', label: 'Điều phối & BM-01', icon: Truck },
-  { id: 'allowance', label: 'Phụ cấp KTV', icon: Calculator },
-  { id: 'warehouse', label: 'Kho 9005 & ERP', icon: Warehouse },
-  { id: 'warranty', label: 'Bảo hành & QC', icon: ShieldCheck },
-  { id: 'master', label: 'Master & HDLR', icon: BookOpen },
+  { id: 'dashboard', labelVi: 'Tổng quan', labelEn: 'Dashboard', shortVi: 'Tổng quan', shortEn: 'Home', icon: LayoutDashboard },
+  { id: 'delivery3pl', labelVi: 'Báo cáo 3PL (POS)', labelEn: '3PL Report & Quote', shortVi: '3PL', shortEn: '3PL', icon: BarChart3 },
+  { id: 'orders', labelVi: 'Điều phối & BM-01', labelEn: 'Dispatch & BM-01', shortVi: 'Điều phối', shortEn: 'Dispatch', icon: Truck },
+  { id: 'allowance', labelVi: 'Phụ cấp KTV', labelEn: 'Tech Allowance', shortVi: 'Phụ cấp', shortEn: 'Allowance', icon: Calculator },
+  { id: 'warehouse', labelVi: 'Kho 9005 & ERP', labelEn: 'Warehouse & PO', shortVi: 'Kho', shortEn: 'Warehouse', icon: Warehouse },
+  { id: 'warranty', labelVi: 'Bảo hành & QC', labelEn: 'Warranty & QC', shortVi: 'Bảo hành', shortEn: 'QC', icon: ShieldCheck },
+  { id: 'master', labelVi: 'Master & HDLR', labelEn: 'Master & Guides', shortVi: 'Master', shortEn: 'Master', icon: BookOpen },
 ];
 
-const ROLE_BADGE: Record<string, string> = {
+const ROLE_BADGE_VI: Record<string, string> = {
   ADMIN: 'Admin • Toàn quyền',
   EDITOR: 'Editor • Chỉnh sửa',
   KTV: 'KTV • Hiện trường',
   VIEWER: 'Viewer • Chỉ xem',
+};
+
+const ROLE_BADGE_EN: Record<string, string> = {
+  ADMIN: 'Admin • Full Access',
+  EDITOR: 'Editor • Edit',
+  KTV: 'Tech • Field',
+  VIEWER: 'Viewer • Read Only',
 };
 
 const VALID_TABS = new Set(NAV_ITEMS.map(n => n.id));
@@ -57,6 +66,8 @@ function getInitialTab(): string {
 }
 
 export default function App() {
+  const { lang, setLang, t } = useI18n();
+  const roleBadge = lang === 'en' ? ROLE_BADGE_EN : ROLE_BADGE_VI;
   const [user, setUser] = useState<AuthUser | null>(null);
   const [dbMode, setDbMode] = useState('local-sqlite');
   const [checkingAuth, setCheckingAuth] = useState(true);
@@ -126,7 +137,7 @@ export default function App() {
   };
 
   if (checkingAuth) {
-    return <div className="min-h-screen bg-[#F8F4EC] flex items-center justify-center text-sm text-[#6e5543]">Đang tải benom Operations Hub...</div>;
+    return <div className="min-h-screen bg-[#F8F4EC] flex items-center justify-center text-sm text-[#6e5543]">{t('Đang tải benom Operations Hub...', 'Loading benom Operations Hub...')}</div>;
   }
 
   if (!user) {
@@ -146,9 +157,27 @@ export default function App() {
     <div className="min-h-screen flex bg-[#F8F4EC] text-[#2A1E15]">
       {/* Desktop Sidebar */}
       <aside className="no-print hidden md:flex md:flex-col w-60 bg-[#3B281A] text-[#F8F4EC] shrink-0 sticky top-0 h-screen">
-        <div className="px-6 py-6 border-b border-[#563C28]">
-          <div className="text-3xl font-bold tracking-tight text-[#F8F4EC]">benom</div>
-          <div className="text-[11px] text-[#D6BCA5] mt-0.5 uppercase tracking-widest">Operations Hub</div>
+        <div className="px-5 py-5 border-b border-[#563C28] flex items-start justify-between gap-2">
+          <div>
+            <div className="text-3xl font-bold tracking-tight text-[#F8F4EC]">benom</div>
+            <div className="text-[11px] text-[#D6BCA5] mt-0.5 uppercase tracking-widest">Operations Hub</div>
+          </div>
+          <div className="inline-flex rounded-lg bg-[#563C28] p-0.5 text-[10px] font-bold shrink-0 mt-1">
+            <button
+              type="button"
+              onClick={() => setLang('vi')}
+              className={`px-1.5 py-0.5 rounded cursor-pointer ${lang === 'vi' ? 'bg-[#F8F4EC] text-[#3B281A]' : 'text-[#D6BCA5]'}`}
+            >
+              VI
+            </button>
+            <button
+              type="button"
+              onClick={() => setLang('en')}
+              className={`px-1.5 py-0.5 rounded cursor-pointer ${lang === 'en' ? 'bg-[#F8F4EC] text-[#3B281A]' : 'text-[#D6BCA5]'}`}
+            >
+              EN
+            </button>
+          </div>
         </div>
 
         <nav className="flex-1 p-3 space-y-1">
@@ -164,7 +193,7 @@ export default function App() {
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
-                <span>{item.label}</span>
+                <span>{lang === 'en' ? item.labelEn : item.labelVi}</span>
               </button>
             );
           })}
@@ -174,7 +203,7 @@ export default function App() {
           <div>
             <div className="font-semibold text-[#F8F4EC] truncate">{user.full_name}</div>
             <div className="inline-block mt-1 px-2 py-0.5 rounded bg-[#563C28] text-[#F8F4EC] text-[10px] font-semibold">
-              {ROLE_BADGE[user.role] || user.role}
+              {roleBadge[user.role] || user.role}
             </div>
           </div>
 
@@ -184,13 +213,13 @@ export default function App() {
                 onClick={() => setShowShare(true)}
                 className="w-full py-2 px-3 rounded-lg bg-[#D6BCA5] text-[#3B281A] font-bold text-xs flex items-center justify-center gap-1.5 hover:bg-[#e4d0bc] cursor-pointer"
               >
-                <Users className="w-3.5 h-3.5" /> Chia sẻ & Phân quyền
+                <Users className="w-3.5 h-3.5" /> {t('Chia sẻ & Phân quyền', 'Share & Roles')}
               </button>
               <button
                 onClick={() => setShowBackup(true)}
                 className="w-full py-1.5 px-3 rounded-lg bg-[#563C28] text-[#F8F4EC] font-medium text-[11px] flex items-center justify-center gap-1.5 hover:bg-[#6a4b33] cursor-pointer"
               >
-                <Database className="w-3 h-3" /> Sao lưu & Hệ thống
+                <Database className="w-3 h-3" /> {t('Sao lưu & Hệ thống', 'Backup & System')}
               </button>
             </>
           )}
@@ -200,7 +229,7 @@ export default function App() {
               onClick={() => setShowAudit(true)}
               className="w-full py-1.5 px-3 rounded-lg bg-[#563C28] text-[#F8F4EC] font-medium text-[11px] flex items-center justify-center gap-1.5 hover:bg-[#6a4b33] cursor-pointer"
             >
-              <History className="w-3 h-3" /> Nhật ký kiểm toán
+              <History className="w-3 h-3" /> {t('Nhật ký kiểm toán', 'Audit Logs')}
             </button>
           )}
 
@@ -208,13 +237,13 @@ export default function App() {
             onClick={() => setShowChangePwd(true)}
             className="w-full py-1.5 px-3 rounded-lg bg-[#563C28] text-[#F8F4EC] font-medium text-[11px] flex items-center justify-center gap-1.5 hover:bg-[#6a4b33] cursor-pointer"
           >
-            <KeyRound className="w-3 h-3" /> Đổi mật khẩu
+            <KeyRound className="w-3 h-3" /> {t('Đổi mật khẩu', 'Change Password')}
           </button>
 
           <div className="flex items-center justify-between pt-1 text-[10px] opacity-80">
             <span>{dbMode === 'turso-cloud' ? 'Cloud 24/7 (Turso)' : 'Local SQLite'}</span>
             <button onClick={handleLogout} className="flex items-center gap-1 text-[#F8F4EC] hover:underline cursor-pointer">
-              <LogOut className="w-3 h-3" /> Thoát
+              <LogOut className="w-3 h-3" /> {t('Thoát', 'Sign Out')}
             </button>
           </div>
         </div>
@@ -226,23 +255,27 @@ export default function App() {
         <header className="md:hidden sticky top-0 z-20 bg-[#3B281A] text-[#F8F4EC] px-4 py-3 flex items-center justify-between shadow-sm">
           <div>
             <span className="text-xl font-bold tracking-tight">benom</span>
-            <span className="text-[10px] text-[#D6BCA5] ml-2">{ROLE_BADGE[user.role]}</span>
+            <span className="text-[10px] text-[#D6BCA5] ml-2">{roleBadge[user.role]}</span>
           </div>
           <div className="flex items-center gap-2">
+            <div className="inline-flex rounded bg-[#563C28] p-0.5 text-[10px] font-bold">
+              <button type="button" onClick={() => setLang('vi')} className={`px-1.5 py-0.5 rounded cursor-pointer ${lang === 'vi' ? 'bg-[#F8F4EC] text-[#3B281A]' : 'text-[#D6BCA5]'}`}>VI</button>
+              <button type="button" onClick={() => setLang('en')} className={`px-1.5 py-0.5 rounded cursor-pointer ${lang === 'en' ? 'bg-[#F8F4EC] text-[#3B281A]' : 'text-[#D6BCA5]'}`}>EN</button>
+            </div>
             {user.role === 'ADMIN' && (
               <>
                 <button onClick={() => setShowShare(true)} className="px-2.5 py-1 rounded bg-[#D6BCA5] text-[#3B281A] text-[11px] font-bold cursor-pointer">
-                  Chia sẻ
+                  {t('Chia sẻ', 'Share')}
                 </button>
-                <button onClick={() => setShowBackup(true)} title="Sao lưu & Hệ thống" className="p-1.5 rounded hover:bg-white/10 cursor-pointer">
+                <button onClick={() => setShowBackup(true)} title={t('Sao lưu & Hệ thống', 'Backup & System')} className="p-1.5 rounded hover:bg-white/10 cursor-pointer">
                   <Database className="w-4 h-4" />
                 </button>
               </>
             )}
-            <button onClick={() => setShowChangePwd(true)} title="Đổi mật khẩu" className="p-1.5 rounded hover:bg-white/10 cursor-pointer">
+            <button onClick={() => setShowChangePwd(true)} title={t('Đổi mật khẩu', 'Change Password')} className="p-1.5 rounded hover:bg-white/10 cursor-pointer">
               <KeyRound className="w-4 h-4" />
             </button>
-            <button onClick={handleLogout} title="Đăng xuất" className="p-1.5 rounded hover:bg-white/10 cursor-pointer">
+            <button onClick={handleLogout} title={t('Đăng xuất', 'Sign Out')} className="p-1.5 rounded hover:bg-white/10 cursor-pointer">
               <LogOut className="w-4 h-4" />
             </button>
           </div>
@@ -250,7 +283,11 @@ export default function App() {
 
         {user.role === 'VIEWER' && (
           <div className="bg-amber-50 border-b border-amber-200 px-4 py-1.5 text-center text-[11px] text-amber-900 font-medium">
-            Bạn đang đăng nhập ở chế độ <strong>Chỉ Xem (Viewer)</strong>. Liên hệ Admin để được cấp quyền chỉnh sửa.
+            {lang === 'en' ? (
+              <>Signed in as <strong>Read-Only (Viewer)</strong>. Contact Admin for edit permissions.</>
+            ) : (
+              <>Bạn đang đăng nhập ở chế độ <strong>Chỉ Xem (Viewer)</strong>. Liên hệ Admin để được cấp quyền chỉnh sửa.</>
+            )}
           </div>
         )}
 
@@ -316,7 +353,7 @@ export default function App() {
               }`}
             >
               <Icon className="w-4 h-4" />
-              <span className="truncate max-w-[56px]">{item.label.split(' ')[0]}</span>
+              <span className="truncate max-w-[56px]">{lang === 'en' ? item.shortEn : item.shortVi}</span>
             </button>
           );
         })}

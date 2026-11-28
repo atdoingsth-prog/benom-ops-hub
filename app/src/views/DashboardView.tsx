@@ -8,6 +8,7 @@ import {
   ResponsiveContainer, Tooltip, XAxis, YAxis
 } from 'recharts';
 import { apiGet, apiSend, AuthUser, fmtMonth, fmtNum, fmtVnd, NavIntent } from '../api';
+import { useI18n } from '../i18n';
 import type { PurchaseSeason } from '../components/SupplierOrderModal';
 
 const Wh9005DrilldownPanel = lazy(() => import('../components/Wh9005DrilldownPanel'));
@@ -22,6 +23,7 @@ interface Props {
 }
 
 export default function DashboardView({ user, onToast, onNavigate }: Props) {
+  const { t } = useI18n();
   const canEdit = user.role === 'ADMIN' || user.role === 'EDITOR';
   const canUploadErp = user.role === 'ADMIN';
   const [data, setData] = useState<any>(null);
@@ -232,7 +234,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
   }, [wh3001Suppliers, sup3001Metric]);
 
   if (loading || !data) {
-    return <div className="p-8 text-center text-[#6e5543] text-sm">Đang tải dữ liệu vận hành benom...</div>;
+    return <div className="p-8 text-center text-[#6e5543] text-sm">{t('Đang tải dữ liệu vận hành benom...', 'Loading benom operations data...')}</div>;
   }
 
   const { orderStats, wh9005, wh3001, negativeStock, replenishAlerts, slowMoving, slowMovingTotal, slowMovingMonths, bestSellers, bestSellersTotal, bestSellersMonths, ticketStats, qcStats, csatStats } = data;
@@ -264,9 +266,9 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
       {/* Page Title */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-bold text-[#3B281A]">Tổng Quan Vận Hành benom</h1>
+          <h1 className="text-2xl font-bold text-[#3B281A]">{t('Tổng Quan Vận Hành benom', 'benom Operations Dashboard')}</h1>
           <p className="text-xs text-[#6e5543] mt-0.5">
-            Dữ liệu thực tế ERP 3001 ({fmtMonth(data.latest3001)}) • Kho 9005 Toàn Nhất ({fmtMonth(wh9005.target_month)}) • Điều phối & Hậu mãi
+            {t(`Dữ liệu thực tế ERP 3001 (${fmtMonth(data.latest3001)}) • Kho 9005 Toàn Nhất (${fmtMonth(wh9005.target_month)}) • Điều phối & Hậu mãi`, `Live ERP Store 3001 (${fmtMonth(data.latest3001)}) • DC 9005 (${fmtMonth(wh9005.target_month)}) • Dispatch & After-sales`)}
           </p>
         </div>
         {canEdit && (
@@ -274,7 +276,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
             onClick={() => onNavigate('warehouse')}
             className="self-start sm:self-auto px-3.5 py-2 rounded-lg bg-[#3B281A] text-[#F8F4EC] text-xs font-semibold hover:bg-[#563C28] cursor-pointer"
           >
-            {canUploadErp ? '+ Nạp file ERP CSV / Toàn Nhất mới' : 'Mở Kho 9005 & Đối soát Toàn Nhất'}
+            {canUploadErp ? t('+ Nạp file ERP CSV / Toàn Nhất mới', '+ Import ERP CSV / Warehouse Slips') : t('Mở Kho 9005 & Đối soát Toàn Nhất', 'Open Warehouse 9005 & Reconcile')}
           </button>
         )}
       </div>
@@ -287,12 +289,12 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
           className="text-left bg-white rounded-xl p-4 border border-[#E6DDD1] shadow-xs hover:border-[#3B281A]/40 transition-colors cursor-pointer"
         >
           <div className="flex items-center justify-between text-xs text-[#6e5543] font-medium">
-            <span>Tổng Đơn Giao & Lắp</span>
+            <span>{t('Tổng Đơn Giao & Lắp', 'Total Delivery & Install Orders')}</span>
             <Truck className="w-4 h-4 text-[#224B85]" />
           </div>
           <div className="text-2xl font-bold text-[#3B281A] mt-2">{fmtNum(orderStats.total_orders)}</div>
           <div className="text-[11px] text-[#234E36] mt-1 font-medium">
-            Hoàn tất: {otifPct}% • Có lắp đặt: {orderStats.install_orders} đơn
+            {t('Hoàn tất:', 'Done:')} {otifPct}% • {t('Có lắp đặt:', 'Install:')} {orderStats.install_orders}
           </div>
         </button>
 
@@ -302,12 +304,12 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
           className="text-left bg-white rounded-xl p-4 border border-[#E6DDD1] shadow-xs hover:border-[#3B281A]/40 transition-colors cursor-pointer"
         >
           <div className="flex items-center justify-between text-xs text-[#6e5543] font-medium">
-            <span>Chi Phí Ship 3PL</span>
+            <span>{t('Chi Phí Ship 3PL', '3PL Shipping Cost')}</span>
             <TrendingUp className="w-4 h-4 text-[#3B281A]" />
           </div>
           <div className="text-2xl font-bold text-[#3B281A] mt-2">{fmtVnd(orderStats.total_3pl_cost)}</div>
           <div className="text-[11px] text-[#6e5543] mt-1">
-            Khách đóng: {fmtVnd(orderStats.total_cust_fee)} ({orderStats.promo_free_orders} đơn Freeship)
+            {t('Khách đóng:', 'Cust. Paid:')} {fmtVnd(orderStats.total_cust_fee)} ({orderStats.promo_free_orders} Freeship)
           </div>
         </button>
 
@@ -317,7 +319,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
           className={`text-left bg-white rounded-xl p-4 border shadow-xs hover:border-[#3B281A]/40 transition-colors cursor-pointer ${isOverCap ? 'border-[#9A2B26]' : 'border-[#E6DDD1]'}`}
         >
           <div className="flex items-center justify-between text-xs text-[#6e5543] font-medium">
-            <span>Diện Tích Kho 9005</span>
+            <span>{t('Diện Tích Kho 9005', 'DC 9005 Footprint')}</span>
             <Warehouse className={`w-4 h-4 ${isOverCap ? 'text-[#9A2B26]' : 'text-[#234E36]'}`} />
           </div>
           <div className="text-2xl font-bold text-[#3B281A] mt-2">
@@ -330,7 +332,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
             />
           </div>
           <div className="text-[11px] text-[#6e5543] mt-1">
-            {wh9005.utilization_pct}% trần HĐ 019-2026 • {fmtNum(wh9005.total_qty)} sp ({wh9005.sku_count} SKU)
+            {wh9005.utilization_pct}% {t('trần HĐ 019-2026', 'of 300m² cap')} • {fmtNum(wh9005.total_qty)} {t('sp', 'pcs')} ({wh9005.sku_count} SKU)
           </div>
         </button>
 
@@ -340,14 +342,14 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
           className="text-left bg-white rounded-xl p-4 border border-[#E6DDD1] shadow-xs hover:border-[#3B281A]/40 transition-colors cursor-pointer"
         >
           <div className="flex items-center justify-between text-xs text-[#6e5543] font-medium">
-            <span>CSAT & Hậu Mãi</span>
+            <span>{t('CSAT & Hậu Mãi', 'CSAT & After-sales')}</span>
             <Star className="w-4 h-4 text-amber-500" />
           </div>
           <div className="text-2xl font-bold text-[#3B281A] mt-2">
-            {csatStats.avg_rating ? `${csatStats.avg_rating} ★` : 'Chưa có'}
+            {csatStats.avg_rating ? `${csatStats.avg_rating} ★` : t('Chưa có', 'N/A')}
           </div>
           <div className="text-[11px] text-[#9A2B26] mt-1 font-medium">
-            BH đang mở: {ticketStats.open_count} • QC trả xưởng: {qcStats.units} cái ({qcStats.skus} SKU)
+            {t('BH đang mở:', 'Open Tickets:')} {ticketStats.open_count} • QC: {qcStats.units} {t('cái', 'pcs')} ({qcStats.skus} SKU)
           </div>
         </button>
       </div>
@@ -356,13 +358,13 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
       <div className="bg-white rounded-xl p-5 border border-[#E6DDD1]">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
           <div>
-            <h2 className="font-bold text-[#3B281A] text-sm">Store 3001 — Doanh Số & Giá Trị Tồn Kho (Triệu VND)</h2>
-            <p className="text-[11px] text-[#6e5543]">Theo dữ liệu ERP InventoryPLU T01–T11/2026</p>
+            <h2 className="font-bold text-[#3B281A] text-sm">{t('Store 3001 — Doanh Số & Giá Trị Tồn Kho (Triệu VND)', 'Store 3001 — Sales & Ending Inventory (M VND)')}</h2>
+            <p className="text-[11px] text-[#6e5543]">{t('Theo dữ liệu ERP InventoryPLU', 'Source: ERP InventoryPLU Snapshots')}</p>
           </div>
           {wh3001 && (
             <div className="text-xs text-[#6e5543] flex flex-wrap items-center gap-3">
-              <span>Tồn hiện tại: <strong className="text-[#234E36]">{fmtNum(wh3001.total_qty)} sp</strong> ({wh3001.sku_count} SKU)</span>
-              <span>Vốn tồn: <strong className="text-[#3B281A]">{fmtVnd(wh3001.total_cost)}</strong></span>
+              <span>{t('Tồn hiện tại:', 'Stock:')} <strong className="text-[#234E36]">{fmtNum(wh3001.total_qty)} {t('sp', 'pcs')}</strong> ({wh3001.sku_count} SKU)</span>
+              <span>{t('Vốn tồn:', 'Value:')} <strong className="text-[#3B281A]">{fmtVnd(wh3001.total_cost)}</strong></span>
             </div>
           )}
         </div>
@@ -372,10 +374,10 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
               <CartesianGrid strokeDasharray="3 3" stroke="#EFE7DC" />
               <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#6e5543' }} />
               <YAxis tick={{ fontSize: 11, fill: '#6e5543' }} />
-              <Tooltip formatter={(v: any, name: any) => [`${v} tr đ`, name]} />
+              <Tooltip formatter={(v: any, name: any) => [`${v}M`, name]} />
               <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Bar dataKey="invM" name="Tồn kho cuối kỳ (tr đ)" fill="#D6BCA5" radius={[4, 4, 0, 0]} />
-              <Line type="monotone" dataKey="salesM" name="Doanh số tháng (tr đ)" stroke="#3B281A" strokeWidth={2.5} dot={{ r: 3 }} />
+              <Bar dataKey="invM" name={t('Tồn kho cuối kỳ (tr đ)', 'Ending Inv (M VND)')} fill="#D6BCA5" radius={[4, 4, 0, 0]} />
+              <Line type="monotone" dataKey="salesM" name={t('Doanh số tháng (tr đ)', 'Monthly Sales (M VND)')} stroke="#3B281A" strokeWidth={2.5} dot={{ r: 3 }} />
             </ComposedChart>
           </ResponsiveContainer>
         </div>
@@ -389,10 +391,10 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
             <div>
               <h2 className="font-bold text-[#3B281A] text-sm flex items-center gap-1.5">
                 <Warehouse className="w-4 h-4 text-[#224B85]" />
-                Kho 9005 — Phân Bổ Diện Tích Theo NCC (m²)
+                {t('Kho 9005 — Phân Bổ Diện Tích Theo NCC (m²)', 'Warehouse 9005 — Area Allocation by Supplier (m²)')}
               </h2>
               <p className="text-[11px] text-[#6e5543]">
-                Nhấn cột hoặc tên NCC để mở bảng & biểu đồ tồn chi tiết từng Barcode
+                {t('Nhấn cột hoặc tên NCC để mở bảng & biểu đồ tồn chi tiết từng Barcode', 'Click any bar or supplier pill to drill down to barcode stock')}
               </p>
             </div>
             {activeDrillWh === '9005' && selectedSupplier9005 !== 'ALL' && (
@@ -477,10 +479,10 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
             <div>
               <h2 className="font-bold text-[#3B281A] text-sm flex items-center gap-1.5">
                 <Store className="w-4 h-4 text-[#234E36]" />
-                Store 3001 — Phân Bổ Tồn Kho Theo NCC ({sup3001Metric === 'cost_m' ? 'Triệu VND' : 'SL tồn'})
+                {t(`Store 3001 — Phân Bổ Tồn Kho Theo NCC (${sup3001Metric === 'cost_m' ? 'Triệu VND' : 'SL tồn'})`, `Store 3001 — Inventory by Supplier (${sup3001Metric === 'cost_m' ? 'M VND' : 'Qty'})`)}
               </h2>
               <p className="text-[11px] text-[#6e5543]">
-                Nhấn cột hoặc tên NCC để mở bảng & biểu đồ tồn chi tiết từng Barcode
+                {t('Nhấn cột hoặc tên NCC để mở bảng & biểu đồ tồn chi tiết từng Barcode', 'Click any bar or supplier pill to drill down to barcode stock')}
               </p>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
@@ -692,12 +694,12 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
               <ShieldAlert className="w-5 h-5 text-[#9A2B26]" />
-              <h2 className="font-bold text-[#3B281A] text-sm">Cảnh Báo Tồn Kho Âm Store 3001 ({negativeStock.length} SKU)</h2>
+              <h2 className="font-bold text-[#3B281A] text-sm">{t('Cảnh Báo Tồn Kho Âm Store 3001', 'Negative Stock Alerts (Store 3001)')} ({negativeStock.length} SKU)</h2>
             </div>
-            <span className="text-[11px] px-2 py-0.5 rounded-full bg-red-50 text-[#9A2B26] font-semibold">Cần điều chỉnh ERP</span>
+            <span className="text-[11px] px-2 py-0.5 rounded-full bg-red-50 text-[#9A2B26] font-semibold">{t('Cần điều chỉnh ERP', 'Needs ERP Adjustment')}</span>
           </div>
           {negativeStock.length === 0 ? (
-            <div className="text-xs text-[#234E36] flex items-center gap-1.5 py-4"><CheckCircle2 className="w-4 h-4" /> Không có mã tồn âm!</div>
+            <div className="text-xs text-[#234E36] flex items-center gap-1.5 py-4"><CheckCircle2 className="w-4 h-4" /> {t('Không có mã tồn âm!', 'No negative stock SKUs!')}</div>
           ) : (
             <div className="divide-y divide-[#EFE7DC] text-xs">
               {negativeStock.map((it: any) => (
@@ -717,20 +719,20 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
               <ArrowRightLeft className="w-5 h-5 text-[#224B85]" />
-              <h2 className="font-bold text-[#3B281A] text-sm">Đề Xuất Châm Hàng 9005 → 3001 ({replenishAlerts.length} SKU)</h2>
+              <h2 className="font-bold text-[#3B281A] text-sm">{t('Đề Xuất Châm Hàng 9005 → 3001', 'Store Replenishment 9005 → 3001')} ({replenishAlerts.length} SKU)</h2>
             </div>
             <div className="flex items-center gap-2">
-              <span className="text-[11px] px-2 py-0.5 rounded-full bg-blue-50 text-[#224B85] font-semibold">Sắp hết tại Store</span>
+              <span className="text-[11px] px-2 py-0.5 rounded-full bg-blue-50 text-[#224B85] font-semibold">{t('Sắp hết tại Store', 'Low at Store')}</span>
               <a
                 href="#purchase-order-panel"
                 className="text-[11px] px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-300 text-amber-900 font-semibold hover:bg-amber-100 inline-flex items-center gap-1"
               >
-                <PackagePlus className="w-3 h-3" /> Đặt hàng NCC →
+                <PackagePlus className="w-3 h-3" /> {t('Đặt hàng NCC →', 'Order PO →')}
               </a>
             </div>
           </div>
           {replenishAlerts.length === 0 ? (
-            <div className="text-xs text-[#234E36] py-4">Tồn kho các mã bán chạy tại Store 3001 đang ổn định.</div>
+            <div className="text-xs text-[#234E36] py-4">{t('Tồn kho các mã bán chạy tại Store 3001 đang ổn định.', 'Best-seller stock levels at Store 3001 are healthy.')}</div>
           ) : (
             <div className="divide-y divide-[#EFE7DC] text-xs">
               {replenishAlerts.map((it: any) => (
@@ -738,7 +740,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                   <div>
                     <div className="font-semibold text-[#3B281A]">{it.product_name}</div>
                     <div className="text-[11px] text-[#6e5543]">
-                      Store 3001: <strong className="text-[#9A2B26]">{it.stock_3001}</strong> • Kho 9005: <strong className="text-[#234E36]">{it.stock_9005}</strong> • Bán 3T: {it.sold_3m}
+                      Store 3001: <strong className="text-[#9A2B26]">{it.stock_3001}</strong> • {t('Kho 9005:', 'DC 9005:')} <strong className="text-[#234E36]">{it.stock_9005}</strong> • {t('Bán 3T:', 'Sold 3M:')} {it.sold_3m}
                     </div>
                   </div>
                   {canEdit && (
@@ -746,7 +748,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                       onClick={() => handleQuickReplenish(it)}
                       className="shrink-0 px-2.5 py-1.5 rounded-lg bg-[#224B85] text-white text-[11px] font-semibold hover:bg-[#1a3a68] cursor-pointer"
                     >
-                      Tạo XK chuyển kho
+                      {t('Tạo XK chuyển kho', 'Create Transfer XK')}
                     </button>
                   )}
                 </div>
@@ -757,7 +759,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
       </div>
 
       {/* Purchase Order Planning (3001 + 9005 Safety Stock + Seasonal Black Friday / Tet) */}
-      <Suspense fallback={<div className="p-6 text-center text-xs text-[#6e5543] bg-white rounded-xl border border-[#E6DDD1]">Đang tải đề xuất Đặt hàng Nhà Cung Cấp...</div>}>
+      <Suspense fallback={<div className="p-6 text-center text-xs text-[#6e5543] bg-white rounded-xl border border-[#E6DDD1]">{t('Đang tải đề xuất Đặt hàng Nhà Cung Cấp...', 'Loading Safety Stock & Purchase Suggestions...')}</div>}>
         <PurchaseOrderPanel
           season={purchaseSeason}
           onChangeSeason={setPurchaseSeason}
@@ -774,11 +776,11 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
             <Flame className="w-5 h-5 text-[#234E36] shrink-0 mt-0.5" />
             <div>
               <h2 className="font-bold text-[#3B281A] text-sm">
-                Danh Sách Hàng Bán Chạy {bestDays} Ngày Tại Store 3001 ({fmtNum(activeBestTotal.count)} SKU • {fmtNum(activeBestTotal.total_qty)} sp • Doanh số: {fmtVnd(activeBestTotal.total_sales_amt)})
+                {t(`Danh Sách Hàng Bán Chạy ${bestDays} Ngày Tại Store 3001`, `Store 3001 Best-Sellers (${bestDays} Days)`)} ({fmtNum(activeBestTotal.count)} SKU • {fmtNum(activeBestTotal.total_qty)} {t('sp', 'pcs')} • {fmtVnd(activeBestTotal.total_sales_amt)})
               </h2>
               <p className="text-[11px] text-[#6e5543]">
-                {activeBestMonths.length > 0 ? `Kỳ ERP ${formatMonthSpan(activeBestMonths)} • ` : ''}
-                Chỉ tính sản phẩm nội thất/gia dụng (đã lọc bỏ mã phí dịch vụ) — ưu tiên giữ tồn trưng bày & châm hàng từ Kho 9005.
+                {activeBestMonths.length > 0 ? `${t('Kỳ ERP', 'ERP Period')} ${formatMonthSpan(activeBestMonths)} • ` : ''}
+                {t('Chỉ tính sản phẩm nội thất/gia dụng (đã lọc bỏ mã phí dịch vụ) — ưu tiên giữ tồn trưng bày & châm hàng từ Kho 9005.', 'Excludes service fees — prioritize floor display stock & replenishment from DC 9005.')}
               </p>
             </div>
           </div>
@@ -792,7 +794,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                     bestDays === d ? 'bg-[#234E36] text-white' : 'text-[#6e5543] hover:text-[#3B281A]'
                   }`}
                 >
-                  {d} ngày
+                  {d} {t('ngày', 'days')}
                 </button>
               ))}
             </div>
@@ -801,13 +803,13 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                 onClick={() => handleBestSortChange('sales_amt')}
                 className={`px-2 py-1 rounded-md font-semibold cursor-pointer ${bestSort === 'sales_amt' ? 'bg-[#3B281A] text-white' : 'text-[#6e5543]'}`}
               >
-                Doanh số
+                {t('Doanh số', 'Revenue')}
               </button>
               <button
                 onClick={() => handleBestSortChange('sales_qty')}
                 className={`px-2 py-1 rounded-md font-semibold cursor-pointer ${bestSort === 'sales_qty' ? 'bg-[#3B281A] text-white' : 'text-[#6e5543]'}`}
               >
-                SL bán
+                {t('SL bán', 'Qty Sold')}
               </button>
             </div>
             <button
@@ -815,7 +817,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
               disabled={loadingBest}
               className="text-xs font-semibold text-[#224B85] hover:underline cursor-pointer disabled:opacity-60"
             >
-              {loadingBest ? 'Đang tải...' : showBestAll ? 'Thu gọn (Top 6)' : 'Xem Top 50 bán chạy'}
+              {loadingBest ? t('Đang tải...', 'Loading...') : showBestAll ? t('Thu gọn (Top 6)', 'Show Top 6') : t('Xem Top 50 bán chạy', 'View Top 50')}
             </button>
           </div>
         </div>
@@ -825,13 +827,13 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
               <tr className="border-b border-[#E6DDD1] text-[#6e5543] bg-[#F8F4EC]">
                 <th className="py-2 px-2 text-center w-9">#</th>
                 <th className="py-2 px-3">Barcode</th>
-                <th className="py-2 px-3">Tên sản phẩm</th>
-                <th className="py-2 px-3">NCC</th>
-                <th className="py-2 px-3 text-right">SL bán ({bestDays}N)</th>
-                <th className="py-2 px-3 text-right">Doanh số ({bestDays}N)</th>
-                <th className="py-2 px-3 text-right">Tồn 3001</th>
-                <th className="py-2 px-3 text-right">Tồn 9005</th>
-                <th className="py-2 px-2 text-right">Châm / Đặt hàng</th>
+                <th className="py-2 px-3">{t('Tên sản phẩm', 'Product Name')}</th>
+                <th className="py-2 px-3">{t('NCC', 'Supplier')}</th>
+                <th className="py-2 px-3 text-right">{t(`SL bán (${bestDays}N)`, `Sold (${bestDays}D)`)}</th>
+                <th className="py-2 px-3 text-right">{t(`Doanh số (${bestDays}N)`, `Sales (${bestDays}D)`)}</th>
+                <th className="py-2 px-3 text-right">{t('Tồn 3001', '3001 Stock')}</th>
+                <th className="py-2 px-3 text-right">{t('Tồn 9005', '9005 Stock')}</th>
+                <th className="py-2 px-2 text-right">{t('Châm / Đặt hàng', 'Replenish / Order')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F0E9DF]">
@@ -877,9 +879,9 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                           type="button"
                           onClick={() => setSupplierModal({ supplierName: it.supplier || 'Chưa rõ NCC', focusBarcode: it.barcode })}
                           className="px-2 py-1 rounded bg-[#3B281A] text-white text-[10px] font-semibold hover:bg-[#563C28] inline-flex items-center gap-0.5 cursor-pointer"
-                          title="Mở thông tin Nhà Cung Cấp để đặt hàng"
+                          title={t('Mở thông tin Nhà Cung Cấp để đặt hàng', 'Open supplier info to order PO')}
                         >
-                          <ShoppingBag className="w-2.5 h-2.5" /> Đặt hàng
+                          <ShoppingBag className="w-2.5 h-2.5" /> {t('Đặt hàng', 'Order')}
                         </button>
                       ) : (!canEdit || !canReplenish) ? (
                         <span className="text-[10px] text-[#6e5543]">—</span>
@@ -900,11 +902,11 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
             <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
             <div>
               <h2 className="font-bold text-[#3B281A] text-sm">
-                Danh Sách Chậm Luân Chuyển {slowDays} Ngày Tại Store 3001 ({fmtNum(activeSlowTotal.count)} SKU • Vốn đọng: {fmtVnd(activeSlowTotal.total_cost)})
+                {t(`Danh Sách Chậm Luân Chuyển ${slowDays} Ngày Tại Store 3001`, `Store 3001 Slow-Moving SKUs (${slowDays} Days)`)} ({fmtNum(activeSlowTotal.count)} SKU • {t('Vốn đọng:', 'Tied Capital:')} {fmtVnd(activeSlowTotal.total_cost)})
               </h2>
               <p className="text-[11px] text-[#6e5543]">
-                {activeSlowMonths.length > 0 ? `Kỳ ERP ${formatMonthSpan(activeSlowMonths)} • ` : ''}
-                Các mã còn tồn kho nhưng doanh số {slowDays === 30 ? '1 tháng' : slowDays === 60 ? '2 tháng' : '3 tháng'} gần nhất = 0 — đề xuất Sale/Clearance để giải phóng vốn & mặt bằng.
+                {activeSlowMonths.length > 0 ? `${t('Kỳ ERP', 'ERP Period')} ${formatMonthSpan(activeSlowMonths)} • ` : ''}
+                {t(`Các mã còn tồn kho nhưng doanh số ${slowDays === 30 ? '1 tháng' : slowDays === 60 ? '2 tháng' : '3 tháng'} gần nhất = 0 — đề xuất Sale/Clearance.`, `SKUs in stock with 0 sales in last ${slowDays} days — consider markdown/clearance.`)}
               </p>
             </div>
           </div>
@@ -918,7 +920,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                     slowDays === d ? 'bg-amber-600 text-white' : 'text-[#6e5543] hover:text-[#3B281A]'
                   }`}
                 >
-                  {d} ngày
+                  {d} {t('ngày', 'days')}
                 </button>
               ))}
             </div>
@@ -927,7 +929,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
               disabled={loadingSlow}
               className="text-xs font-semibold text-[#224B85] hover:underline cursor-pointer disabled:opacity-60"
             >
-              {loadingSlow ? 'Đang tải...' : showSlowAll ? 'Thu gọn (Top 6)' : 'Xem Top 50 mã vốn cao nhất'}
+              {loadingSlow ? t('Đang tải...', 'Loading...') : showSlowAll ? t('Thu gọn (Top 6)', 'Show Top 6') : t('Xem Top 50 mã vốn cao nhất', 'View Top 50 by Value')}
             </button>
           </div>
         </div>
@@ -936,10 +938,10 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
             <thead>
               <tr className="border-b border-[#E6DDD1] text-[#6e5543] bg-[#F8F4EC]">
                 <th className="py-2 px-3">Barcode</th>
-                <th className="py-2 px-3">Tên sản phẩm</th>
-                <th className="py-2 px-3">NCC</th>
-                <th className="py-2 px-3 text-right">Tồn 3001</th>
-                <th className="py-2 px-3 text-right">Giá trị vốn đọng</th>
+                <th className="py-2 px-3">{t('Tên sản phẩm', 'Product Name')}</th>
+                <th className="py-2 px-3">{t('NCC', 'Supplier')}</th>
+                <th className="py-2 px-3 text-right">{t('Tồn 3001', '3001 Stock')}</th>
+                <th className="py-2 px-3 text-right">{t('Giá trị vốn đọng', 'Tied Inventory Value')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F0E9DF]">

@@ -4,6 +4,7 @@ import {
   Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis
 } from 'recharts';
 import { apiGet, fmtMonth, fmtNum, fmtVnd } from '../api';
+import { useI18n } from '../i18n';
 
 type ProductMetric = 'close_qty' | 'footprint_m2' | 'close_cst';
 
@@ -26,6 +27,7 @@ export default function Wh9005DrilldownPanel({
   onClose,
   onToast,
 }: Props) {
+  const { t } = useI18n();
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [productSearch, setProductSearch] = useState('');
@@ -115,19 +117,19 @@ export default function Wh9005DrilldownPanel({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-bold text-[#3B281A] text-base">
-                Kho 9005 — Chi Tiết Tồn Kho Theo Barcode ({fmtMonth(targetMonth)})
+                {t('Kho 9005 — Chi Tiết Tồn Kho Theo Barcode', 'Warehouse 9005 — Barcode Stock Breakdown')} ({fmtMonth(targetMonth)})
               </h2>
               {selectedSupplier !== 'ALL' && (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#3B281A] text-[#F8F4EC]">
-                  NCC: {selectedSupplier}
-                  <button onClick={() => onSelectSupplier('ALL')} className="hover:text-[#D6BCA5] cursor-pointer" title="Bỏ lọc NCC">
+                  {t('NCC:', 'Supplier:')} {selectedSupplier}
+                  <button onClick={() => onSelectSupplier('ALL')} className="hover:text-[#D6BCA5] cursor-pointer" title={t('Bỏ lọc NCC', 'Clear')}>
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </span>
               )}
             </div>
             <p className="text-[11px] text-[#6e5543] mt-0.5">
-              Dữ liệu chỉ tải khi bạn mở tra cứu — đối chiếu diện tích chiếm dụng, tồn Store 3001 và giá trị vốn.
+              {t('Dữ liệu chỉ tải khi bạn mở tra cứu — đối chiếu diện tích chiếm dụng, tồn Store 3001 và giá trị vốn.', 'On-demand lookup comparing warehouse footprint m², Store 3001 stock, and inventory value.')}
             </p>
           </div>
         </div>
@@ -138,7 +140,7 @@ export default function Wh9005DrilldownPanel({
             onChange={(e) => { onSelectSupplier(e.target.value); setHighlightedBarcode(''); }}
             className="px-3 py-1.5 rounded-lg border border-[#D6BCA5] bg-[#FAF7F2] text-xs font-medium text-[#3B281A]"
           >
-            <option value="ALL">Tất cả NCC ({suppliers.length} NCC • {items.length} SKU)</option>
+            <option value="ALL">{t('Tất cả NCC', 'All Suppliers')} ({suppliers.length} • {items.length} SKU)</option>
             {suppliers.map((s: any) => (
               <option key={s.supplier} value={s.supplier}>
                 {s.supplier} ({s.area_m2} m² • {s.sku_count} SKU)
@@ -151,7 +153,7 @@ export default function Wh9005DrilldownPanel({
             <input
               value={productSearch}
               onChange={(e) => setProductSearch(e.target.value)}
-              placeholder="Tìm Barcode / Tên SP..."
+              placeholder={t('Tìm Barcode / Tên SP...', 'Search Barcode / Product...')}
               className="pl-8 pr-7 py-1.5 rounded-lg border border-[#E6DDD1] text-xs text-[#3B281A] w-44"
             />
             {productSearch && (
@@ -165,43 +167,43 @@ export default function Wh9005DrilldownPanel({
             onClick={() => setShowChart(v => !v)}
             className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${showChart ? 'bg-[#3B281A] text-white border-[#3B281A]' : 'bg-white text-[#3B281A] border-[#D6BCA5] hover:bg-[#F8F4EC]'}`}
           >
-            {showChart ? 'Ẩn biểu đồ SP' : 'Xem biểu đồ SP'}
+            {showChart ? t('Ẩn biểu đồ SP', 'Hide Chart') : t('Xem biểu đồ SP', 'Show Chart')}
           </button>
 
           <button
             onClick={onClose}
             className="px-2.5 py-1.5 rounded-lg border border-[#E6DDD1] text-xs text-[#6e5543] hover:bg-[#FAF7F2] cursor-pointer"
           >
-            Thu gọn
+            {t('Thu gọn', 'Collapse')}
           </button>
         </div>
       </div>
 
       {loading ? (
-        <div className="py-8 text-center text-xs text-[#6e5543]">Đang tải chi tiết từng Barcode Kho 9005...</div>
+        <div className="py-8 text-center text-xs text-[#6e5543]">{t('Đang tải chi tiết từng Barcode Kho 9005...', 'Loading WH 9005 Barcode details...')}</div>
       ) : (
         <>
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             <div className="rounded-lg bg-[#FAF7F2] border border-[#EFE7DC] px-3 py-2">
-              <div className="text-[11px] text-[#6e5543]">Số mã SKU tồn</div>
+              <div className="text-[11px] text-[#6e5543]">{t('Số mã SKU tồn', 'Stocked SKUs')}</div>
               <div className="text-base font-bold text-[#3B281A]">{fmtNum(filteredTotals.skuCount)}</div>
             </div>
             <div className="rounded-lg bg-[#FAF7F2] border border-[#EFE7DC] px-3 py-2">
-              <div className="text-[11px] text-[#6e5543]">Tổng tồn Kho 9005</div>
-              <div className="text-base font-bold text-[#234E36]">{fmtNum(filteredTotals.qty)} sp</div>
+              <div className="text-[11px] text-[#6e5543]">{t('Tổng tồn Kho 9005', 'Total 9005 Stock')}</div>
+              <div className="text-base font-bold text-[#234E36]">{fmtNum(filteredTotals.qty)} {t('sp', 'pcs')}</div>
             </div>
             <div className="rounded-lg bg-[#FAF7F2] border border-[#EFE7DC] px-3 py-2">
-              <div className="text-[11px] text-[#6e5543]">Diện tích chiếm dụng</div>
+              <div className="text-[11px] text-[#6e5543]">{t('Diện tích chiếm dụng', 'Occupied Area')}</div>
               <div className="text-base font-bold text-[#224B85]">
                 {filteredTotals.area} m² {totalAreaM2 > 0 && <span className="text-[11px] font-normal text-[#6e5543]">({Math.round((filteredTotals.area / totalAreaM2) * 100)}%)</span>}
               </div>
             </div>
             <div className="rounded-lg bg-[#FAF7F2] border border-[#EFE7DC] px-3 py-2">
-              <div className="text-[11px] text-[#6e5543]">Phí lưu kho ước tính/tháng</div>
+              <div className="text-[11px] text-[#6e5543]">{t('Phí lưu kho ước tính/tháng', 'Est. Monthly Storage Rent')}</div>
               <div className="text-base font-bold text-[#3B281A]">{fmtVnd(filteredTotals.estRent)}</div>
             </div>
             <div className="rounded-lg bg-[#FAF7F2] border border-[#EFE7DC] px-3 py-2">
-              <div className="text-[11px] text-[#6e5543]">Giá trị vốn tồn 9005</div>
+              <div className="text-[11px] text-[#6e5543]">{t('Giá trị vốn tồn 9005', '9005 Stock Cost')}</div>
               <div className="text-base font-bold text-[#3B281A]">{fmtVnd(filteredTotals.cost)}</div>
             </div>
           </div>
@@ -211,11 +213,11 @@ export default function Wh9005DrilldownPanel({
               <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                 <h3 className="font-bold text-[#3B281A] text-xs uppercase tracking-wider flex items-center gap-1.5">
                   <Package className="w-4 h-4 text-[#234E36]" />
-                  Biểu Đồ Tồn Kho Từng Sản Phẩm ({selectedSupplier === 'ALL' ? 'Toàn Kho 9005' : selectedSupplier})
+                  {t('Biểu Đồ Tồn Kho Từng Sản Phẩm', 'Product Inventory Breakdown Chart')} ({selectedSupplier === 'ALL' ? t('Toàn Kho 9005', 'All WH 9005') : selectedSupplier})
                 </h3>
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="inline-flex rounded-lg border border-[#E6DDD1] bg-white p-0.5 text-[11px]">
-                    {([['close_qty', 'SL'], ['footprint_m2', 'm²'], ['close_cst', 'Giá trị (Tr)']] as [ProductMetric, string][]).map(([k, lbl]) => (
+                    {([['close_qty', t('SL', 'Qty')], ['footprint_m2', 'm²'], ['close_cst', t('Giá trị (Tr)', 'Cost (M)')]] as [ProductMetric, string][]).map(([k, lbl]) => (
                       <button
                         key={k}
                         onClick={() => setProductMetric(k)}
@@ -232,7 +234,7 @@ export default function Wh9005DrilldownPanel({
                         onClick={() => setChartLimit(lim)}
                         className={`px-2 py-1 rounded-md cursor-pointer ${chartLimit === lim ? 'bg-[#D6BCA5] text-[#3B281A] font-semibold' : 'text-[#6e5543]'}`}
                       >
-                        {lim === 0 ? `Tất cả (${filteredProducts.length})` : `Top ${lim}`}
+                        {lim === 0 ? `${t('Tất cả', 'All')} (${filteredProducts.length})` : `Top ${lim}`}
                       </button>
                     ))}
                   </div>
@@ -272,23 +274,23 @@ export default function Wh9005DrilldownPanel({
                 <thead className="sticky top-0 z-10 bg-[#F8F4EC] border-b border-[#E6DDD1] text-[#6e5543]">
                   <tr>
                     <th className="py-2.5 px-3">Barcode</th>
-                    <th className="py-2.5 px-3">Tên sản phẩm</th>
-                    <th className="py-2.5 px-3">NCC</th>
+                    <th className="py-2.5 px-3">{t('Tên sản phẩm', 'Product Name')}</th>
+                    <th className="py-2.5 px-3">{t('NCC', 'Supplier')}</th>
                     <th className="py-2.5 px-3 text-right">
                       <button onClick={() => toggleSort('close_qty')} className="inline-flex items-center gap-1 cursor-pointer font-semibold">
-                        Tồn 9005 <ArrowDownUp className="w-3 h-3" />
+                        {t('Tồn 9005', '9005 Stock')} <ArrowDownUp className="w-3 h-3" />
                       </button>
                     </th>
-                    <th className="py-2.5 px-3 text-right">Tồn 3001</th>
-                    <th className="py-2.5 px-3 text-center">Thùng (cm)/Tầng</th>
+                    <th className="py-2.5 px-3 text-right">{t('Tồn 3001', '3001 Stock')}</th>
+                    <th className="py-2.5 px-3 text-center">{t('Thùng (cm)/Tầng', 'Box (cm)/Tier')}</th>
                     <th className="py-2.5 px-3 text-right">
                       <button onClick={() => toggleSort('footprint_m2')} className="inline-flex items-center gap-1 cursor-pointer font-semibold">
-                        Diện tích <ArrowDownUp className="w-3 h-3" />
+                        {t('Diện tích', 'Area (m²)')} <ArrowDownUp className="w-3 h-3" />
                       </button>
                     </th>
                     <th className="py-2.5 px-3 text-right">
                       <button onClick={() => toggleSort('close_cst')} className="inline-flex items-center gap-1 cursor-pointer font-semibold">
-                        Giá trị tồn <ArrowDownUp className="w-3 h-3" />
+                        {t('Giá trị tồn', 'Stock Value')} <ArrowDownUp className="w-3 h-3" />
                       </button>
                     </th>
                   </tr>
@@ -331,7 +333,7 @@ export default function Wh9005DrilldownPanel({
                     );
                   })}
                   {filteredProducts.length === 0 && (
-                    <tr><td colSpan={8} className="py-8 text-center text-[#6e5543]">Không tìm thấy sản phẩm nào trong Kho 9005.</td></tr>
+                    <tr><td colSpan={8} className="py-8 text-center text-[#6e5543]">{t('Không tìm thấy sản phẩm nào trong Kho 9005.', 'No products found in WH 9005.')}</td></tr>
                   )}
                 </tbody>
               </table>

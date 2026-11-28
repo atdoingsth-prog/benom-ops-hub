@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { PackagePlus, Plus, Save, Search, Trash2, X } from 'lucide-react';
 import { apiGet, apiSend, fmtVnd } from '../api';
+import { useI18n } from '../i18n';
+import NumberInput from './NumberInput';
 
 export interface PoPrefillPayload {
   po_category?: 'FACTORY' | 'TRADING';
@@ -39,6 +41,7 @@ const WAREHOUSE_ADDR: Record<string, string> = {
 };
 
 export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, onClose, onToast }: Props) {
+  const { t } = useI18n();
   const isEdit = Boolean(editingPoId);
   const [loading, setLoading] = useState(Boolean(editingPoId));
   const [saving, setSaving] = useState(false);
@@ -204,12 +207,12 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.supplier_name?.trim()) {
-      onToast('Vui lòng chọn hoặc nhập Tên Nhà Cung Cấp!', 'err');
+      onToast(t('Vui lòng chọn hoặc nhập Tên Nhà Cung Cấp!', 'Please select or enter a Supplier Name!'), 'err');
       return;
     }
     const validItems = (form.items || []).filter((it: any) => it.product_name?.trim() || it.barcode?.trim());
     if (validItems.length === 0) {
-      onToast('Vui lòng thêm ít nhất 1 sản phẩm vào đơn PO!', 'err');
+      onToast(t('Vui lòng thêm ít nhất 1 sản phẩm vào đơn PO!', 'Please add at least 1 item to the PO!'), 'err');
       return;
     }
     setSaving(true);
@@ -222,7 +225,11 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
       const res = isEdit
         ? await apiSend(`/api/purchase-orders/${editingPoId}`, 'PUT', payload)
         : await apiSend('/api/purchase-orders', 'POST', payload);
-      onToast(isEdit ? `Đã cập nhật ${res.po?.po_no || form.po_no}!` : `Đã tạo Đơn Đặt Hàng ${res.po?.po_no}!`);
+      onToast(
+        isEdit
+          ? t(`Đã cập nhật ${res.po?.po_no || form.po_no}!`, `Updated ${res.po?.po_no || form.po_no}!`)
+          : t(`Đã tạo Đơn Đặt Hàng ${res.po?.po_no}!`, `Created Purchase Order ${res.po?.po_no}!`)
+      );
       onSaved(res.po);
       onClose();
     } catch (err: any) {
@@ -243,9 +250,11 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
             <PackagePlus className="w-5 h-5 text-amber-300" />
             <div>
               <h3 className="text-sm sm:text-base font-bold">
-                {isEdit ? `Chỉnh sửa / Điều chỉnh ${form.po_no} (Rev v${form.revision_no || 1})` : 'Lập Đơn Đặt Hàng Nhà Cung Cấp (Purchase Order)'}
+                {isEdit
+                  ? t(`Chỉnh sửa / Điều chỉnh ${form.po_no} (Rev v${form.revision_no || 1})`, `Edit / Revise ${form.po_no} (Rev v${form.revision_no || 1})`)
+                  : t('Lập Đơn Đặt Hàng Nhà Cung Cấp (Purchase Order)', 'Create Supplier Purchase Order (PO)')}
               </h3>
-              <p className="text-[11px] text-[#D6BCA5]">Chuẩn biểu mẫu song ngữ benom — hỗ trợ cả PO Sản xuất (50/50) & PO Traffic (Net 30/COD).</p>
+              <p className="text-[11px] text-[#D6BCA5]">{t('Chuẩn biểu mẫu song ngữ benom — hỗ trợ cả PO Sản xuất (50/50) & PO Traffic (Net 30/COD).', 'Bilingual benom standard — supports Factory PO (50/50) & Traffic PO (Net 30/COD).')}</p>
             </div>
           </div>
           <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/10 cursor-pointer">
@@ -255,13 +264,13 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
 
         <div className="p-5 overflow-y-auto space-y-5 text-xs">
           {loading ? (
-            <div className="py-12 text-center text-[#6e5543]">Đang tải chi tiết Đơn Đặt Hàng...</div>
+            <div className="py-12 text-center text-[#6e5543]">{t('Đang tải chi tiết Đơn Đặt Hàng...', 'Loading Purchase Order details...')}</div>
           ) : (
             <>
               {/* Row 1: PO Type, Code, Date, Contract */}
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 bg-[#FAF7F2] p-3.5 rounded-xl border border-[#E6DDD1]">
                 <label className="col-span-2 sm:col-span-1">
-                  <span className="text-[10px] font-semibold text-[#6e5543]">Loại PO</span>
+                  <span className="text-[10px] font-semibold text-[#6e5543]">{t('Loại PO', 'PO Category')}</span>
                   <select
                     value={form.po_category}
                     onChange={e => {
@@ -275,12 +284,12 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
                     }}
                     className="w-full mt-1 px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white font-bold"
                   >
-                    <option value="FACTORY">FACTORY (SX / Nội thất)</option>
-                    <option value="TRADING">TRADING (Hàng Traffic)</option>
+                    <option value="FACTORY">{t('FACTORY (SX / Nội thất)', 'FACTORY (Furniture / Mfg)')}</option>
+                    <option value="TRADING">{t('TRADING (Hàng Traffic)', 'TRADING (Traffic Goods)')}</option>
                   </select>
                 </label>
                 <label>
-                  <span className="text-[10px] font-semibold text-[#6e5543]">Mã ĐH / PO NO.</span>
+                  <span className="text-[10px] font-semibold text-[#6e5543]">{t('Mã ĐH / PO NO.', 'PO No.')}</span>
                   <input
                     required
                     value={form.po_no}
@@ -290,7 +299,7 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
                   />
                 </label>
                 <label>
-                  <span className="text-[10px] font-semibold text-[#6e5543]">Ngày lập PO</span>
+                  <span className="text-[10px] font-semibold text-[#6e5543]">{t('Ngày lập PO', 'PO Date')}</span>
                   <input
                     type="date"
                     value={form.po_date}
@@ -299,16 +308,16 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
                   />
                 </label>
                 <label>
-                  <span className="text-[10px] font-semibold text-[#6e5543]">Số Hợp đồng / Contract</span>
+                  <span className="text-[10px] font-semibold text-[#6e5543]">{t('Số Hợp đồng / Contract', 'Contract No.')}</span>
                   <input
                     value={form.contract_no}
                     onChange={e => setForm({ ...form, contract_no: e.target.value })}
-                    placeholder="VD: 01/2025/HĐMB/HD-KN"
+                    placeholder="01/2025/HĐMB/HD-KN"
                     className="w-full mt-1 px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white"
                   />
                 </label>
                 <label>
-                  <span className="text-[10px] font-semibold text-[#6e5543]">Trạng thái</span>
+                  <span className="text-[10px] font-semibold text-[#6e5543]">{t('Trạng thái', 'Status')}</span>
                   <select
                     value={form.status}
                     onChange={e => setForm({ ...form, status: e.target.value })}
@@ -324,7 +333,7 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
               {/* Row 2: Vendor Details */}
               <div className="border border-[#E6DDD1] rounded-xl p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="font-bold text-[#3B281A]">1. Thông tin Nhà Cung Cấp (Bên B / VENDOR)</div>
+                  <div className="font-bold text-[#3B281A]">{t('1. Thông tin Nhà Cung Cấp (Bên B / VENDOR)', '1. Supplier Information (Party B / VENDOR)')}</div>
                   <select
                     value=""
                     onChange={e => {
@@ -333,7 +342,7 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
                     }}
                     className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-[#FAF7F2] text-xs font-semibold text-[#3B281A]"
                   >
-                    <option value="">-- Chọn nhanh NCC có sẵn để tự điền --</option>
+                    <option value="">{t('-- Chọn nhanh NCC có sẵn để tự điền --', '-- Quick-select existing supplier --')}</option>
                     {partners.map(p => (
                       <option key={p.code} value={p.code}>
                         [{p.partner_type}] {p.name} ({p.code})
@@ -344,26 +353,26 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <label>
-                    <span className="text-[10px] text-[#6e5543] font-semibold">Tên thương hiệu NCC *</span>
+                    <span className="text-[10px] text-[#6e5543] font-semibold">{t('Tên thương hiệu NCC *', 'Supplier Brand Name *')}</span>
                     <input
                       required
                       value={form.supplier_name}
                       onChange={e => setForm({ ...form, supplier_name: e.target.value })}
-                      placeholder="VD: HIỂU ĐỨC"
+                      placeholder={t('VD: HIỂU ĐỨC', 'e.g. HIEU DUC')}
                       className="w-full mt-0.5 px-2.5 py-1.5 rounded border border-[#D6BCA5] font-bold"
                     />
                   </label>
                   <label className="sm:col-span-2">
-                    <span className="text-[10px] text-[#6e5543] font-semibold">Tên pháp lý trên Hợp đồng / Hóa đơn VAT</span>
+                    <span className="text-[10px] text-[#6e5543] font-semibold">{t('Tên pháp lý trên Hợp đồng / Hóa đơn VAT', 'Legal Entity Name on Contract / VAT Invoice')}</span>
                     <input
                       value={form.vendor_legal_name}
                       onChange={e => setForm({ ...form, vendor_legal_name: e.target.value })}
-                      placeholder="VD: CÔNG TY TNHH CHẾ BIẾN LÂM SẢN VÀ THƯƠNG MẠI HIỂU ĐỨC"
+                      placeholder="CÔNG TY TNHH CHẾ BIẾN LÂM SẢN VÀ THƯƠNG MẠI HIỂU ĐỨC"
                       className="w-full mt-0.5 px-2.5 py-1.5 rounded border border-[#D6BCA5]"
                     />
                   </label>
                   <label>
-                    <span className="text-[10px] text-[#6e5543] font-semibold">Mã số thuế (MST)</span>
+                    <span className="text-[10px] text-[#6e5543] font-semibold">{t('Mã số thuế (MST)', 'Tax Code')}</span>
                     <input
                       value={form.vendor_tax_code}
                       onChange={e => setForm({ ...form, vendor_tax_code: e.target.value })}
@@ -371,7 +380,7 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
                     />
                   </label>
                   <label>
-                    <span className="text-[10px] text-[#6e5543] font-semibold">Số tài khoản (STK)</span>
+                    <span className="text-[10px] text-[#6e5543] font-semibold">{t('Số tài khoản (STK)', 'Bank Account No.')}</span>
                     <input
                       value={form.vendor_bank_account}
                       onChange={e => setForm({ ...form, vendor_bank_account: e.target.value })}
@@ -379,7 +388,7 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
                     />
                   </label>
                   <label>
-                    <span className="text-[10px] text-[#6e5543] font-semibold">Ngân hàng & Chi nhánh</span>
+                    <span className="text-[10px] text-[#6e5543] font-semibold">{t('Ngân hàng & Chi nhánh', 'Bank & Branch')}</span>
                     <input
                       value={form.vendor_bank_name}
                       onChange={e => setForm({ ...form, vendor_bank_name: e.target.value })}
@@ -387,7 +396,7 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
                     />
                   </label>
                   <label className="sm:col-span-2">
-                    <span className="text-[10px] text-[#6e5543] font-semibold">Địa chỉ NCC</span>
+                    <span className="text-[10px] text-[#6e5543] font-semibold">{t('Địa chỉ NCC', 'Supplier Address')}</span>
                     <input
                       value={form.vendor_address}
                       onChange={e => setForm({ ...form, vendor_address: e.target.value })}
@@ -395,7 +404,7 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
                     />
                   </label>
                   <label>
-                    <span className="text-[10px] text-[#6e5543] font-semibold">Email / SĐT đầu mối NCC</span>
+                    <span className="text-[10px] text-[#6e5543] font-semibold">{t('Email / SĐT đầu mối NCC', 'Supplier Contact Email / Phone')}</span>
                     <input
                       value={form.vendor_contact}
                       onChange={e => setForm({ ...form, vendor_contact: e.target.value })}
@@ -409,7 +418,7 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
               <div className="border border-[#E6DDD1] rounded-xl p-4 grid grid-cols-1 sm:grid-cols-12 gap-3">
                 <div className="sm:col-span-6 space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-[#3B281A]">2. Giao đến (SHIP TO)</span>
+                    <span className="font-bold text-[#3B281A]">{t('2. Giao đến (SHIP TO)', '2. Ship To Warehouse')}</span>
                     <div className="flex gap-1">
                       {(['3001', '9005', '1001'] as const).map(wh => (
                         <button
@@ -420,7 +429,7 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
                             form.ship_to_warehouse === wh ? 'bg-[#3B281A] text-white' : 'bg-[#EFE7DC] text-[#3B281A]'
                           }`}
                         >
-                          Kho {wh}
+                          {t('Kho', 'WH')} {wh}
                         </button>
                       ))}
                     </div>
@@ -432,16 +441,16 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
                   />
                 </div>
                 <label className="sm:col-span-3">
-                  <span className="font-bold text-[#3B281A]">Lịch giao (Delivery Date)</span>
+                  <span className="font-bold text-[#3B281A]">{t('Lịch giao (Delivery Date)', 'Delivery Schedule')}</span>
                   <input
                     value={form.delivery_schedule}
                     onChange={e => setForm({ ...form, delivery_schedule: e.target.value })}
-                    placeholder="VD: Đợt 1: 26/12 hoặc 15-20/01/2027"
+                    placeholder={t('VD: Đợt 1: 26/12 hoặc 15-20/01/2027', 'e.g. Batch 1: 26/12 or Jan 15-20')}
                     className="w-full mt-1.5 px-2.5 py-1.5 rounded border border-[#D6BCA5]"
                   />
                 </label>
                 <label className="sm:col-span-3">
-                  <span className="font-bold text-[#3B281A]">Ngày Kiểm hàng (Final Inspection)</span>
+                  <span className="font-bold text-[#3B281A]">{t('Ngày Kiểm hàng (Final Inspection)', 'Final Inspection Date')}</span>
                   <input
                     type="date"
                     value={form.final_inspection_date || ''}
@@ -454,13 +463,13 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
               {/* Row 4: Items */}
               <div className="border border-[#E6DDD1] rounded-xl p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="font-bold text-[#3B281A]">3. Danh sách hàng đặt (Items)</div>
+                  <div className="font-bold text-[#3B281A]">{t('3. Danh sách hàng đặt (Items)', '3. Order Line Items')}</div>
                   <button
                     type="button"
                     onClick={addEmptyLine}
                     className="px-2.5 py-1 rounded-lg border border-[#D6BCA5] text-[11px] font-semibold hover:bg-[#FAF7F2] flex items-center gap-1 cursor-pointer"
                   >
-                    <Plus className="w-3.5 h-3.5" /> Thêm dòng tự nhập
+                    <Plus className="w-3.5 h-3.5" /> {t('Thêm dòng tự nhập', 'Add manual row')}
                   </button>
                 </div>
 
@@ -469,7 +478,7 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
                   <input
                     value={skuSearch}
                     onChange={e => searchSku(e.target.value)}
-                    placeholder="Tìm Barcode hoặc Tên SP để thêm vào PO (tự điền Giá vốn)..."
+                    placeholder={t('Tìm Barcode hoặc Tên SP để thêm vào PO (tự điền Giá vốn)...', 'Search Barcode or Product Name to add to PO (auto-fills cost price)...')}
                     className="w-full pl-9 pr-3 py-2 rounded-lg border border-[#D6BCA5] outline-none"
                   />
                   {skuResults.length > 0 && (
@@ -483,7 +492,7 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
                         >
                           <div>
                             <div className="font-bold text-[#3B281A]">{p.name_vn}</div>
-                            <div className="font-mono text-[10px] text-[#6e5543]">{p.barcode} • NCC: {p.supplier_name || '—'}</div>
+                            <div className="font-mono text-[10px] text-[#6e5543]">{p.barcode} • {t('NCC:', 'Supplier:')} {p.supplier_name || '—'}</div>
                           </div>
                           <span className="font-bold text-[#224B85]">{fmtVnd(p.cost_price)}</span>
                         </button>
@@ -497,12 +506,12 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
                     <thead className="bg-amber-100/70 text-[11px] text-[#3B281A]">
                       <tr>
                         <th className="p-2">Barcode</th>
-                        <th className="p-2">Tên SP</th>
-                        <th className="p-2 w-16 text-center">ĐVT</th>
-                        <th className="p-2 w-16 text-center">SL</th>
-                        <th className="p-2 w-28 text-right">Đơn giá (đ)</th>
-                        <th className="p-2 w-28 text-right">Thành tiền</th>
-                        <th className="p-2">Ghi chú (VD: 1 pcs/ctn)</th>
+                        <th className="p-2">{t('Tên SP', 'Product Name')}</th>
+                        <th className="p-2 w-16 text-center">{t('ĐVT', 'Unit')}</th>
+                        <th className="p-2 w-16 text-center">{t('SL', 'Qty')}</th>
+                        <th className="p-2 w-28 text-right">{t('Đơn giá (đ)', 'Unit Price')}</th>
+                        <th className="p-2 w-28 text-right">{t('Thành tiền', 'Line Total')}</th>
+                        <th className="p-2">{t('Ghi chú (VD: 1 pcs/ctn)', 'Remark (e.g. 1 pcs/ctn)')}</th>
                         <th className="p-2 w-8"></th>
                       </tr>
                     </thead>
@@ -531,21 +540,19 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
                             />
                           </td>
                           <td className="p-1.5">
-                            <input
-                              type="number"
+                            <NumberInput
                               min={1}
+                              format={false}
                               value={it.qty}
-                              onChange={e => updateLine(idx, { qty: Math.max(1, Number(e.target.value) || 1) })}
+                              onChange={v => updateLine(idx, { qty: Math.max(1, v || 1) })}
                               className="w-16 px-1 py-1 rounded border border-[#D6BCA5] text-center font-bold"
                             />
                           </td>
                           <td className="p-1.5">
-                            <input
-                              type="number"
+                            <NumberInput
                               min={0}
-                              step={1000}
                               value={it.unit_price}
-                              onChange={e => updateLine(idx, { unit_price: Math.max(0, Number(e.target.value) || 0) })}
+                              onChange={v => updateLine(idx, { unit_price: Math.max(0, v) })}
                               className="w-28 px-1.5 py-1 rounded border border-[#D6BCA5] text-right font-mono font-semibold"
                             />
                           </td>
@@ -556,7 +563,7 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
                             <input
                               value={it.remark || ''}
                               onChange={e => updateLine(idx, { remark: e.target.value })}
-                              placeholder="Ghi chú..."
+                              placeholder={t('Ghi chú...', 'Remark...')}
                               className="w-full px-1.5 py-1 rounded border border-[#D6BCA5]"
                             />
                           </td>
@@ -585,11 +592,11 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
                       >
                         <option value={8}>8% VAT</option>
                         <option value={10}>10% VAT</option>
-                        <option value={0}>0% (Không VAT)</option>
+                        <option value={0}>{t('0% (Không VAT)', '0% (No VAT)')}</option>
                       </select>
                     </label>
                     <label>
-                      <span className="text-[10px] font-semibold text-[#6e5543]">Điều khoản thanh toán</span>
+                      <span className="text-[10px] font-semibold text-[#6e5543]">{t('Điều khoản thanh toán', 'Payment Terms')}</span>
                       <select
                         value={form.payment_mode}
                         onChange={e => {
@@ -598,33 +605,33 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
                         }}
                         className="w-full mt-0.5 px-2 py-1.5 rounded border border-[#D6BCA5] bg-white font-semibold"
                       >
-                        <option value="50_50">50% Cọc (10N) + 50% Net 30</option>
+                        <option value="50_50">{t('50% Cọc (10N) + 50% Net 30', '50% Deposit (10d) + 50% Net 30')}</option>
                         <option value="100_NET30">100% Net 30 (Traffic/Trading)</option>
-                        <option value="100_COD">100% COD khi nhận hàng</option>
-                        <option value="CONSIGNMENT">Ký gửi (Đối soát cuối tháng)</option>
-                        <option value="CUSTOM">Tùy chỉnh % cọc</option>
+                        <option value="100_COD">{t('100% COD khi nhận hàng', '100% COD on delivery')}</option>
+                        <option value="CONSIGNMENT">{t('Ký gửi (Đối soát cuối tháng)', 'Consignment (Monthly recon)')}</option>
+                        <option value="CUSTOM">{t('Tùy chỉnh % cọc', 'Custom deposit %')}</option>
                       </select>
                     </label>
                     {form.payment_mode === 'CUSTOM' && (
                       <label>
-                        <span className="text-[10px] font-semibold text-[#6e5543]">% Cọc Đợt 1</span>
-                        <input
-                          type="number"
+                        <span className="text-[10px] font-semibold text-[#6e5543]">{t('% Cọc Đợt 1', 'Deposit % (1st)')}</span>
+                        <NumberInput
                           min={0}
                           max={100}
+                          format={false}
                           value={form.deposit_pct}
-                          onChange={e => setForm({ ...form, deposit_pct: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })}
+                          onChange={v => setForm({ ...form, deposit_pct: Math.max(0, Math.min(100, v)) })}
                           className="w-full mt-0.5 px-2 py-1.5 rounded border border-[#D6BCA5] bg-white font-bold"
                         />
                       </label>
                     )}
                   </div>
                   <label className="block">
-                    <span className="text-[10px] font-semibold text-[#6e5543]">Ghi chú thêm trên PO</span>
+                    <span className="text-[10px] font-semibold text-[#6e5543]">{t('Ghi chú thêm trên PO', 'Additional PO Notes')}</span>
                     <input
                       value={form.notes || ''}
                       onChange={e => setForm({ ...form, notes: e.target.value })}
-                      placeholder="VD: Kiểm hàng trước xuất 1-2 ngày, đổi quy cách đóng gói..."
+                      placeholder={t('VD: Kiểm hàng trước xuất 1-2 ngày, đổi quy cách đóng gói...', 'e.g. Inspect 1-2 days before dispatch, update packing spec...')}
                       className="w-full mt-0.5 px-2.5 py-1.5 rounded border border-[#D6BCA5] bg-white"
                     />
                   </label>
@@ -636,25 +643,25 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
                         onChange={e => setBumpRevision(e.target.checked)}
                         className="accent-[#3B281A]"
                       />
-                      Tăng phiên bản điều chỉnh PO (Rev v{(Number(form.revision_no) || 1) + 1})
+                      {t(`Tăng phiên bản điều chỉnh PO (Rev v${(Number(form.revision_no) || 1) + 1})`, `Bump PO Revision (Rev v${(Number(form.revision_no) || 1) + 1})`)}
                     </label>
                   )}
                 </div>
 
                 <div className="sm:col-span-5 bg-white rounded-xl border border-[#D6BCA5] p-3.5 space-y-1.5">
-                  <div className="flex justify-between"><span>Tổng trước thuế:</span><strong className="font-mono">{fmtVnd(subtotal)}</strong></div>
-                  <div className="flex justify-between text-[#9A2B26]"><span>Thuế VAT ({vatRate}%):</span><strong className="font-mono">{fmtVnd(vatAmount)}</strong></div>
+                  <div className="flex justify-between"><span>{t('Tổng trước thuế:', 'Subtotal:')}</span><strong className="font-mono">{fmtVnd(subtotal)}</strong></div>
+                  <div className="flex justify-between text-[#9A2B26]"><span>{t('Thuế VAT', 'VAT')} ({vatRate}%):</span><strong className="font-mono">{fmtVnd(vatAmount)}</strong></div>
                   <div className="flex justify-between text-sm font-extrabold text-[#3B281A] pt-1 border-t border-[#EFE7DC]">
-                    <span>Tổng sau VAT:</span><span className="font-mono">{fmtVnd(totalAfterVat)}</span>
+                    <span>{t('Tổng sau VAT:', 'Total incl. VAT:')}</span><span className="font-mono">{fmtVnd(totalAfterVat)}</span>
                   </div>
                   {depositAmount > 0 ? (
                     <div className="text-[11px] text-[#6e5543] pt-1 space-y-0.5">
-                      <div className="flex justify-between"><span>• Đợt 1 ({effectiveDepPct}%):</span><strong className="font-mono">{fmtVnd(depositAmount)}</strong></div>
-                      <div className="flex justify-between"><span>• Đợt 2 ({100 - effectiveDepPct}%):</span><strong className="font-mono">{fmtVnd(balanceAmount)}</strong></div>
+                      <div className="flex justify-between"><span>• {t('Đợt 1', '1st Payment')} ({effectiveDepPct}%):</span><strong className="font-mono">{fmtVnd(depositAmount)}</strong></div>
+                      <div className="flex justify-between"><span>• {t('Đợt 2', '2nd Payment')} ({100 - effectiveDepPct}%):</span><strong className="font-mono">{fmtVnd(balanceAmount)}</strong></div>
                     </div>
                   ) : (
                     <div className="text-[11px] text-[#6e5543] pt-1">
-                      Thanh toán Đợt 2 / Net 30: <strong className="font-mono">{fmtVnd(balanceAmount)}</strong>
+                      {t('Thanh toán Đợt 2 / Net 30:', 'Final / Net 30 Payment:')} <strong className="font-mono">{fmtVnd(balanceAmount)}</strong>
                     </div>
                   )}
                 </div>
@@ -665,14 +672,14 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
 
         <div className="px-5 py-3 bg-[#F8F4EC] border-t border-[#E6DDD1] flex justify-end gap-2">
           <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg border border-[#D6BCA5] bg-white text-xs cursor-pointer">
-            Hủy
+            {t('Hủy', 'Cancel')}
           </button>
           <button
             type="submit"
             disabled={saving || loading}
             className="px-5 py-2 rounded-lg bg-[#3B281A] text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-[#563C28] cursor-pointer disabled:opacity-60"
           >
-            <Save className="w-3.5 h-3.5" /> {saving ? 'Đang lưu...' : isEdit ? 'Lưu thay đổi PO' : 'Tạo Đơn Đặt Hàng (PO)'}
+            <Save className="w-3.5 h-3.5" /> {saving ? t('Đang lưu...', 'Saving...') : isEdit ? t('Lưu thay đổi PO', 'Save PO Changes') : t('Tạo Đơn Đặt Hàng (PO)', 'Create Purchase Order')}
           </button>
         </div>
       </form>

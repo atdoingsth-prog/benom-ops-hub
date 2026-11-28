@@ -4,6 +4,8 @@ import {
   Plus, Printer, Search, ShieldCheck, Wrench, X
 } from 'lucide-react';
 import { apiGet, apiSend, AuthUser, fmtVnd, NavIntent, PrintDoc } from '../api';
+import { useI18n } from '../i18n';
+import NumberInput from '../components/NumberInput';
 
 const Bm03Modal = lazy(() => import('../components/Bm03Modal'));
 const Bm04Modal = lazy(() => import('../components/Bm04Modal'));
@@ -32,6 +34,7 @@ interface Props {
 type SubTab = 'warranty' | 'bm03' | 'bm04' | 'qc' | 'support';
 
 export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, navIntent, onConsumeIntent }: Props) {
+  const { t, tr } = useI18n();
   const canCreateOrEditQc = user.role === 'ADMIN' || user.role === 'EDITOR';
   const canUpdateTicketOrLog = user.role === 'ADMIN' || user.role === 'EDITOR' || user.role === 'KTV';
 
@@ -188,7 +191,7 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
     e.preventDefault();
     try {
       const res = await apiSend('/api/warranty', 'POST', newTicket);
-      onToast(`Đã tạo Ticket bảo hành ${res.ticket_no} (tự động tính mốc SLA 2h/24h/48h GMT+7)!`);
+      onToast(t(`Đã tạo Ticket bảo hành ${res.ticket_no} (tự động tính mốc SLA 2h/24h/48h GMT+7)!`, `Created Warranty Ticket ${res.ticket_no} (auto-calculated 2h/24h/48h GMT+7 SLAs)!`));
       setShowNewTicket(false);
       refreshTabs('warranty');
     } catch (err: any) {
@@ -196,10 +199,10 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
     }
   };
 
-  const updateTicketStatus = async (t: any, status: string) => {
+  const updateTicketStatus = async (item: any, status: string) => {
     try {
-      await apiSend(`/api/warranty/${t.id}`, 'PUT', { ...t, status });
-      onToast(`Cập nhật ${t.ticket_no} → ${status}`);
+      await apiSend(`/api/warranty/${item.id}`, 'PUT', { ...item, status });
+      onToast(t(`Cập nhật ${item.ticket_no} → ${status}`, `Updated ${item.ticket_no} → ${status}`));
       refreshTabs('warranty');
     } catch (err: any) {
       onToast(err.message, 'err');
@@ -231,7 +234,7 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
     e.preventDefault();
     try {
       const res = await apiSend('/api/qc-returns', 'POST', newQc);
-      onToast(`Đã ghi nhận lô hàng lỗi ${newQc.product_name} (Tỷ lệ lỗi: ${res.defect_rate}%)!`);
+      onToast(t(`Đã ghi nhận lô hàng lỗi ${newQc.product_name} (Tỷ lệ lỗi: ${res.defect_rate}%)!`, `Logged defective lot ${newQc.product_name} (Rate: ${res.defect_rate}%)!`));
       setShowNewQc(false);
       setQcSkuQuery('');
       setNewQc({
@@ -247,7 +250,7 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
   const updateQcStatus = async (q: any, status: string) => {
     try {
       await apiSend(`/api/qc-returns/${q.id}`, 'PUT', { ...q, status });
-      onToast(`Đã cập nhật QC ${q.product_name} → ${status}`);
+      onToast(t(`Đã cập nhật QC ${q.product_name} → ${status}`, `Updated QC ${q.product_name} → ${status}`));
       refreshTabs('qc');
     } catch (err: any) {
       onToast(err.message, 'err');
@@ -257,7 +260,12 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
   const generateQcSlip = async (q: any, slipType: 'XK' | 'NK') => {
     try {
       const res = await apiSend(`/api/qc-returns/${q.id}/generate-slip`, 'POST', { slip_type: slipType });
-      onToast(`Đã tạo phiếu ${res.slip_no} (${slipType === 'XK' ? 'Trả xưởng NCC' : 'Nhận lại từ xưởng'}) & tự gắn vào lô QC!`);
+      onToast(
+        t(
+          `Đã tạo phiếu ${res.slip_no} (${slipType === 'XK' ? 'Trả xưởng NCC' : 'Nhận lại từ xưởng'}) & tự gắn vào lô QC!`,
+          `Created ${res.slip_no} (${slipType === 'XK' ? 'Factory Return' : 'Factory Restock'}) & linked to QC lot!`
+        )
+      );
       refreshTabs('qc');
       if (onNavigate && res.slip_id) {
         onNavigate('warehouse', { subTab: 'slips', openSlipId: res.slip_id });
@@ -349,15 +357,15 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
     <div className="space-y-5">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-[#3B281A]">Hậu Mãi (BM-02 / 03 / 04), QC Xưởng Đồ Gỗ & Support</h1>
-          <p className="text-xs text-[#6e5543]">Quy trình khép kín BEN-PRO-WarrantyReturn & SOP-BENOM-SCM-03: tra cứu bảo hành, thu hồi Cấp 3, claim 3PL 48h & theo dõi chất lượng xưởng NCC.</p>
+          <h1 className="text-2xl font-bold text-[#3B281A]">{t('Hậu Mãi (BM-02 / 03 / 04), QC Xưởng Đồ Gỗ & Support', 'After-Sales (BM-02 / 03 / 04), Factory QC & Support')}</h1>
+          <p className="text-xs text-[#6e5543]">{t('Quy trình khép kín BEN-PRO-WarrantyReturn & SOP-BENOM-SCM-03: tra cứu bảo hành, thu hồi Cấp 3, claim 3PL 48h & theo dõi chất lượng xưởng NCC.', 'Closed-loop BEN-PRO-WarrantyReturn & SOP-BENOM-SCM-03: warranty lookup, Tier-3 returns, 48h 3PL claims & factory defect tracking.')}</p>
         </div>
         <div className="flex flex-wrap bg-[#EFE7DC] p-1 rounded-lg self-start gap-0.5">
           {[
             ['warranty', `BM-02 (${loadedTabs.current.has('warranty') ? tickets.length : counts.warranty})`],
             ['bm03', `BM-03 (${loadedTabs.current.has('bm03') ? bm03List.length : counts.bm03})`],
             ['bm04', `BM-04 (${loadedTabs.current.has('bm04') ? bm04List.length : counts.bm04})`],
-            ['qc', `QC Xưởng (${totalDefective} sp)`],
+            ['qc', `${t('QC Xưởng', 'Factory QC')} (${totalDefective} ${t('sp', 'pcs')})`],
             ['support', `Support (${totalSupportHours}h)`],
           ].map(([id, lbl]) => (
             <button
@@ -377,14 +385,14 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
           <div className="bg-white rounded-xl p-4 border border-[#E6DDD1] space-y-3">
             <div className="flex items-center justify-between">
               <div className="font-bold text-sm text-[#3B281A] flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-[#234E36]" /> Tra Cứu Bảo Hành Tức Thì (SĐT / Mã Hóa Đơn / Tên Khách)
+                <ShieldCheck className="w-4 h-4 text-[#234E36]" /> {t('Tra Cứu Bảo Hành Tức Thì (SĐT / Mã Hóa Đơn / Tên Khách)', 'Instant Warranty Lookup (Phone / Invoice / Customer)')}
               </div>
               {canCreateOrEditQc && (
                 <button
                   onClick={() => setShowNewTicket(true)}
                   className="px-3 py-1.5 rounded-lg bg-[#3B281A] text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
                 >
-                  <Plus className="w-3.5 h-3.5" /> Tạo Ticket BM-02
+                  <Plus className="w-3.5 h-3.5" /> {t('Tạo Ticket BM-02', 'New BM-02 Ticket')}
                 </button>
               )}
             </div>
@@ -394,11 +402,11 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
                 <input
                   value={lookupQ}
                   onChange={e => setLookupQ(e.target.value)}
-                  placeholder="Nhập SĐT khách hàng (VD: 09...) hoặc mã hóa đơn POS..."
+                  placeholder={t('Nhập SĐT khách hàng (VD: 09...) hoặc mã hóa đơn POS...', 'Enter customer phone or POS invoice no....')}
                   className="w-full pl-9 pr-3 py-2 rounded-lg border border-[#D6BCA5] text-xs"
                 />
               </div>
-              <button type="submit" className="px-4 py-2 rounded-lg bg-[#224B85] text-white text-xs font-semibold cursor-pointer">Tra cứu</button>
+              <button type="submit" className="px-4 py-2 rounded-lg bg-[#224B85] text-white text-xs font-semibold cursor-pointer">{t('Tra cứu', 'Lookup')}</button>
             </form>
 
             {lookupRes.length > 0 && (
@@ -413,25 +421,25 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
                             type="button"
                             onClick={() => onNavigate?.('orders', { subTab: 'orders', openOrderInvoice: r.invoice_no })}
                             className="font-mono font-semibold text-[#224B85] hover:underline cursor-pointer"
-                            title="Mở đơn hàng bên Điều phối"
+                            title={t('Mở đơn hàng bên Điều phối', 'Open order in Dispatch')}
                           >
-                            ĐH {r.invoice_no}
+                            {t('ĐH', 'Ord')} {r.invoice_no}
                           </button>
-                        ) : 'ĐH —'} • Ngày giao: {r.handover_date || '—'} • Chính sách: {r.warranty_policy}
+                        ) : t('ĐH —', 'Ord —')} • {t('Ngày giao:', 'Delivered:')} {r.handover_date || '—'} • {t('Chính sách:', 'Policy:')} {r.warranty_policy}
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                         r.warranty_status === 'Còn bảo hành' ? 'bg-emerald-50 text-[#234E36]' : 'bg-red-50 text-[#9A2B26]'
                       }`}>
-                        {r.warranty_status} {r.days_left > 0 ? `(còn ${r.days_left} ngày)` : ''}
+                        {tr(r.warranty_status)} {r.days_left > 0 ? `(${t('còn', 'left')} ${r.days_left} ${t('ngày', 'days')})` : ''}
                       </span>
                       {canCreateOrEditQc && (
                         <button
                           onClick={() => prefillTicketFromLookup(r)}
                           className="px-2.5 py-1 rounded bg-[#3B281A] text-white text-[11px] font-semibold cursor-pointer"
                         >
-                          Mở Ticket
+                          {t('Mở Ticket', 'Open Ticket')}
                         </button>
                       )}
                     </div>
@@ -443,72 +451,72 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
 
           {/* Ticket Cards */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {tickets.map(t => (
-              <div key={t.id} className={`bg-white rounded-xl p-4 border space-y-2.5 ${highlightTicketNo === t.ticket_no ? 'border-[#9A2B26] ring-2 ring-[#9A2B26]/30' : 'border-[#E6DDD1]'}`}>
+            {tickets.map(item => (
+              <div key={item.id} className={`bg-white rounded-xl p-4 border space-y-2.5 ${highlightTicketNo === item.ticket_no ? 'border-[#9A2B26] ring-2 ring-[#9A2B26]/30' : 'border-[#E6DDD1]'}`}>
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="px-2 py-0.5 rounded bg-[#3B281A] text-white text-[10px] font-bold">{t.ticket_no}</span>
-                    <span className="px-2 py-0.5 rounded bg-[#F8F4EC] border border-[#D6BCA5] text-[10px] font-bold text-[#3B281A]">Cấp {t.service_level}</span>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${t.is_in_warranty ? 'bg-emerald-50 text-[#234E36]' : 'bg-amber-50 text-amber-800'}`}>
-                      {t.is_in_warranty ? 'Trong BH' : 'Ngoài BH'}
+                    <span className="px-2 py-0.5 rounded bg-[#3B281A] text-white text-[10px] font-bold">{item.ticket_no}</span>
+                    <span className="px-2 py-0.5 rounded bg-[#F8F4EC] border border-[#D6BCA5] text-[10px] font-bold text-[#3B281A]">{t('Cấp', 'Tier')} {item.service_level}</span>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${item.is_in_warranty ? 'bg-emerald-50 text-[#234E36]' : 'bg-amber-50 text-amber-800'}`}>
+                      {item.is_in_warranty ? t('Trong BH', 'In Warranty') : t('Ngoài BH', 'Out of Warranty')}
                     </span>
                   </div>
                   {canUpdateTicketOrLog ? (
                     <select
-                      value={t.status}
-                      onChange={e => updateTicketStatus(t, e.target.value)}
+                      value={item.status}
+                      onChange={e => updateTicketStatus(item, e.target.value)}
                       className="text-[11px] font-semibold px-2 py-1 rounded border border-[#D6BCA5] bg-white"
                     >
-                      <option value="New">New</option>
-                      <option value="Assessing">Đang chẩn đoán</option>
-                      <option value="In Progress">Đang xử lý</option>
-                      <option value="Resolved">Đã xong</option>
-                      <option value="Closed">Đóng Ticket</option>
+                      <option value="New">{t('New', 'New')}</option>
+                      <option value="Assessing">{t('Đang chẩn đoán', 'Assessing')}</option>
+                      <option value="In Progress">{t('Đang xử lý', 'In Progress')}</option>
+                      <option value="Resolved">{t('Đã xong', 'Resolved')}</option>
+                      <option value="Closed">{t('Đóng Ticket', 'Closed')}</option>
                     </select>
                   ) : (
                     <span className="px-2 py-0.5 rounded-full bg-[#F8F4EC] border border-[#D6BCA5] text-[10px] font-bold text-[#3B281A]">
-                      {t.status}
+                      {tr(item.status)}
                     </span>
                   )}
                 </div>
-                <div className="text-sm font-bold text-[#3B281A]">{t.product_name}</div>
+                <div className="text-sm font-bold text-[#3B281A]">{item.product_name}</div>
                 <div className="text-xs text-[#6e5543]">
-                  {t.customer_name} • {t.customer_phone} •{' '}
-                  {t.invoice_no ? (
+                  {item.customer_name} • {item.customer_phone} •{' '}
+                  {item.invoice_no ? (
                     <button
                       type="button"
-                      onClick={() => onNavigate?.('orders', { subTab: 'orders', openOrderInvoice: t.invoice_no })}
+                      onClick={() => onNavigate?.('orders', { subTab: 'orders', openOrderInvoice: item.invoice_no })}
                       className="font-mono font-semibold text-[#224B85] hover:underline cursor-pointer"
-                      title="Mở đơn hàng bên Điều phối"
+                      title={t('Mở đơn hàng bên Điều phối', 'Open order in Dispatch')}
                     >
-                      ĐH {t.invoice_no}
+                      {t('ĐH', 'Ord')} {item.invoice_no}
                     </button>
-                  ) : 'ĐH —'}
+                  ) : t('ĐH —', 'Ord —')}
                 </div>
-                <div className="text-xs bg-[#FAF7F2] p-2.5 rounded-lg border border-[#EFE7DC]">{t.issue_desc}</div>
+                <div className="text-xs bg-[#FAF7F2] p-2.5 rounded-lg border border-[#EFE7DC]">{item.issue_desc}</div>
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#6e5543] pt-1">
                   <div className="space-y-0.5">
-                    <div className="flex items-center gap-1"><Clock className="w-3.5 h-3.5 text-[#9A2B26]" /> SLA xử lý (GMT+7): <strong>{t.sla_resolve_at || '—'}</strong></div>
-                    {(t.responded_at || t.resolved_at) && (
+                    <div className="flex items-center gap-1"><Clock className="w-3.5 h-3.5 text-[#9A2B26]" /> {t('SLA xử lý (GMT+7):', 'Resolution SLA (GMT+7):')} <strong>{item.sla_resolve_at || '—'}</strong></div>
+                    {(item.responded_at || item.resolved_at) && (
                       <div className="text-[10px] text-[#234E36]">
-                        {t.responded_at ? `Phản hồi: ${t.responded_at}` : ''}{t.responded_at && t.resolved_at ? ' • ' : ''}{t.resolved_at ? `Hoàn tất: ${t.resolved_at}` : ''}
+                        {item.responded_at ? `${t('Phản hồi:', 'Responded:')} ${item.responded_at}` : ''}{item.responded_at && item.resolved_at ? ' • ' : ''}{item.resolved_at ? `${t('Hoàn tất:', 'Resolved:')} ${item.resolved_at}` : ''}
                       </div>
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {t.bm03_no ? (
+                    {item.bm03_no ? (
                       <button
-                        onClick={() => openBm03ByNo(t.bm03_no)}
+                        onClick={() => openBm03ByNo(item.bm03_no)}
                         className="px-2 py-1 rounded bg-emerald-50 border border-[#234E36] text-[#234E36] text-[10px] font-bold cursor-pointer hover:bg-emerald-100"
                       >
-                        ✓ {t.bm03_no}
+                        ✓ {item.bm03_no}
                       </button>
                     ) : canUpdateTicketOrLog ? (
                       <button
                         onClick={() => setActiveBm03({
-                          ticket_id: t.id, ticket_no: t.ticket_no, invoice_no: t.invoice_no,
-                          customer_name: t.customer_name, customer_phone: t.customer_phone,
-                          barcode: t.barcode, product_name: t.product_name, damage_other: t.issue_desc,
+                          ticket_id: item.id, ticket_no: item.ticket_no, invoice_no: item.invoice_no,
+                          customer_name: item.customer_name, customer_phone: item.customer_phone,
+                          barcode: item.barcode, product_name: item.product_name, damage_other: item.issue_desc,
                         })}
                         className="px-2 py-1 rounded bg-[#F8F4EC] border border-[#D6BCA5] text-[#3B281A] hover:bg-[#EFE7DC] text-[10px] font-semibold cursor-pointer"
                       >
@@ -516,18 +524,18 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
                       </button>
                     ) : null}
 
-                    {t.bm04_no ? (
+                    {item.bm04_no ? (
                       <button
-                        onClick={() => openBm04ByNo(t.bm04_no)}
+                        onClick={() => openBm04ByNo(item.bm04_no)}
                         className="px-2 py-1 rounded bg-red-50 border border-[#9A2B26] text-[#9A2B26] text-[10px] font-bold cursor-pointer hover:bg-red-100"
                       >
-                        ✓ {t.bm04_no}
+                        ✓ {item.bm04_no}
                       </button>
                     ) : canUpdateTicketOrLog ? (
                       <button
                         onClick={() => setActiveBm04({
-                          ticket_id: t.id, ticket_no: t.ticket_no, invoice_no: t.invoice_no,
-                          barcode: t.barcode, product_name: t.product_name, issue_desc: t.issue_desc,
+                          ticket_id: item.id, ticket_no: item.ticket_no, invoice_no: item.invoice_no,
+                          barcode: item.barcode, product_name: item.product_name, issue_desc: item.issue_desc,
                         })}
                         className="px-2 py-1 rounded bg-red-50 border border-red-200 text-[#9A2B26] hover:bg-red-100 text-[10px] font-semibold cursor-pointer"
                       >
@@ -536,10 +544,10 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
                     ) : null}
 
                     <button
-                      onClick={() => onPrint({ type: 'WARRANTY', data: t })}
+                      onClick={() => onPrint({ type: 'WARRANTY', data: item })}
                       className="px-2 py-1 rounded border border-[#D6BCA5] text-[#3B281A] font-semibold hover:bg-[#F8F4EC] cursor-pointer flex items-center gap-1"
                     >
-                      <Printer className="w-3 h-3" /> In BM-02
+                      <Printer className="w-3 h-3" /> {t('In BM-02', 'Print BM-02')}
                     </button>
                   </div>
                 </div>
@@ -555,23 +563,23 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
           <div className="flex items-center justify-between bg-white p-4 rounded-xl border border-[#E6DDD1]">
             <div>
               <div className="font-bold text-sm text-[#3B281A] flex items-center gap-1.5">
-                <ClipboardList className="w-4 h-4 text-[#3B281A]" /> Biên Bản Kiểm Định Kỹ Thuật & Thu Hồi Sản Phẩm (BM-03)
+                <ClipboardList className="w-4 h-4 text-[#3B281A]" /> {t('Biên Bản Kiểm Định Kỹ Thuật & Thu Hồi Sản Phẩm (BM-03)', 'Technical Inspection & Product Return (BM-03)')}
               </div>
-              <div className="text-[11px] text-[#6e5543]">Áp dụng đổi mới 1-1 / thu hồi Cấp độ 3 về DC 9005 (Claim NCC hoặc gia công B-grade & Inventory Adjustment).</div>
+              <div className="text-[11px] text-[#6e5543]">{t('Áp dụng đổi mới 1-1 / thu hồi Cấp độ 3 về DC 9005 (Claim NCC hoặc gia công B-grade & Inventory Adjustment).', 'For 1-for-1 exchanges / Tier-3 returns to DC 9005 (Vendor claim or B-grade rework & ERP Adjustment).')}</div>
             </div>
             {canUpdateTicketOrLog && (
               <button
                 onClick={() => setActiveBm03({})}
                 className="px-3.5 py-2 rounded-lg bg-[#3B281A] text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
               >
-                <Plus className="w-4 h-4" /> Lập BM-03 mới
+                <Plus className="w-4 h-4" /> {t('Lập BM-03 mới', 'New BM-03')}
               </button>
             )}
           </div>
 
           {bm03List.length === 0 ? (
             <div className="bg-white rounded-xl p-10 text-center text-xs text-[#6e5543] border border-[#E6DDD1]">
-              Chưa có biên bản BM-03 nào. Bấm <strong>"Lập BM-03 mới"</strong> hoặc tạo trực tiếp từ thẻ Ticket BM-02.
+              {t('Chưa có biên bản BM-03 nào. Bấm "Lập BM-03 mới" hoặc tạo trực tiếp từ thẻ Ticket BM-02.', 'No BM-03 forms yet. Click "New BM-03" or generate directly from a BM-02 ticket.')}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -580,7 +588,7 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
                   <div className="space-y-1.5 text-xs">
                     <div className="flex items-center justify-between">
                       <span className="px-2 py-0.5 rounded bg-[#3B281A] text-white font-bold text-[10px]">{item.doc_no}</span>
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${item.status === 'Closed' ? 'bg-emerald-50 text-[#234E36]' : 'bg-amber-50 text-amber-800'}`}>{item.status}</span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${item.status === 'Closed' ? 'bg-emerald-50 text-[#234E36]' : 'bg-amber-50 text-amber-800'}`}>{tr(item.status)}</span>
                     </div>
                     <div className="font-bold text-sm text-[#3B281A]">{item.product_name} (x{item.qty})</div>
                     <div className="text-[#6e5543]">
@@ -592,22 +600,22 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
                             type="button"
                             onClick={() => onNavigate?.('orders', { subTab: 'orders', openOrderInvoice: item.invoice_no })}
                             className="font-mono font-semibold text-[#224B85] hover:underline cursor-pointer"
-                            title="Mở đơn hàng bên Điều phối"
+                            title={t('Mở đơn hàng bên Điều phối', 'Open order in Dispatch')}
                           >
-                            ĐH {item.invoice_no}
+                            {t('ĐH', 'Ord')} {item.invoice_no}
                           </button>
                         </>
                       ) : null}
                     </div>
-                    <div className="text-[11px]"><strong>Nguyên nhân:</strong> {item.root_cause}</div>
-                    <div className="text-[11px] text-[#224B85]"><strong>Xử lý:</strong> {item.customer_resolution} • {item.warehouse_disposition}</div>
+                    <div className="text-[11px]"><strong>{t('Nguyên nhân:', 'Root cause:')}</strong> {item.root_cause}</div>
+                    <div className="text-[11px] text-[#224B85]"><strong>{t('Xử lý:', 'Action:')}</strong> {item.customer_resolution} • {item.warehouse_disposition}</div>
                     {item.inv_adj_code && <div className="text-[10px] font-mono text-[#234E36]">ERP Adj: {item.inv_adj_code}</div>}
                   </div>
                   <div className="flex items-center gap-2 pt-2 border-t border-[#EFE7DC]">
                     <button onClick={() => setActiveBm03(item)} className="flex-1 py-1.5 rounded-lg bg-[#3B281A] text-white text-xs font-semibold cursor-pointer">
-                      {canUpdateTicketOrLog ? 'Mở / Cập nhật' : 'Xem chi tiết'}
+                      {canUpdateTicketOrLog ? t('Mở / Cập nhật', 'Open / Edit') : t('Xem chi tiết', 'View Details')}
                     </button>
-                    <button onClick={() => printBm03(item)} className="px-3 py-1.5 rounded-lg border border-[#D6BCA5] text-xs font-semibold cursor-pointer" title="In A4 PDF">
+                    <button onClick={() => printBm03(item)} className="px-3 py-1.5 rounded-lg border border-[#D6BCA5] text-xs font-semibold cursor-pointer" title={t('In A4 PDF', 'Print A4 PDF')}>
                       <Printer className="w-3.5 h-3.5" />
                     </button>
                   </div>
@@ -624,23 +632,23 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
           <div className="flex items-center justify-between bg-white p-4 rounded-xl border border-[#E6DDD1]">
             <div>
               <div className="font-bold text-sm text-[#9A2B26] flex items-center gap-1.5">
-                <AlertOctagon className="w-4 h-4" /> Biên Bản Sự Cố Giao Nhận & Claim Đền Bù 3PL (BM-04 • SLA 48h)
+                <AlertOctagon className="w-4 h-4" /> {t('Biên Bản Sự Cố Giao Nhận & Claim Đền Bù 3PL (BM-04 • SLA 48h)', 'Delivery Incident & 3PL Claim Report (BM-04 • 48h SLA)')}
               </div>
-              <div className="text-[11px] text-[#6e5543]">Ghi nhận hư hỏng vận chuyển, chụp ảnh AWB, lấy chữ ký tài xế tại hiện trường để claim Ahamove / Xanh SM / Sagawa / Nhất Tín.</div>
+              <div className="text-[11px] text-[#6e5543]">{t('Ghi nhận hư hỏng vận chuyển, chụp ảnh AWB, lấy chữ ký tài xế tại hiện trường để claim Ahamove / Xanh SM / Sagawa / Nhất Tín.', 'Log transit damages, AWB photos & driver on-site signature to file claims against 3PL carriers.')}</div>
             </div>
             {canUpdateTicketOrLog && (
               <button
                 onClick={() => setActiveBm04({})}
                 className="px-3.5 py-2 rounded-lg bg-[#9A2B26] text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
               >
-                <Plus className="w-4 h-4" /> Lập BM-04 Sự cố 3PL
+                <Plus className="w-4 h-4" /> {t('Lập BM-04 Sự cố 3PL', 'New BM-04 3PL Claim')}
               </button>
             )}
           </div>
 
           {bm04List.length === 0 ? (
             <div className="bg-white rounded-xl p-10 text-center text-xs text-[#6e5543] border border-[#E6DDD1]">
-              Chưa có biên bản sự cố giao nhận BM-04 nào.
+              {t('Chưa có biên bản sự cố giao nhận BM-04 nào.', 'No BM-04 incident reports yet.')}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -650,7 +658,7 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
                     <div className="flex items-center justify-between">
                       <span className="px-2 py-0.5 rounded bg-[#9A2B26] text-white font-bold text-[10px]">{item.doc_no}</span>
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${item.claim_status === 'Compensated' ? 'bg-emerald-50 text-[#234E36]' : 'bg-red-50 text-[#9A2B26]'}`}>
-                        {item.claim_status}
+                        {tr(item.claim_status)}
                       </span>
                     </div>
                     <div className="font-bold text-sm text-[#3B281A]">
@@ -660,23 +668,23 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
                           type="button"
                           onClick={() => onNavigate?.('orders', { subTab: 'orders', openOrderInvoice: item.invoice_no })}
                           className="font-mono text-[#224B85] hover:underline cursor-pointer"
-                          title="Mở đơn hàng bên Điều phối"
+                          title={t('Mở đơn hàng bên Điều phối', 'Open order in Dispatch')}
                         >
-                          ĐH {item.invoice_no}
+                          {t('ĐH', 'Ord')} {item.invoice_no}
                         </button>
-                      ) : 'ĐH —'}
+                      ) : t('ĐH —', 'Ord —')}
                     </div>
-                    <div className="text-[#6e5543]">Tài xế: {item.driver_name || '—'} • Xe: {item.vehicle_plate || '—'}</div>
-                    <div className="text-[11px] font-bold text-[#9A2B26]">Giá trị Claim: {fmtVnd(item.claim_amount)}</div>
+                    <div className="text-[#6e5543]">{t('Tài xế:', 'Driver:')} {item.driver_name || '—'} • {t('Xe:', 'Plate:')} {item.vehicle_plate || '—'}</div>
+                    <div className="text-[11px] font-bold text-[#9A2B26]">{t('Giá trị Claim:', 'Claim Amount:')} {fmtVnd(item.claim_amount)}</div>
                     <div className="text-[10px] text-[#6e5543] flex items-center gap-1">
-                      <Clock className="w-3 h-3 text-[#9A2B26]" /> Hạn đền bù 48h: <strong>{item.claim_deadline_at || '—'}</strong>
+                      <Clock className="w-3 h-3 text-[#9A2B26]" /> {t('Hạn đền bù 48h:', '48h Deadline:')} <strong>{item.claim_deadline_at || '—'}</strong>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 pt-2 border-t border-[#EFE7DC]">
                     <button onClick={() => setActiveBm04(item)} className="flex-1 py-1.5 rounded-lg bg-[#9A2B26] text-white text-xs font-semibold cursor-pointer">
-                      {canUpdateTicketOrLog ? 'Mở / Cập nhật Claim' : 'Xem chi tiết'}
+                      {canUpdateTicketOrLog ? t('Mở / Cập nhật Claim', 'Open / Update Claim') : t('Xem chi tiết', 'View Details')}
                     </button>
-                    <button onClick={() => printBm04(item)} className="px-3 py-1.5 rounded-lg border border-[#D6BCA5] text-xs font-semibold cursor-pointer" title="In A4 PDF">
+                    <button onClick={() => printBm04(item)} className="px-3 py-1.5 rounded-lg border border-[#D6BCA5] text-xs font-semibold cursor-pointer" title={t('In A4 PDF', 'Print A4 PDF')}>
                       <Printer className="w-3.5 h-3.5" />
                     </button>
                   </div>
@@ -695,30 +703,30 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
             <div className="lg:col-span-2 bg-white rounded-xl p-4 border border-[#E6DDD1]">
               <div className="flex items-center justify-between mb-3">
                 <div>
-                  <h3 className="font-bold text-sm text-[#3B281A]">Phân Tích Số Lượng Hàng Lỗi Theo Xưởng NCC</h3>
-                  <p className="text-[11px] text-[#6e5543]">Cơ sở họp chất lượng với xưởng sản xuất đồ gỗ/nội thất & cấn trừ công nợ.</p>
+                  <h3 className="font-bold text-sm text-[#3B281A]">{t('Phân Tích Số Lượng Hàng Lỗi Theo Xưởng NCC', 'Defective Units Analysis by Supplier')}</h3>
+                  <p className="text-[11px] text-[#6e5543]">{t('Cơ sở họp chất lượng với xưởng sản xuất đồ gỗ/nội thất & cấn trừ công nợ.', 'Baseline for supplier quality reviews & chargeback settlement.')}</p>
                 </div>
                 {canCreateOrEditQc && (
                   <button
                     onClick={() => setShowNewQc(true)}
                     className="px-3 py-1.5 rounded-lg bg-[#9A2B26] text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
                   >
-                    <Plus className="w-3.5 h-3.5" /> Ghi nhận hàng lỗi QC
+                    <Plus className="w-3.5 h-3.5" /> {t('Ghi nhận hàng lỗi QC', 'Log QC Defect')}
                   </button>
                 )}
               </div>
-              <Suspense fallback={<div className="h-44 flex items-center justify-center text-xs text-[#6e5543]">Đang tải biểu đồ...</div>}>
+              <Suspense fallback={<div className="h-44 flex items-center justify-center text-xs text-[#6e5543]">{t('Đang tải biểu đồ...', 'Loading chart...')}</div>}>
                 <QcSupplierChart data={qcBySupplier} />
               </Suspense>
             </div>
             <div className="bg-white rounded-xl p-4 border border-[#E6DDD1] flex flex-col justify-between">
               <div>
-                <h3 className="font-bold text-sm text-[#3B281A] mb-2">Tổng Quan QC Trả Xưởng</h3>
-                <div className="text-3xl font-bold text-[#9A2B26]">{totalDefective} <span className="text-sm font-normal text-[#6e5543]">sp đang mở</span></div>
-                <div className="text-xs text-[#6e5543] mt-1">Tổng {qcList.length} lô QC từ {qcBySupplier.length} xưởng NCC</div>
+                <h3 className="font-bold text-sm text-[#3B281A] mb-2">{t('Tổng Quan QC Trả Xưởng', 'Factory Return QC Summary')}</h3>
+                <div className="text-3xl font-bold text-[#9A2B26]">{totalDefective} <span className="text-sm font-normal text-[#6e5543]">{t('sp đang mở', 'open pcs')}</span></div>
+                <div className="text-xs text-[#6e5543] mt-1">{t(`Tổng ${qcList.length} lô QC từ ${qcBySupplier.length} xưởng NCC`, `Total ${qcList.length} QC lots across ${qcBySupplier.length} suppliers`)}</div>
               </div>
               <div className="text-[11px] text-[#6e5543] bg-[#FAF7F2] p-3 rounded-lg border border-[#EFE7DC] mt-3">
-                Bấm <strong>+ XK trả xưởng</strong> hoặc <strong>+ NK xưởng trả</strong> ngay trên từng dòng để tự động tạo phiếu kho Toàn Nhất 9005 và gắn số chứng từ đối soát.
+                {t('Bấm + XK trả xưởng hoặc + NK xưởng trả ngay trên từng dòng để tự động tạo phiếu kho Toàn Nhất 9005 và gắn số chứng từ đối soát.', 'Click + Return XK or + Restock NK on any row to auto-generate a Toàn Nhất 9005 slip linked to the QC batch.')}
               </div>
             </div>
           </div>
@@ -726,19 +734,19 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
           <div className="bg-white rounded-xl border border-[#E6DDD1] overflow-hidden">
             <div className="p-4 bg-[#F8F4EC] border-b border-[#E6DDD1] flex items-center justify-between">
               <div className="font-bold text-sm text-[#3B281A] flex items-center gap-2">
-                <Factory className="w-4 h-4 text-[#9A2B26]" /> Danh Sách Lô Hàng Lỗi Trả Xưởng NCC
+                <Factory className="w-4 h-4 text-[#9A2B26]" /> {t('Danh Sách Lô Hàng Lỗi Trả Xưởng NCC', 'Supplier Factory Return QC Lots')}
               </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
                 <thead>
                   <tr className="bg-[#FAF7F2] border-b border-[#E6DDD1] text-[#6e5543]">
-                    <th className="py-2.5 px-3">NCC</th>
-                    <th className="py-2.5 px-3">Sản phẩm & Nhóm lỗi gỗ/nội thất</th>
-                    <th className="py-2.5 px-2 text-center">SL Lỗi</th>
-                    <th className="py-2.5 px-2 text-center">Tỷ lệ</th>
-                    <th className="py-2.5 px-3">Chứng từ Kho 9005</th>
-                    <th className="py-2.5 px-3">Trạng thái</th>
+                    <th className="py-2.5 px-3">{t('NCC', 'Supplier')}</th>
+                    <th className="py-2.5 px-3">{t('Sản phẩm & Nhóm lỗi gỗ/nội thất', 'Product & Defect Category')}</th>
+                    <th className="py-2.5 px-2 text-center">{t('SL Lỗi', 'Defective')}</th>
+                    <th className="py-2.5 px-2 text-center">{t('Tỷ lệ', 'Rate')}</th>
+                    <th className="py-2.5 px-3">{t('Chứng từ Kho 9005', 'WH 9005 Slips')}</th>
+                    <th className="py-2.5 px-3">{t('Trạng thái', 'Status')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F0E9DF]">
@@ -765,13 +773,13 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
                               type="button"
                               onClick={() => onNavigate?.('warehouse', { subTab: 'slips', openSlipNo: q.ref_xk_no })}
                               className="px-1.5 py-0.5 rounded bg-blue-50 text-[#224B85] font-mono text-[10px] font-bold hover:bg-blue-100 cursor-pointer"
-                              title={`Mở phiếu xuất kho ${q.ref_xk_no}`}
+                              title={t(`Mở phiếu xuất kho ${q.ref_xk_no}`, `Open slip ${q.ref_xk_no}`)}
                             >
                               {q.ref_xk_no}
                             </button>
                           ) : canCreateOrEditQc ? (
                             <button onClick={() => generateQcSlip(q, 'XK')} className="px-2 py-0.5 rounded bg-[#F8F4EC] border border-[#D6BCA5] text-[#3B281A] hover:bg-[#EFE7DC] text-[10px] font-semibold cursor-pointer">
-                              <FileOutput className="w-3 h-3 inline mr-0.5" /> + XK trả xưởng
+                              <FileOutput className="w-3 h-3 inline mr-0.5" /> {t('+ XK trả xưởng', '+ Return XK')}
                             </button>
                           ) : null}
                           {q.ref_nk_no ? (
@@ -779,13 +787,13 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
                               type="button"
                               onClick={() => onNavigate?.('warehouse', { subTab: 'slips', openSlipNo: q.ref_nk_no })}
                               className="px-1.5 py-0.5 rounded bg-emerald-50 text-[#234E36] font-mono text-[10px] font-bold hover:bg-emerald-100 cursor-pointer"
-                              title={`Mở phiếu nhập kho ${q.ref_nk_no}`}
+                              title={t(`Mở phiếu nhập kho ${q.ref_nk_no}`, `Open slip ${q.ref_nk_no}`)}
                             >
                               {q.ref_nk_no}
                             </button>
                           ) : canCreateOrEditQc ? (
                             <button onClick={() => generateQcSlip(q, 'NK')} className="px-2 py-0.5 rounded bg-emerald-50 border border-[#234E36]/40 text-[#234E36] hover:bg-emerald-100 text-[10px] font-semibold cursor-pointer">
-                              <PackagePlus className="w-3 h-3 inline mr-0.5" /> + NK nhận lại
+                              <PackagePlus className="w-3 h-3 inline mr-0.5" /> {t('+ NK nhận lại', '+ Restock NK')}
                             </button>
                           ) : null}
                         </div>
@@ -798,14 +806,14 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
                             onChange={e => updateQcStatus(q, e.target.value)}
                             className="px-2 py-1 rounded border border-[#D6BCA5] bg-white text-[11px] font-semibold"
                           >
-                            <option value="Open">Open (Chờ xuất trả)</option>
-                            <option value="Sent to Factory">Đã xuất về xưởng</option>
-                            <option value="Returned">Xưởng đã trả hàng</option>
-                            <option value="Closed">Hoàn tất (Closed)</option>
+                            <option value="Open">{t('Open (Chờ xuất trả)', 'Open (Pending Return)')}</option>
+                            <option value="Sent to Factory">{t('Đã xuất về xưởng', 'Sent to Factory')}</option>
+                            <option value="Returned">{t('Xưởng đã trả hàng', 'Returned from Factory')}</option>
+                            <option value="Closed">{t('Hoàn tất (Closed)', 'Closed')}</option>
                           </select>
                         ) : (
                           <span className="px-2 py-0.5 rounded-full bg-[#F8F4EC] border border-[#D6BCA5] text-[10px] font-bold text-[#3B281A]">
-                            {q.status}
+                            {tr(q.status)}
                           </span>
                         )}
                       </td>
@@ -824,49 +832,49 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
           {canUpdateTicketOrLog && (
             <form onSubmit={submitSupportLog} className="bg-white rounded-xl p-5 border border-[#E6DDD1] space-y-3 text-xs h-fit">
               <div className="font-bold text-sm text-[#3B281A] flex items-center gap-1.5">
-                <Wrench className="w-4 h-4 text-[#224B85]" /> Ghi Nhận Giờ Support Chéo
+                <Wrench className="w-4 h-4 text-[#224B85]" /> {t('Ghi Nhận Giờ Support Chéo', 'Log Cross-Department Support Hours')}
               </div>
-              <p className="text-[11px] text-[#6e5543]">Dữ liệu minh bạch hóa khối lượng hỗ trợ QC Xưởng, Store 3001 & Pop-up 1001 cho báo cáo tuần với Sếp.</p>
+              <p className="text-[11px] text-[#6e5543]">{t('Dữ liệu minh bạch hóa khối lượng hỗ trợ QC Xưởng, Store 3001 & Pop-up 1001 cho báo cáo tuần với Sếp.', 'Tracks field/workshop QC, Store 3001 & Pop-up 1001 support hours for weekly management reporting.')}</p>
               <div>
-                <label className="font-semibold text-[#6e5543]">Ngày thực hiện</label>
+                <label className="font-semibold text-[#6e5543]">{t('Ngày thực hiện', 'Date')}</label>
                 <input type="date" value={newLog.log_date} onChange={e => setNewLog({ ...newLog, log_date: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
               </div>
               <div>
-                <label className="font-semibold text-[#6e5543]">Nhân sự</label>
+                <label className="font-semibold text-[#6e5543]">{t('Nhân sự', 'Staff Name')}</label>
                 <input value={newLog.staff_name} onChange={e => setNewLog({ ...newLog, staff_name: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
               </div>
               <div>
-                <label className="font-semibold text-[#6e5543]">Hạng mục hỗ trợ</label>
+                <label className="font-semibold text-[#6e5543]">{t('Hạng mục hỗ trợ', 'Support Category')}</label>
                 <select value={newLog.category} onChange={e => setNewLog({ ...newLog, category: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg bg-white">
-                  <option value="QC Xưởng NCC">QC tại Xưởng NCC</option>
-                  <option value="Hỗ trợ Store 3001">Hỗ trợ Store 3001 (Trưng bày/Lắp mẫu)</option>
-                  <option value="Hỗ trợ Pop-up 1001">Hỗ trợ Pop-up 1001 (Aeon Bình Tân)</option>
-                  <option value="Phối hợp Marketing/Sales">Phối hợp Marketing / Chụp ảnh</option>
+                  <option value="QC Xưởng NCC">{t('QC tại Xưởng NCC', 'Supplier Factory QC')}</option>
+                  <option value="Hỗ trợ Store 3001">{t('Hỗ trợ Store 3001 (Trưng bày/Lắp mẫu)', 'Store 3001 Support (Display/Assembly)')}</option>
+                  <option value="Hỗ trợ Pop-up 1001">{t('Hỗ trợ Pop-up 1001 (Aeon Bình Tân)', 'Pop-up 1001 Support (Aeon Binh Tan)')}</option>
+                  <option value="Phối hợp Marketing/Sales">{t('Phối hợp Marketing / Chụp ảnh', 'Marketing / Photoshoot Support')}</option>
                 </select>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Số giờ</label>
-                  <input type="number" step="0.5" min={0.5} value={newLog.hours} onChange={e => setNewLog({ ...newLog, hours: Number(e.target.value) })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
+                  <label className="font-semibold text-[#6e5543]">{t('Số giờ', 'Hours')}</label>
+                  <NumberInput allowDecimal min={0.5} value={newLog.hours} onChange={v => setNewLog({ ...newLog, hours: v })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Địa điểm</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Địa điểm', 'Location')}</label>
                   <input value={newLog.location} onChange={e => setNewLog({ ...newLog, location: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
                 </div>
               </div>
               <div>
-                <label className="font-semibold text-[#6e5543]">Nội dung chi tiết</label>
-                <textarea rows={2} value={newLog.notes} onChange={e => setNewLog({ ...newLog, notes: e.target.value })} placeholder="VD: QC lô giường Kito trước khi nhập kho 9005..." className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
+                <label className="font-semibold text-[#6e5543]">{t('Nội dung chi tiết', 'Details / Notes')}</label>
+                <textarea rows={2} value={newLog.notes} onChange={e => setNewLog({ ...newLog, notes: e.target.value })} placeholder={t('VD: QC lô giường Kito trước khi nhập kho 9005...', 'e.g. QC Kito bed batch prior to WH 9005 inbound...')} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
               </div>
               <button type="submit" className="w-full py-2 rounded-lg bg-[#3B281A] text-white font-semibold hover:bg-[#563C28] cursor-pointer">
-                Lưu nhật ký
+                {t('Lưu nhật ký', 'Save Support Log')}
               </button>
             </form>
           )}
 
           <div className={`${canUpdateTicketOrLog ? 'lg:col-span-2' : 'lg:col-span-3'} bg-white rounded-xl border border-[#E6DDD1] overflow-hidden`}>
             <div className="p-4 bg-[#F8F4EC] border-b border-[#E6DDD1] font-bold text-sm text-[#3B281A]">
-              Lịch Sử Hỗ Trợ Chéo Phòng Ban (Tổng: {totalSupportHours} giờ)
+              {t('Lịch Sử Hỗ Trợ Chéo Phòng Ban', 'Cross-Department Support History')} ({t('Tổng:', 'Total:')} {totalSupportHours} {t('giờ', 'hrs')})
             </div>
             <div className="divide-y divide-[#F0E9DF] text-xs">
               {logs.map(l => (
@@ -894,48 +902,48 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
         <div className="fixed inset-0 z-40 bg-black/50 flex items-center justify-center p-3">
           <form onSubmit={submitTicket} className="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden">
             <div className="px-5 py-3.5 bg-[#3B281A] text-[#F8F4EC] flex items-center justify-between">
-              <div className="font-bold">Tạo Phiếu Tiếp Nhận Bảo Hành (BM-02)</div>
+              <div className="font-bold">{t('Tạo Phiếu Tiếp Nhận Bảo Hành (BM-02)', 'Create Warranty Intake Ticket (BM-02)')}</div>
               <button type="button" onClick={() => setShowNewTicket(false)} className="cursor-pointer"><X className="w-5 h-5" /></button>
             </div>
             <div className="p-5 space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Khách hàng *</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Khách hàng *', 'Customer Name *')}</label>
                   <input required value={newTicket.customer_name} onChange={e => setNewTicket({ ...newTicket, customer_name: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Số điện thoại *</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Số điện thoại *', 'Phone *')}</label>
                   <input required value={newTicket.customer_phone} onChange={e => setNewTicket({ ...newTicket, customer_phone: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Mã hóa đơn</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Mã hóa đơn', 'Order / Invoice No.')}</label>
                   <input value={newTicket.invoice_no} onChange={e => setNewTicket({ ...newTicket, invoice_no: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Mức độ xử lý (SLA)</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Mức độ xử lý (SLA)', 'Service Tier (SLA)')}</label>
                   <select value={newTicket.service_level} onChange={e => setNewTicket({ ...newTicket, service_level: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg bg-white">
-                    <option value="C1">Cấp 1 — Tại nhà (SLA 48h)</option>
-                    <option value="C2">Cấp 2 — Thay linh kiện (SLA 48h)</option>
-                    <option value="C3">Cấp 3 — Thu hồi về xưởng (SLA 7–10 ngày)</option>
+                    <option value="C1">{t('Cấp 1 — Tại nhà (SLA 48h)', 'Tier 1 — On-site (48h SLA)')}</option>
+                    <option value="C2">{t('Cấp 2 — Thay linh kiện (SLA 48h)', 'Tier 2 — Parts Swap (48h SLA)')}</option>
+                    <option value="C3">{t('Cấp 3 — Thu hồi về xưởng (SLA 7–10 ngày)', 'Tier 3 — Factory Return (7–10d SLA)')}</option>
                   </select>
                 </div>
                 <div className="col-span-2">
-                  <label className="font-semibold text-[#6e5543]">Sản phẩm *</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Sản phẩm *', 'Product *')}</label>
                   <input required value={newTicket.product_name} onChange={e => setNewTicket({ ...newTicket, product_name: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
                 </div>
                 <div className="col-span-2">
-                  <label className="font-semibold text-[#6e5543]">Mô tả sự cố *</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Mô tả sự cố *', 'Issue Description *')}</label>
                   <textarea required rows={3} value={newTicket.issue_desc} onChange={e => setNewTicket({ ...newTicket, issue_desc: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
                 </div>
                 <label className="col-span-2 flex items-center gap-2">
                   <input type="checkbox" checked={newTicket.is_in_warranty} onChange={e => setNewTicket({ ...newTicket, is_in_warranty: e.target.checked })} />
-                  <span>Còn trong thời hạn bảo hành (Miễn phí)</span>
+                  <span>{t('Còn trong thời hạn bảo hành (Miễn phí)', 'Still within warranty period (Free)')}</span>
                 </label>
               </div>
             </div>
             <div className="px-5 py-3 bg-[#F8F4EC] border-t border-[#E6DDD1] flex justify-end gap-2">
-              <button type="button" onClick={() => setShowNewTicket(false)} className="px-4 py-2 rounded-lg border border-[#D6BCA5] text-xs cursor-pointer">Hủy</button>
-              <button type="submit" className="px-5 py-2 rounded-lg bg-[#3B281A] text-white text-xs font-semibold cursor-pointer">Tạo Ticket</button>
+              <button type="button" onClick={() => setShowNewTicket(false)} className="px-4 py-2 rounded-lg border border-[#D6BCA5] text-xs cursor-pointer">{t('Hủy', 'Cancel')}</button>
+              <button type="submit" className="px-5 py-2 rounded-lg bg-[#3B281A] text-white text-xs font-semibold cursor-pointer">{t('Tạo Ticket', 'Create Ticket')}</button>
             </div>
           </form>
         </div>
@@ -946,16 +954,16 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
         <div className="fixed inset-0 z-40 bg-black/50 flex items-center justify-center p-3 overflow-y-auto">
           <form onSubmit={submitNewQc} className="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden">
             <div className="px-5 py-3.5 bg-[#9A2B26] text-white flex items-center justify-between">
-              <div className="font-bold text-sm">Ghi Nhận Lô Hàng Lỗi QC Xưởng NCC</div>
+              <div className="font-bold text-sm">{t('Ghi Nhận Lô Hàng Lỗi QC Xưởng NCC', 'Log Supplier Factory QC Defect Lot')}</div>
               <button type="button" onClick={() => setShowNewQc(false)} className="cursor-pointer"><X className="w-5 h-5" /></button>
             </div>
             <div className="p-5 space-y-3 text-xs">
               <div className="relative">
-                <label className="font-semibold text-[#6e5543]">Tìm nhanh sản phẩm từ Master Data (tự điền NCC & tồn 9005)</label>
+                <label className="font-semibold text-[#6e5543]">{t('Tìm nhanh sản phẩm từ Master Data (tự điền NCC & tồn 9005)', 'Quick search from Master Data (auto-fills supplier & 9005 stock)')}</label>
                 <input
                   value={qcSkuQuery}
                   onChange={e => searchQcSku(e.target.value)}
-                  placeholder="Gõ tên SP hoặc Barcode..."
+                  placeholder={t('Gõ tên SP hoặc Barcode...', 'Type product name or Barcode...')}
                   className="w-full mt-1 px-3 py-2 border border-[#D6BCA5] rounded-lg"
                 />
                 {qcSkuMatches.length > 0 && (
@@ -966,7 +974,7 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
                           <div className="font-semibold text-[#3B281A]">{p.name_vn}</div>
                           <div className="text-[10px] text-[#6e5543]">{p.barcode} • {p.supplier_name || '—'}</div>
                         </div>
-                        <span className="text-[10px] font-bold text-[#234E36]">Tồn 9005: {p.stock_9005 || 0}</span>
+                        <span className="text-[10px] font-bold text-[#234E36]">{t('Tồn 9005:', '9005 Stock:')} {p.stock_9005 || 0}</span>
                       </button>
                     ))}
                   </div>
@@ -975,48 +983,48 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Xưởng / NCC *</label>
-                  <input required value={newQc.supplier_name} onChange={e => setNewQc({ ...newQc, supplier_name: e.target.value })} placeholder="VD: HIỂU ĐỨC, SAVIMEX..." className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
+                  <label className="font-semibold text-[#6e5543]">{t('Xưởng / NCC *', 'Factory / Supplier *')}</label>
+                  <input required value={newQc.supplier_name} onChange={e => setNewQc({ ...newQc, supplier_name: e.target.value })} placeholder="HIỂU ĐỨC, SAVIMEX..." className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
                 </div>
                 <div>
                   <label className="font-semibold text-[#6e5543]">Barcode</label>
                   <input value={newQc.barcode} onChange={e => setNewQc({ ...newQc, barcode: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg font-mono" />
                 </div>
                 <div className="col-span-2">
-                  <label className="font-semibold text-[#6e5543]">Tên sản phẩm *</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Tên sản phẩm *', 'Product Name *')}</label>
                   <input required value={newQc.product_name} onChange={e => setNewQc({ ...newQc, product_name: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
                 </div>
                 <div className="col-span-2">
-                  <label className="font-semibold text-[#6e5543]">Nhóm lỗi đặc thù đồ gỗ / nội thất</label>
+                  <label className="font-semibold text-[#6e5543]">{t('Nhóm lỗi đặc thù đồ gỗ / nội thất', 'Furniture Defect Category')}</label>
                   <select value={newQc.defect_category} onChange={e => setNewQc({ ...newQc, defect_category: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg bg-white font-semibold">
                     {WOOD_DEFECT_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
                   </select>
                 </div>
                 <div className="col-span-2">
-                  <label className="font-semibold text-[#6e5543]">Mô tả lỗi chi tiết *</label>
-                  <input required value={newQc.issue} onChange={e => setNewQc({ ...newQc, issue: e.target.value })} placeholder="VD: Trầy cạnh mặt bàn sơn PU, lệch lỗ bắt vít..." className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
+                  <label className="font-semibold text-[#6e5543]">{t('Mô tả lỗi chi tiết *', 'Detailed Defect Description *')}</label>
+                  <input required value={newQc.issue} onChange={e => setNewQc({ ...newQc, issue: e.target.value })} placeholder={t('VD: Trầy cạnh mặt bàn sơn PU, lệch lỗ bắt vít...', 'e.g. Scratched PU table edge, misaligned screw holes...')} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">SL Lỗi *</label>
-                  <input type="number" min={1} required value={newQc.defective_qty} onChange={e => setNewQc({ ...newQc, defective_qty: Number(e.target.value) || 1 })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg font-bold text-[#9A2B26]" />
+                  <label className="font-semibold text-[#6e5543]">{t('SL Lỗi *', 'Defective Qty *')}</label>
+                  <NumberInput min={1} required value={newQc.defective_qty} onChange={v => setNewQc({ ...newQc, defective_qty: Math.max(1, v || 1) })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg font-bold text-[#9A2B26]" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">SL Tồn kho (tính % lỗi)</label>
-                  <input type="number" min={0} value={newQc.stock_qty} onChange={e => setNewQc({ ...newQc, stock_qty: Number(e.target.value) })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
+                  <label className="font-semibold text-[#6e5543]">{t('SL Tồn kho (tính % lỗi)', 'Stock Qty (for defect %)')}</label>
+                  <NumberInput min={0} value={newQc.stock_qty} onChange={v => setNewQc({ ...newQc, stock_qty: v })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Dự kiến xuất trả xưởng</label>
-                  <input value={newQc.est_out} onChange={e => setNewQc({ ...newQc, est_out: e.target.value })} placeholder="dd/mm hoặc TBU" className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
+                  <label className="font-semibold text-[#6e5543]">{t('Dự kiến xuất trả xưởng', 'Est. Return Dispatch')}</label>
+                  <input value={newQc.est_out} onChange={e => setNewQc({ ...newQc, est_out: e.target.value })} placeholder="dd/mm or TBU" className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
                 </div>
                 <div>
-                  <label className="font-semibold text-[#6e5543]">Dự kiến xưởng trả về</label>
-                  <input value={newQc.est_in} onChange={e => setNewQc({ ...newQc, est_in: e.target.value })} placeholder="dd/mm hoặc TBU" className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
+                  <label className="font-semibold text-[#6e5543]">{t('Dự kiến xưởng trả về', 'Est. Factory Restock')}</label>
+                  <input value={newQc.est_in} onChange={e => setNewQc({ ...newQc, est_in: e.target.value })} placeholder="dd/mm or TBU" className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
                 </div>
               </div>
             </div>
             <div className="px-5 py-3 bg-[#F8F4EC] border-t border-[#E6DDD1] flex justify-end gap-2">
-              <button type="button" onClick={() => setShowNewQc(false)} className="px-4 py-2 rounded-lg border border-[#D6BCA5] text-xs cursor-pointer">Hủy</button>
-              <button type="submit" className="px-5 py-2 rounded-lg bg-[#9A2B26] text-white text-xs font-semibold cursor-pointer">Lưu lô QC</button>
+              <button type="button" onClick={() => setShowNewQc(false)} className="px-4 py-2 rounded-lg border border-[#D6BCA5] text-xs cursor-pointer">{t('Hủy', 'Cancel')}</button>
+              <button type="submit" className="px-5 py-2 rounded-lg bg-[#9A2B26] text-white text-xs font-semibold cursor-pointer">{t('Lưu lô QC', 'Save QC Lot')}</button>
             </div>
           </form>
         </div>
@@ -1029,7 +1037,7 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
             initial={activeBm03}
             readOnly={!canUpdateTicketOrLog}
             onClose={() => setActiveBm03(null)}
-            onSaved={() => { onToast('Đã lưu Biên bản kiểm định & thu hồi BM-03!'); refreshTabs('bm03', 'warranty'); }}
+            onSaved={() => { onToast(t('Đã lưu Biên bản kiểm định & thu hồi BM-03!', 'Saved Technical Inspection Form BM-03!')); refreshTabs('bm03', 'warranty'); }}
             onPrint={doc => onPrint({ type: 'BM03', data: doc })}
           />
         )}

@@ -3,21 +3,24 @@ import {
   Activity, Check, Clock, Copy, Database, Download, HardDrive, ShieldCheck, X
 } from 'lucide-react';
 import { apiDownload, apiGet, fmtNum } from '../api';
+import { useI18n } from '../i18n';
 
 interface Props {
   onClose: () => void;
   onToast: (msg: string, tone?: 'ok' | 'err') => void;
 }
 
-function formatUptime(sec: number): string {
+function formatUptime(sec: number, lang: 'vi' | 'en'): string {
   if (!sec || sec < 60) return `${sec || 0}s`;
   const h = Math.floor(sec / 3600);
   const m = Math.floor((sec % 3600) / 60);
+  if (lang === 'en') return h > 0 ? `${h}h ${m}m` : `${m}m`;
   if (h > 0) return `${h} giờ ${m} phút`;
   return `${m} phút`;
 }
 
 export default function BackupHealthModal({ onClose, onToast }: Props) {
+  const { lang, t } = useI18n();
   const [status, setStatus] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [downloading, setDownloading] = useState<'full' | 'lite' | null>(null);
@@ -80,8 +83,8 @@ export default function BackupHealthModal({ onClose, onToast }: Props) {
           <div className="flex items-center gap-2.5">
             <Database className="w-5 h-5 text-[#D6BCA5]" />
             <div>
-              <div className="font-bold text-sm">Sao Lưu Dữ Liệu & Sức Khỏe Hệ Thống ($0 Cloud)</div>
-              <div className="text-[11px] text-[#D6BCA5]">Chủ quyền dữ liệu 100% • Giám sát RAM Render Free (512 MB) • Chống Cold Start</div>
+              <div className="font-bold text-sm">{t('Sao Lưu Dữ Liệu & Sức Khỏe Hệ Thống ($0 Cloud)', 'Database Backup & System Health ($0 Cloud)')}</div>
+              <div className="text-[11px] text-[#D6BCA5]">{t('Chủ quyền dữ liệu 100% • Giám sát RAM Render Free (512 MB) • Chống Cold Start', '100% Data Ownership • Render Free RAM Monitor (512 MB) • Anti Cold-Start')}</div>
             </div>
           </div>
           <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/15 cursor-pointer">
@@ -91,27 +94,27 @@ export default function BackupHealthModal({ onClose, onToast }: Props) {
 
         <div className="p-5 overflow-y-auto space-y-5 text-xs">
           {loading || !status ? (
-            <div className="py-8 text-center text-[#6e5543]">Đang kiểm tra trạng thái hệ thống & cơ sở dữ liệu...</div>
+            <div className="py-8 text-center text-[#6e5543]">{t('Đang kiểm tra trạng thái hệ thống & cơ sở dữ liệu...', 'Checking system & database status...')}</div>
           ) : (
             <>
               {/* System Health KPIs */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="p-3.5 rounded-xl bg-[#FAF7F2] border border-[#E6DDD1]">
                   <div className="flex items-center justify-between text-[#6e5543]">
-                    <span>Cơ sở dữ liệu</span>
+                    <span>{t('Cơ sở dữ liệu', 'Database')}</span>
                     <ShieldCheck className="w-4 h-4 text-[#234E36]" />
                   </div>
                   <div className="font-bold text-sm text-[#3B281A] mt-1">
                     {status.mode === 'turso-cloud' ? 'Turso Cloud ($0)' : 'Local SQLite'}
                   </div>
                   <div className="text-[11px] text-[#6e5543] mt-0.5">
-                    Tổng: <strong>{fmtNum(status.total_rows)}</strong> bản ghi
+                    {t('Tổng:', 'Total:')} <strong>{fmtNum(status.total_rows)}</strong> {t('bản ghi', 'rows')}
                   </div>
                 </div>
 
                 <div className="p-3.5 rounded-xl bg-[#FAF7F2] border border-[#E6DDD1]">
                   <div className="flex items-center justify-between text-[#6e5543]">
-                    <span>RAM máy chủ (RSS)</span>
+                    <span>{t('RAM máy chủ (RSS)', 'Server RAM (RSS)')}</span>
                     <HardDrive className={`w-4 h-4 ${ramPct > 80 ? 'text-[#9A2B26]' : 'text-[#224B85]'}`} />
                   </div>
                   <div className="font-bold text-sm text-[#3B281A] mt-1">
@@ -127,11 +130,11 @@ export default function BackupHealthModal({ onClose, onToast }: Props) {
 
                 <div className="p-3.5 rounded-xl bg-[#FAF7F2] border border-[#E6DDD1]">
                   <div className="flex items-center justify-between text-[#6e5543]">
-                    <span>Thời gian hoạt động</span>
+                    <span>{t('Thời gian hoạt động', 'Uptime')}</span>
                     <Activity className="w-4 h-4 text-[#234E36]" />
                   </div>
-                  <div className="font-bold text-sm text-[#3B281A] mt-1">{formatUptime(status.uptime_s)}</div>
-                  <div className="text-[11px] text-[#6e5543] mt-0.5">Giờ VN: {status.vn_time}</div>
+                  <div className="font-bold text-sm text-[#3B281A] mt-1">{formatUptime(status.uptime_s, lang)}</div>
+                  <div className="text-[11px] text-[#6e5543] mt-0.5">{t('Giờ VN:', 'VN Time:')} {status.vn_time}</div>
                 </div>
               </div>
 
@@ -139,9 +142,12 @@ export default function BackupHealthModal({ onClose, onToast }: Props) {
               <div className="p-4 rounded-xl bg-emerald-50/60 border border-[#234E36]/30 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div className="font-bold text-sm text-[#234E36]">Sao Lưu Toàn Bộ Dữ Liệu Về Máy / Google Drive Nội Bộ</div>
+                    <div className="font-bold text-sm text-[#234E36]">{t('Sao Lưu Toàn Bộ Dữ Liệu Về Máy / Google Drive Nội Bộ', 'Export Full Database Snapshot')}</div>
                     <div className="text-[11px] text-[#4a392d] mt-0.5">
-                      Xuất 100% các bảng nghiệp vụ ra file JSON (đã nén Gzip khi tải, tự ẩn mã băm mật khẩu để đảm bảo an toàn). Khuyến nghị lưu 1 bản mỗi cuối tháng.
+                      {t(
+                        'Xuất 100% các bảng nghiệp vụ ra file JSON (đã nén Gzip khi tải, tự ẩn mã băm mật khẩu để đảm bảo an toàn). Khuyến nghị lưu 1 bản mỗi cuối tháng.',
+                        'Exports 100% of operational tables as gzipped JSON (password hashes redacted). Recommended at month-end.'
+                      )}
                     </div>
                   </div>
                 </div>
@@ -150,7 +156,7 @@ export default function BackupHealthModal({ onClose, onToast }: Props) {
                   <div className="text-[11px] text-[#234E36] flex items-center gap-1.5 bg-white/80 px-2.5 py-1.5 rounded-lg border border-emerald-200">
                     <Clock className="w-3.5 h-3.5 shrink-0" />
                     <span>
-                      Sao lưu gần nhất: <strong>{status.last_backup.created_at}</strong> bởi <strong>{status.last_backup.user_name}</strong>
+                      {t('Sao lưu gần nhất:', 'Last backup:')} <strong>{status.last_backup.created_at}</strong> — <strong>{status.last_backup.user_name}</strong>
                     </span>
                   </div>
                 )}
@@ -162,7 +168,7 @@ export default function BackupHealthModal({ onClose, onToast }: Props) {
                     className="px-4 py-2 rounded-lg bg-[#234E36] text-white font-semibold flex items-center gap-1.5 hover:bg-[#1b3d2a] cursor-pointer disabled:opacity-60"
                   >
                     <Download className="w-4 h-4" />
-                    {downloading === 'full' ? 'Đang đóng gói...' : 'Tải Backup Đầy Đủ (kèm ảnh & chữ ký)'}
+                    {downloading === 'full' ? t('Đang đóng gói...', 'Packaging...') : t('Tải Backup Đầy Đủ (kèm ảnh & chữ ký)', 'Download Full Backup (incl. photos & signatures)')}
                   </button>
                   <button
                     disabled={downloading !== null}
@@ -170,16 +176,19 @@ export default function BackupHealthModal({ onClose, onToast }: Props) {
                     className="px-3.5 py-2 rounded-lg bg-white border border-[#234E36] text-[#234E36] font-semibold flex items-center gap-1.5 hover:bg-emerald-50 cursor-pointer disabled:opacity-60"
                   >
                     <Download className="w-4 h-4" />
-                    {downloading === 'lite' ? 'Đang đóng gói...' : 'Tải Backup Nhanh (không ảnh Base64)'}
+                    {downloading === 'lite' ? t('Đang đóng gói...', 'Packaging...') : t('Tải Backup Nhanh (không ảnh Base64)', 'Download Lite Backup (no Base64 media)')}
                   </button>
                 </div>
               </div>
 
               {/* Free Cold-Start Keep-Alive Setup Box */}
               <div className="p-4 rounded-xl bg-[#FAF7F2] border border-[#D6BCA5] space-y-2.5">
-                <div className="font-bold text-sm text-[#3B281A]">Khử Cold Start Render Free ($0) Trong Giờ Hành Chính (08:00–20:00)</div>
+                <div className="font-bold text-sm text-[#3B281A]">{t('Khử Cold Start Render Free ($0) Trong Giờ Hành Chính (08:00–20:00)', 'Keep-Alive URL for Render Free ($0, 08:00–20:00 GMT+7)')}</div>
                 <p className="text-[11px] text-[#6e5543]">
-                  Dùng dịch vụ miễn phí <strong>cron-job.org</strong> gọi URL bên dưới mỗi <strong>10 phút</strong> từ 08:00 đến 20:00 (GMT+7). Endpoint <code>/api/health</code> không truy vấn DB nên tiêu tốn <strong>0 lượt đọc Turso</strong> và giữ KTV 4G mở app tức thì không phải chờ 50 giây:
+                  {t(
+                    'Dùng cron-job.org gọi URL bên dưới mỗi 10 phút để giữ app phản hồi tức thì mà không tốn lượt đọc Turso:',
+                    'Ping the /api/health URL below every 10 minutes via cron-job.org (0 DB reads) to eliminate cold starts:'
+                  )}
                 </p>
                 <div className="flex items-center gap-2">
                   <code className="flex-1 px-3 py-1.5 rounded-lg bg-white border border-[#E6DDD1] font-mono text-[11px] text-[#224B85] truncate">
@@ -189,19 +198,19 @@ export default function BackupHealthModal({ onClose, onToast }: Props) {
                     onClick={copyHealthUrl}
                     className="px-3 py-1.5 rounded-lg bg-[#3B281A] text-white font-semibold flex items-center gap-1 hover:bg-[#563C28] cursor-pointer shrink-0"
                   >
-                    {copiedUrl ? <><Check className="w-3.5 h-3.5" /> Đã copy</> : <><Copy className="w-3.5 h-3.5" /> Copy URL</>}
+                    {copiedUrl ? <><Check className="w-3.5 h-3.5" /> {t('Đã copy', 'Copied')}</> : <><Copy className="w-3.5 h-3.5" /> Copy URL</>}
                   </button>
                 </div>
               </div>
 
               {/* Row Counts Breakdown */}
               <div>
-                <div className="font-bold text-[#3B281A] mb-2">Chi Tiết Số Bản Ghi Theo Bảng Dữ Liệu</div>
+                <div className="font-bold text-[#3B281A] mb-2">{t('Chi Tiết Số Bản Ghi Theo Bảng Dữ Liệu', 'Row Count Breakdown by Table')}</div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {status.tables.map((t: any) => (
-                    <div key={t.table} className="px-2.5 py-2 rounded-lg border border-[#EFE7DC] bg-white flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-[#6e5543] truncate" title={t.table}>{t.label}</span>
-                      <span className="font-bold text-[#3B281A] shrink-0">{fmtNum(t.rows)}</span>
+                  {status.tables.map((tbl: any) => (
+                    <div key={tbl.table} className="px-2.5 py-2 rounded-lg border border-[#EFE7DC] bg-white flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-[#6e5543] truncate" title={tbl.table}>{tbl.label}</span>
+                      <span className="font-bold text-[#3B281A] shrink-0">{fmtNum(tbl.rows)}</span>
                     </div>
                   ))}
                 </div>

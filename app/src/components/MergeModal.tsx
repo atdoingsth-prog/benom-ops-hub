@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { CheckCircle2, GitMerge, Info, Search, X } from 'lucide-react';
 import { apiSend, fmtVnd } from '../api';
+import { useI18n } from '../i18n';
 
 interface Props {
   mode: '3pl' | 'orders';
@@ -21,6 +22,7 @@ export default function MergeModal({
   onMerged,
   onToast,
 }: Props) {
+  const { t } = useI18n();
   const getKey = (r: any) => (mode === '3pl' ? String(r.slip_no) : String(r.id));
   const getCode = (r: any) => (mode === '3pl' ? String(r.slip_no) : String(r.invoice_no));
   const getCustomer = (r: any) => (mode === '3pl' ? String(r.linked_customer_name || '') : String(r.customer_name || ''));
@@ -160,10 +162,10 @@ export default function MergeModal({
           <div>
             <div className="font-bold text-sm flex items-center gap-1.5">
               <GitMerge className="w-4 h-4 text-[#D6BCA5]" />
-              Gộp Đơn Hàng / Hóa Đơn POS ({mode === '3pl' ? 'Báo cáo 3PL' : 'Điều phối & BM-01'})
+              {t('Gộp Đơn Hàng / Hóa Đơn POS', 'Merge Orders / POS Invoices')} ({mode === '3pl' ? t('Báo cáo 3PL', '3PL Report') : t('Điều phối & BM-01', 'Dispatch & BM-01')})
             </div>
             <div className="text-[11px] text-[#D6BCA5] mt-0.5">
-              Dùng khi Sales tách bill thu phí ship/lắp đặt riêng hoặc khách mua thêm hàng nhưng giao chung 1 chuyến / 1 mã vận đơn.
+              {t('Dùng khi Sales tách bill thu phí ship/lắp đặt riêng hoặc khách mua thêm hàng nhưng giao chung 1 chuyến / 1 mã vận đơn.', 'Use when Sales splits shipping/install fees onto a separate bill or a customer adds items delivered on 1 trip / AWB.')}
             </div>
           </div>
           <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/15 cursor-pointer">
@@ -177,13 +179,13 @@ export default function MergeModal({
             {/* Column 1: Pick Master */}
             <div className="rounded-xl border border-[#D6BCA5] overflow-hidden flex flex-col">
               <div className="px-3.5 py-2.5 bg-[#F8F4EC] border-b border-[#E6DDD1]">
-                <div className="font-bold text-[#3B281A]">1. Chọn Đơn Chính (Giữ lại làm Master)</div>
+                <div className="font-bold text-[#3B281A]">{t('1. Chọn Đơn Chính (Giữ lại làm Master)', '1. Select Primary Order (Master)')}</div>
                 <div className="relative mt-1.5">
                   <Search className="w-3.5 h-3.5 text-[#6e5543] absolute left-2.5 top-2" />
                   <input
                     value={masterSearch}
                     onChange={e => setMasterSearch(e.target.value)}
-                    placeholder="Tìm số bill, khách hàng, sản phẩm..."
+                    placeholder={t('Tìm số bill, khách hàng, sản phẩm...', 'Search invoice, customer, product...')}
                     className="w-full pl-8 pr-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs"
                   />
                 </div>
@@ -214,7 +216,7 @@ export default function MergeModal({
                   );
                 })}
                 {filteredMasters.length === 0 && (
-                  <div className="p-4 text-center text-[#6e5543]">Không tìm thấy hóa đơn phù hợp.</div>
+                  <div className="p-4 text-center text-[#6e5543]">{t('Không tìm thấy hóa đơn phù hợp.', 'No matching invoices found.')}</div>
                 )}
               </div>
             </div>
@@ -223,14 +225,14 @@ export default function MergeModal({
             <div className="rounded-xl border border-purple-200 overflow-hidden flex flex-col">
               <div className="px-3.5 py-2.5 bg-purple-50 border-b border-purple-200">
                 <div className="font-bold text-purple-950">
-                  2. Chọn Đơn Phụ Cần Gộp Vào ({selectedChildren.length} đã chọn)
+                  {t('2. Chọn Đơn Phụ Cần Gộp Vào', '2. Select Secondary Orders to Merge')} ({selectedChildren.length} {t('đã chọn', 'selected')})
                 </div>
                 <div className="relative mt-1.5">
                   <Search className="w-3.5 h-3.5 text-purple-700 absolute left-2.5 top-2" />
                   <input
                     value={childSearch}
                     onChange={e => setChildSearch(e.target.value)}
-                    placeholder="Tìm bill thu phí ship / bill mua thêm..."
+                    placeholder={t('Tìm bill thu phí ship / bill mua thêm...', 'Search fee bill / add-on order...')}
                     className="w-full pl-8 pr-2.5 py-1.5 rounded-lg border border-purple-200 bg-white text-xs"
                   />
                 </div>
@@ -260,15 +262,15 @@ export default function MergeModal({
                         <div className="flex flex-wrap items-center justify-between gap-1">
                           <span className="font-mono font-bold text-[#3B281A]">{getCode(r)}</span>
                           <div className="flex flex-wrap gap-1">
-                            {noteMatch && <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-[#234E36] text-[9px] font-bold">Ghi chú trỏ ĐH chính</span>}
-                            {sameTrk && <span className="px-1.5 py-0.5 rounded bg-blue-100 text-[#224B85] text-[9px] font-bold">Chung mã vận đơn</span>}
-                            {isFeeBill && <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[9px] font-bold">Bill thu phí</span>}
+                            {noteMatch && <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-[#234E36] text-[9px] font-bold">{t('Ghi chú trỏ ĐH chính', 'Note refs master')}</span>}
+                            {sameTrk && <span className="px-1.5 py-0.5 rounded bg-blue-100 text-[#224B85] text-[9px] font-bold">{t('Chung mã vận đơn', 'Same AWB')}</span>}
+                            {isFeeBill && <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[9px] font-bold">{t('Bill thu phí', 'Fee bill')}</span>}
                           </div>
                         </div>
                         <div className="text-[10px] text-[#6e5543]">
                           {mode === '3pl'
-                            ? `Sales: ${fmtVnd(r.net_sales_excl_tax)} • Giao: ${fmtVnd(r.delivery_cust_pay)} • Lắp: ${fmtVnd(r.install_cust_pay)}`
-                            : `${getCustomer(r)} • Phí KH: ${fmtVnd(r.customer_paid_fee)} • ${(r.items || []).length} SP`}
+                            ? `Sales: ${fmtVnd(r.net_sales_excl_tax)} • ${t('Giao:', 'Deliv.:')} ${fmtVnd(r.delivery_cust_pay)} • ${t('Lắp:', 'Inst.:')} ${fmtVnd(r.install_cust_pay)}`
+                            : `${getCustomer(r)} • ${t('Phí KH:', 'Cust. Fee:')} ${fmtVnd(r.customer_paid_fee)} • ${(r.items || []).length} ${t('SP', 'items')}`}
                         </div>
                         {(getSummary(r) || getNote(r)) && (
                           <div className="text-[10px] text-[#3B281A] truncate">
@@ -287,7 +289,7 @@ export default function MergeModal({
           {masterRow && selectedChildren.length > 0 && preview && (
             <div className="rounded-xl bg-[#FAF7F2] border border-[#3B281A]/30 p-3.5 space-y-2">
               <div className="font-bold text-[#3B281A] flex items-center justify-between gap-2">
-                <span>Xem trước kết quả sau khi gộp ({preview.totalBills} hóa đơn → 1 chuyến giao)</span>
+                <span>{t(`Xem trước kết quả sau khi gộp (${preview.totalBills} hóa đơn → 1 chuyến giao)`, `Consolidated Preview (${preview.totalBills} invoices → 1 trip)`)}</span>
                 <span className="font-mono text-[11px] text-purple-800">
                   {getCode(masterRow)} + {selectedChildren.map(getCode).join(', ')}
                 </span>
@@ -295,34 +297,34 @@ export default function MergeModal({
               {mode === '3pl' ? (
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
                   <div className="p-2 rounded-lg bg-white border border-[#E6DDD1]">
-                    <div className="text-[10px] text-[#6e5543]">Tổng Net Sales</div>
+                    <div className="text-[10px] text-[#6e5543]">{t('Tổng Net Sales', 'Total Net Sales')}</div>
                     <div className="font-bold text-[#224B85]">{fmtVnd((preview as any).sumSales)}</div>
                   </div>
                   <div className="p-2 rounded-lg bg-white border border-[#E6DDD1]">
-                    <div className="text-[10px] text-[#6e5543]">Tổng Delivery Cust.</div>
+                    <div className="text-[10px] text-[#6e5543]">{t('Tổng Delivery Cust.', 'Total Deliv. Paid')}</div>
                     <div className="font-bold text-[#234E36]">{fmtVnd((preview as any).sumDel)}</div>
                   </div>
                   <div className="p-2 rounded-lg bg-white border border-[#E6DDD1]">
-                    <div className="text-[10px] text-[#6e5543]">Tổng Install Cust.</div>
+                    <div className="text-[10px] text-[#6e5543]">{t('Tổng Install Cust.', 'Total Inst. Paid')}</div>
                     <div className="font-bold text-[#3B281A]">{fmtVnd((preview as any).sumInst)}</div>
                   </div>
                   <div className="p-2 rounded-lg bg-white border border-[#E6DDD1]">
-                    <div className="text-[10px] text-[#6e5543]">Tổng Fee 3PL</div>
+                    <div className="text-[10px] text-[#6e5543]">{t('Tổng Fee 3PL', 'Total 3PL Fee')}</div>
                     <div className="font-bold text-[#9A2B26]">{fmtVnd((preview as any).sumFee)}</div>
                   </div>
                 </div>
               ) : (
                 <div className="grid grid-cols-3 gap-2 text-center">
                   <div className="p-2 rounded-lg bg-white border border-[#E6DDD1]">
-                    <div className="text-[10px] text-[#6e5543]">Tổng dòng SP sau gộp</div>
-                    <div className="font-bold text-[#3B281A]">{(preview as any).totalItems} dòng</div>
+                    <div className="text-[10px] text-[#6e5543]">{t('Tổng dòng SP sau gộp', 'Total Item Lines')}</div>
+                    <div className="font-bold text-[#3B281A]">{(preview as any).totalItems} {t('dòng', 'lines')}</div>
                   </div>
                   <div className="p-2 rounded-lg bg-white border border-[#E6DDD1]">
-                    <div className="text-[10px] text-[#6e5543]">Tổng phí khách đóng</div>
+                    <div className="text-[10px] text-[#6e5543]">{t('Tổng phí khách đóng', 'Total Customer Paid')}</div>
                     <div className="font-bold text-[#234E36]">{fmtVnd((preview as any).sumCust)}</div>
                   </div>
                   <div className="p-2 rounded-lg bg-white border border-[#E6DDD1]">
-                    <div className="text-[10px] text-[#6e5543]">Phí 3PL chuyến giao</div>
+                    <div className="text-[10px] text-[#6e5543]">{t('Phí 3PL chuyến giao', 'Trip 3PL Fee')}</div>
                     <div className="font-bold text-[#9A2B26]">{fmtVnd((preview as any).sumFee)}</div>
                   </div>
                 </div>
@@ -339,11 +341,11 @@ export default function MergeModal({
                 onChange={e => setSyncBoth(e.target.checked)}
                 className="accent-[#3B281A]"
               />
-              <span>Tự động đồng bộ gộp cả Điều phối & Báo cáo 3PL (khuyên dùng)</span>
+              <span>{t('Tự động đồng bộ gộp cả Điều phối & Báo cáo 3PL (khuyên dùng)', 'Auto-sync merge across Dispatch & 3PL Reports (recommended)')}</span>
             </label>
             <div className="text-[11px] text-[#6e5543] flex items-center gap-1">
               <Info className="w-3.5 h-3.5 text-[#224B85] shrink-0" />
-              Không xóa bill POS gốc — có thể bấm <strong>Tách đơn</strong> lại bất cứ lúc nào.
+              {t('Không xóa bill POS gốc — có thể bấm Tách đơn lại bất cứ lúc nào.', 'Preserves original POS bills — can be unmerged anytime.')}
             </div>
           </div>
         </div>
@@ -351,7 +353,7 @@ export default function MergeModal({
         {/* Footer */}
         <div className="px-5 py-3 bg-[#F8F4EC] border-t border-[#E6DDD1] flex justify-end gap-2 shrink-0">
           <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg border border-[#D6BCA5] bg-white text-xs cursor-pointer">
-            Hủy
+            {t('Hủy', 'Cancel')}
           </button>
           <button
             type="button"
@@ -360,7 +362,7 @@ export default function MergeModal({
             className="px-5 py-2 rounded-lg bg-[#3B281A] text-white text-xs font-semibold hover:bg-[#563C28] cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50"
           >
             <CheckCircle2 className="w-4 h-4" />
-            {submitting ? 'Đang gộp...' : `Xác nhận gộp ${selectedChildren.length || ''} đơn`}
+            {submitting ? t('Đang gộp...', 'Merging...') : `${t('Xác nhận gộp', 'Confirm Merge')} ${selectedChildren.length || ''}`}
           </button>
         </div>
       </div>

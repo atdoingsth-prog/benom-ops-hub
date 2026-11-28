@@ -3,6 +3,7 @@ import {
   AlertTriangle, Calendar, CheckCircle2, Edit3, MapPin, Phone, Users
 } from 'lucide-react';
 import { AuthUser } from '../api';
+import { useI18n } from '../i18n';
 
 // Extract HCMC / Binh Duong district for smart route clustering (TASK-15)
 export function extractDistrict(address: string, region: string): string {
@@ -63,6 +64,7 @@ export default function KtvFieldBoard({
   onEditOrder,
   onOpenHandover,
 }: KtvFieldProps) {
+  const { t } = useI18n();
   const todayIso = getVnTodayIso();
   const [onlyMine, setOnlyMine] = useState(false);
   const [ktvFilterMode, setKtvFilterMode] = useState<'pending' | 'all_recent'>('pending');
@@ -97,8 +99,8 @@ export default function KtvFieldBoard({
       <div className="space-y-4">
         <div className="bg-white rounded-xl p-4 border border-[#E6DDD1] flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div className="font-bold text-sm text-[#3B281A]">Bảng Việc Hiện Trường KTV (Tối ưu 4G Mobile)</div>
-            <div className="text-[11px] text-[#6e5543]">1 chạm gọi khách, dẫn đường Google Maps, xem nhanh HDLR/HDBQ & ký biên bản BM-01/BM-05.</div>
+            <div className="font-bold text-sm text-[#3B281A]">{t('Bảng Việc Hiện Trường KTV (Tối ưu 4G Mobile)', 'Field Tech Job Board (4G Mobile Optimized)')}</div>
+            <div className="text-[11px] text-[#6e5543]">{t('1 chạm gọi khách, dẫn đường Google Maps, xem nhanh HDLR/HDBQ & ký biên bản BM-01/BM-05.', '1-tap call customer, Google Maps directions, view assembly guides & sign BM-01/BM-05.')}</div>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <div className="flex bg-[#EFE7DC] p-0.5 rounded-lg">
@@ -106,25 +108,25 @@ export default function KtvFieldBoard({
                 onClick={() => setKtvFilterMode('pending')}
                 className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${ktvFilterMode === 'pending' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
               >
-                Chưa hoàn tất
+                {t('Chưa hoàn tất', 'Pending')}
               </button>
               <button
                 onClick={() => setKtvFilterMode('all_recent')}
                 className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${ktvFilterMode === 'all_recent' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
               >
-                Tất cả gần đây
+                {t('Tất cả gần đây', 'All Recent')}
               </button>
             </div>
             <label className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] border border-[#D6BCA5] font-semibold cursor-pointer">
               <input type="checkbox" checked={onlyMine} onChange={e => setOnlyMine(e.target.checked)} className="accent-[#3B281A]" />
-              Chỉ việc của tôi
+              {t('Chỉ việc của tôi', 'My Jobs Only')}
             </label>
           </div>
         </div>
 
         {fieldJobs.length === 0 ? (
           <div className="bg-white rounded-xl p-10 text-center text-xs text-[#6e5543] border border-[#E6DDD1]">
-            Tuyệt vời! Hiện không còn đơn giao lắp tồn đọng nào theo bộ lọc này. (Bấm "Tất cả gần đây" để xem lịch sử).
+            {t('Tuyệt vời! Hiện không còn đơn giao lắp tồn đọng nào theo bộ lọc này. (Bấm "Tất cả gần đây" để xem lịch sử).', 'All caught up! No pending installation jobs match this filter. Click "All Recent" to view history.')}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -139,19 +141,19 @@ export default function KtvFieldBoard({
                       <div className="flex items-center gap-1.5">
                         <span className="px-2 py-0.5 rounded bg-[#3B281A] text-white text-[10px] font-bold font-mono">{o.invoice_no}</span>
                         <span className="px-2 py-0.5 rounded bg-blue-50 text-[#224B85] text-[10px] font-bold">{district}</span>
-                        {isToday && <span className="px-2 py-0.5 rounded bg-emerald-100 text-[#234E36] text-[10px] font-bold">HÔM NAY</span>}
+                        {isToday && <span className="px-2 py-0.5 rounded bg-emerald-100 text-[#234E36] text-[10px] font-bold">{t('HÔM NAY', 'TODAY')}</span>}
                       </div>
                       <span className="text-[11px] font-semibold text-[#6e5543]">{o.delivery_date || o.order_date}</span>
                     </div>
 
                     <div>
                       <div className="font-bold text-base text-[#3B281A]">{o.customer_name}</div>
-                      <div className="text-xs text-[#6e5543]">{o.address || 'Chưa cập nhật địa chỉ'}</div>
+                      <div className="text-xs text-[#6e5543]">{o.address || t('Chưa cập nhật địa chỉ', 'No address yet')}</div>
                     </div>
 
                     <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
-                      {o.requires_two_ktv && <span className="px-2 py-0.5 rounded bg-red-100 text-[#9A2B26]">⚠ HÀNG ≥ 25 KG (2 KTV)</span>}
-                      {o.is_stairs ? <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900">🪜 THANG BỘ (K_Floor 1.2x)</span> : null}
+                      {o.requires_two_ktv && <span className="px-2 py-0.5 rounded bg-red-100 text-[#9A2B26]">{t('⚠ HÀNG ≥ 25 KG (2 KTV)', '⚠ HEAVY ≥ 25 KG (2 TECHS)')}</span>}
+                      {o.is_stairs ? <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900">{t('🪜 THANG BỘ (K_Floor 1.2x)', '🪜 STAIRS (1.2x)')}</span> : null}
                       {o.distance_km > 0 && <span className="px-2 py-0.5 rounded bg-[#F8F4EC] text-[#3B281A]">{o.distance_km} km</span>}
                     </div>
 
@@ -163,7 +165,7 @@ export default function KtvFieldBoard({
                         </div>
                       ))}
                       <div className="text-[11px] text-[#6e5543] pt-1 border-t border-[#EFE7DC]">
-                        <strong>KTV:</strong> {(o.ktvs || []).map((k: any) => k.name).join(', ') || 'Chưa phân công'}
+                        <strong>{t('KTV:', 'Techs:')}</strong> {(o.ktvs || []).map((k: any) => k.name).join(', ') || t('Chưa phân công', 'Unassigned')}
                       </div>
                     </div>
                   </div>
@@ -175,10 +177,10 @@ export default function KtvFieldBoard({
                         href={`tel:${String(o.customer_phone).replace(/[^\d+]/g, '')}`}
                         className="py-2.5 rounded-xl bg-[#F8F4EC] border border-[#D6BCA5] text-[#3B281A] text-xs font-bold flex items-center justify-center gap-1 hover:bg-[#EFE7DC]"
                       >
-                        <Phone className="w-3.5 h-3.5 text-[#234E36]" /> Gọi
+                        <Phone className="w-3.5 h-3.5 text-[#234E36]" /> {t('Gọi', 'Call')}
                       </a>
                     ) : (
-                      <span className="py-2.5 rounded-xl bg-gray-50 text-gray-400 text-xs text-center">No SĐT</span>
+                      <span className="py-2.5 rounded-xl bg-gray-50 text-gray-400 text-xs text-center">{t('No SĐT', 'No Phone')}</span>
                     )}
 
                     {o.address ? (
@@ -199,7 +201,7 @@ export default function KtvFieldBoard({
                         onClick={() => onOpenHandover(o)}
                         className="py-2.5 rounded-xl bg-[#234E36] text-white text-xs font-bold flex items-center justify-center gap-1 hover:bg-[#1b3d2a] cursor-pointer"
                       >
-                        <CheckCircle2 className="w-3.5 h-3.5" /> {ho ? 'Ký BB' : '+ Ký BB'}
+                        <CheckCircle2 className="w-3.5 h-3.5" /> {ho ? t('Ký BB', 'Sign') : t('+ Ký BB', '+ Sign')}
                       </button>
                     ) : (
                       <span className="py-2.5 rounded-xl bg-gray-50 text-gray-500 text-xs text-center">{o.status}</span>
@@ -245,9 +247,9 @@ export default function KtvFieldBoard({
       <div className="bg-white rounded-xl p-4 border border-[#E6DDD1] flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="font-bold text-sm text-[#3B281A] flex items-center gap-1.5">
-            <Calendar className="w-4 h-4 text-[#224B85]" /> Lịch Điều Phối KTV Theo Ngày & Gom Tuyến Quận (TP.HCM)
+            <Calendar className="w-4 h-4 text-[#224B85]" /> {t('Lịch Điều Phối KTV Theo Ngày & Gom Tuyến Quận (TP.HCM)', 'Daily Tech Schedule & District Route Clustering')}
           </div>
-          <div className="text-[11px] text-[#6e5543]">Phát hiện quá tải KTV (≥ 3 đơn/ngày), đơn ≥ 25 kg thiếu 2 KTV, và tự động nhóm đơn cùng quận để tiết kiệm cự ly.</div>
+          <div className="text-[11px] text-[#6e5543]">{t('Phát hiện quá tải KTV (≥ 3 đơn/ngày), đơn ≥ 25 kg thiếu 2 KTV, và tự động nhóm đơn cùng quận để tiết kiệm cự ly.', 'Flags overloaded techs (>= 3 jobs/day), >= 25 kg orders understaffed (< 2 techs), and groups stops by district.')}</div>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <input
@@ -261,9 +263,9 @@ export default function KtvFieldBoard({
             onChange={e => setSelectedDate(e.target.value)}
             className="px-3 py-1.5 rounded-lg border border-[#D6BCA5] bg-white font-semibold"
           >
-            {!availableDates.includes(focusDate) && <option value={focusDate}>{focusDate} (0 đơn)</option>}
+            {!availableDates.includes(focusDate) && <option value={focusDate}>{focusDate} (0)</option>}
             {availableDates.slice(0, 20).map(d => (
-              <option key={d} value={d}>{d}{d === todayIso ? ' (Hôm nay)' : ''}</option>
+              <option key={d} value={d}>{d}{d === todayIso ? ` (${t('Hôm nay', 'Today')})` : ''}</option>
             ))}
           </select>
         </div>
@@ -275,13 +277,13 @@ export default function KtvFieldBoard({
           {overloadedKtvs.map(([ktv, arr]) => (
             <div key={ktv} className="p-3 rounded-xl bg-amber-50 border border-amber-400 text-amber-950 flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-              <span><strong>Cảnh báo quá tải KTV:</strong> <strong>{ktv}</strong> đang có <strong>{arr.length} đơn lắp đặt</strong> trong ngày {focusDate} — cân nhắc san tải sang KTV hỗ trợ!</span>
+              <span><strong>{t('Cảnh báo quá tải KTV:', 'Tech Overload Alert:')}</strong> <strong>{ktv}</strong> {t(`đang có ${arr.length} đơn lắp đặt trong ngày ${focusDate} — cân nhắc san tải sang KTV hỗ trợ!`, `has ${arr.length} jobs on ${focusDate} — consider rebalancing!`)}</span>
             </div>
           ))}
           {understaffedHeavy.map(o => (
             <div key={o.id} className="p-3 rounded-xl bg-red-50 border border-[#9A2B26] text-[#9A2B26] flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span><strong>Thiếu KTV an toàn (≥ 25 kg):</strong> Đơn <strong>{o.invoice_no}</strong> ({o.customer_name}) mới gán {o.ktvs?.length || 0} KTV!</span>
+              <span><strong>{t('Thiếu KTV an toàn (≥ 25 kg):', 'Safety Lock (≥ 25 kg):')}</strong> {t(`Đơn ${o.invoice_no} (${o.customer_name}) mới gán ${o.ktvs?.length || 0} KTV!`, `Order ${o.invoice_no} (${o.customer_name}) only has ${o.ktvs?.length || 0} tech(s)!`)}</span>
             </div>
           ))}
         </div>
@@ -289,14 +291,14 @@ export default function KtvFieldBoard({
 
       {dayOrders.length === 0 ? (
         <div className="bg-white rounded-xl p-10 text-center text-xs text-[#6e5543] border border-[#E6DDD1]">
-          Không có đơn lắp đặt nào vào ngày <strong>{focusDate}</strong>. Hãy chọn ngày khác ở ô lịch phía trên.
+          {t(`Không có đơn lắp đặt nào vào ngày ${focusDate}. Hãy chọn ngày khác ở ô lịch phía trên.`, `No installation orders scheduled on ${focusDate}. Select another date above.`)}
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {/* Left: Workload by KTV */}
           <div className="bg-white rounded-xl border border-[#E6DDD1] overflow-hidden">
             <div className="px-4 py-3 bg-[#F8F4EC] border-b border-[#E6DDD1] font-bold text-sm text-[#3B281A] flex items-center gap-1.5">
-              <Users className="w-4 h-4" /> Phân Tải Theo Kỹ Thuật Viên ({dayOrders.length} đơn ngày {focusDate})
+              <Users className="w-4 h-4" /> {t('Phân Tải Theo Kỹ Thuật Viên', 'Workload by Technician')} ({dayOrders.length} • {focusDate})
             </div>
             <div className="divide-y divide-[#EFE7DC]">
               {Array.from(byKtv.entries()).map(([ktv, list]) => (
@@ -304,7 +306,7 @@ export default function KtvFieldBoard({
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-[#3B281A]">{ktv}</span>
                     <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${list.length >= 3 ? 'bg-red-100 text-[#9A2B26]' : 'bg-emerald-50 text-[#234E36]'}`}>
-                      {list.length} đơn {list.length >= 3 ? '• Quá tải!' : ''}
+                      {list.length} {t('đơn', 'jobs')} {list.length >= 3 ? `• ${t('Quá tải!', 'Overload!')}` : ''}
                     </span>
                   </div>
                   <div className="space-y-1.5">
@@ -338,7 +340,7 @@ export default function KtvFieldBoard({
           {/* Right: Route Clustering by District */}
           <div className="bg-white rounded-xl border border-[#E6DDD1] overflow-hidden">
             <div className="px-4 py-3 bg-[#F8F4EC] border-b border-[#E6DDD1] font-bold text-sm text-[#3B281A] flex items-center gap-1.5">
-              <MapPin className="w-4 h-4 text-[#224B85]" /> Gom Tuyến Giao Lắp Theo Quận / Khu Vực
+              <MapPin className="w-4 h-4 text-[#224B85]" /> {t('Gom Tuyến Giao Lắp Theo Quận / Khu Vực', 'District Route Clustering')}
             </div>
             <div className="divide-y divide-[#EFE7DC]">
               {Array.from(byDistrict.entries())
@@ -348,7 +350,7 @@ export default function KtvFieldBoard({
                     <div className="flex items-center justify-between">
                       <span className="font-bold text-[#224B85]">{dist}</span>
                       <span className="px-2 py-0.5 rounded-full bg-blue-50 text-[#224B85] text-[10px] font-bold">
-                        {list.length} điểm giao {list.length >= 2 ? '• Gom chung chuyến!' : ''}
+                        {list.length} {t('điểm giao', 'stops')} {list.length >= 2 ? `• ${t('Gom chung chuyến!', 'Bundle trip!')}` : ''}
                       </span>
                     </div>
                     <div className="space-y-1.5">

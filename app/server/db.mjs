@@ -213,7 +213,10 @@ const SCHEMA_STATEMENTS = [
     note TEXT DEFAULT '',
     FOREIGN KEY (slip_id) REFERENCES warehouse_slips(id) ON DELETE CASCADE
   )`,
-  `CREATE INDEX IF NOT EXISTS idx_warehouse_slips_ref_invoice ON warehouse_slips(ref_invoice)`,
+  `CREATE TABLE IF NOT EXISTS schema_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT DEFAULT ''
+  )`,
   `CREATE TABLE IF NOT EXISTS handovers (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     doc_no TEXT UNIQUE NOT NULL,
@@ -555,12 +558,30 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_products_type_top ON products(item_type, is_top_50 DESC, net_weight_g DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_spare_part_logs_part ON spare_part_logs(part_id, id DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_product_guides_line ON product_guides(product_line)`,
+  `CREATE INDEX IF NOT EXISTS idx_orders_active_sort ON orders(status, merged_into_order_id, order_date DESC, id DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_orders_install_status ON orders(require_install, status, delivery_date)`,
+  `CREATE INDEX IF NOT EXISTS idx_delivery_month_day ON delivery_tracking(sales_month, sales_day DESC, slip_no DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_bm03_ticket ON bm03_inspections(ticket_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_bm03_invoice ON bm03_inspections(invoice_no)`,
+  `CREATE INDEX IF NOT EXISTS idx_bm04_ticket ON bm04_incidents(ticket_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_bm04_invoice ON bm04_incidents(invoice_no)`,
+  `CREATE INDEX IF NOT EXISTS idx_qc_status ON qc_factory_returns(status)`,
+  `CREATE INDEX IF NOT EXISTS idx_warranty_status ON warranty_tickets(status)`,
+  `CREATE INDEX IF NOT EXISTS idx_slips_ref_po ON warehouse_slips(ref_po)`,
+  `CREATE INDEX IF NOT EXISTS idx_po_ref_nk ON purchase_orders(ref_nk_slip_no)`,
 ];
+
+const SCHEMA_VERSION = '2026-11-28-v2';
 
 export async function initDb() {
   if (_initialized) return;
   // Execute all CREATE TABLE / CREATE INDEX statements in 1 batch round-trip (huge Turso Cloud cold-start win)
   await dbBatch(SCHEMA_STATEMENTS.map(sql => ({ sql, args: [] })));
+  const metaRow = await dbGet(`SELECT value FROM schema_meta WHERE key = 'schema_version'`).catch(() => null);
+  if (metaRow?.value === SCHEMA_VERSION) {
+    _initialized = true;
+    return;
+  }
   // Safe migrations for existing Local/Turso databases
   await Promise.all([
     `ALTER TABLE orders ADD COLUMN ktvs_json TEXT DEFAULT '[]'`,
@@ -661,5 +682,9 @@ export async function initDb() {
       args: sp,
     })));
   }
+  await dbRun(
+    `INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('schema_version', ?)`,
+    [SCHEMA_VERSION]
+  ).catch(() => {});
   _initialized = true;
 }
