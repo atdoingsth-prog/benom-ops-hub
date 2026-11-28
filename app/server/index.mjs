@@ -772,9 +772,12 @@ app.get('/api/dashboard', wrap(async (req, res) => {
       ORDER BY r3.sold_3m DESC
     `, [latest9005, ...mArgs, latest3001]),
     dbAll(`
-      SELECT s3.barcode, s3.product_name, s3.close_qty, ROUND(s3.close_cst, 0) as close_cst,
+      SELECT s3.barcode, s3.product_name, s3.close_qty,
+             COALESCE(s9.close_qty, 0) as stock_9005,
+             ROUND(s3.close_cst, 0) as close_cst,
              COALESCE(p.supplier_name, s3.supplier_code) as supplier
       FROM erp_snapshots s3
+      LEFT JOIN erp_snapshots s9 ON s9.barcode = s3.barcode AND s9.store_code = '9005' AND s9.target_month = ?
       LEFT JOIN (
         SELECT barcode, SUM(sales_qty) as sold_3m
         FROM erp_snapshots WHERE store_code = '3001' AND target_month IN (${ph})
@@ -784,7 +787,7 @@ app.get('/api/dashboard', wrap(async (req, res) => {
       WHERE s3.store_code = '3001' AND s3.target_month = ?
         AND s3.close_qty > 0 AND COALESCE(r3.sold_3m, 0) <= 0
       ORDER BY s3.close_cst DESC LIMIT 6
-    `, [...mArgs, latest3001]),
+    `, [latest9005, ...mArgs, latest3001]),
     dbGet(`
       SELECT COUNT(*) as count, ROUND(COALESCE(SUM(s3.close_cst), 0), 0) as total_cost
       FROM erp_snapshots s3
@@ -869,17 +872,24 @@ app.get('/api/dashboard/slow-moving', wrap(async (req, res) => {
   if (cached) return res.json(cached);
 
   const monthCount = days === 30 ? 1 : days === 60 ? 2 : 3;
-  const monthsRows = await dbAll(`SELECT DISTINCT target_month FROM erp_snapshots WHERE store_code = '3001' ORDER BY target_month DESC LIMIT ?`, [monthCount]);
+  const [monthsRows, latest9005Row] = await Promise.all([
+    dbAll(`SELECT DISTINCT target_month FROM erp_snapshots WHERE store_code = '3001' ORDER BY target_month DESC LIMIT ?`, [monthCount]),
+    dbGet(`SELECT MAX(target_month) as m FROM erp_snapshots WHERE store_code = '9005'`),
+  ]);
   const months = monthsRows.map(r => r.target_month);
   const latest3001 = months[0] || '202611';
+  const latest9005 = latest9005Row?.m || '202611';
   const ph = months.length ? months.map(() => '?').join(',') : '?';
   const mArgs = months.length ? months : [latest3001];
 
   const [items, total] = await Promise.all([
     dbAll(`
-      SELECT s3.barcode, s3.product_name, s3.close_qty, ROUND(s3.close_cst, 0) as close_cst,
+      SELECT s3.barcode, s3.product_name, s3.close_qty,
+             COALESCE(s9.close_qty, 0) as stock_9005,
+             ROUND(s3.close_cst, 0) as close_cst,
              COALESCE(p.supplier_name, s3.supplier_code) as supplier
       FROM erp_snapshots s3
+      LEFT JOIN erp_snapshots s9 ON s9.barcode = s3.barcode AND s9.store_code = '9005' AND s9.target_month = ?
       LEFT JOIN (
         SELECT barcode, SUM(sales_qty) as sold_w
         FROM erp_snapshots WHERE store_code = '3001' AND target_month IN (${ph})
@@ -889,7 +899,7 @@ app.get('/api/dashboard/slow-moving', wrap(async (req, res) => {
       WHERE s3.store_code = '3001' AND s3.target_month = ?
         AND s3.close_qty > 0 AND COALESCE(r.sold_w, 0) <= 0
       ORDER BY s3.close_cst DESC LIMIT ?
-    `, [...mArgs, latest3001, limit]),
+    `, [latest9005, ...mArgs, latest3001, limit]),
     dbGet(`
       SELECT COUNT(*) as count, ROUND(COALESCE(SUM(s3.close_cst), 0), 0) as total_cost
       FROM erp_snapshots s3

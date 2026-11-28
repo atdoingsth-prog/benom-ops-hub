@@ -941,20 +941,22 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                 <th className="py-2 px-3">{t('Tên sản phẩm', 'Product Name')}</th>
                 <th className="py-2 px-3">{t('NCC', 'Supplier')}</th>
                 <th className="py-2 px-3 text-right">{t('Tồn 3001', '3001 Stock')}</th>
+                <th className="py-2 px-3 text-right">{t('Tồn 9005', '9005 Stock')}</th>
                 <th className="py-2 px-3 text-right">{t('Giá trị vốn đọng', 'Tied Inventory Value')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F0E9DF]">
               {loadingSlow && displayedSlow.length === 0 ? (
-                <tr><td colSpan={5} className="py-6 text-center text-[#6e5543]">Đang tải danh sách chậm luân chuyển {slowDays} ngày...</td></tr>
+                <tr><td colSpan={6} className="py-6 text-center text-[#6e5543]">{t(`Đang tải danh sách chậm luân chuyển ${slowDays} ngày...`, `Loading ${slowDays}-day slow-moving SKUs...`)}</td></tr>
               ) : displayedSlow.length === 0 ? (
-                <tr><td colSpan={5} className="py-6 text-center text-[#234E36]">Không có mã chậm luân chuyển trong kỳ {slowDays} ngày!</td></tr>
+                <tr><td colSpan={6} className="py-6 text-center text-[#234E36]">{t(`Không có mã chậm luân chuyển trong kỳ ${slowDays} ngày!`, `No slow-moving SKUs in the last ${slowDays} days!`)}</td></tr>
               ) : displayedSlow.map((it: any) => (
                 <tr key={it.barcode} className="hover:bg-[#FAF7F2]">
                   <td className="py-2 px-3 font-mono text-[11px]">{it.barcode}</td>
                   <td className="py-2 px-3 font-medium text-[#3B281A]">{it.product_name}</td>
                   <td className="py-2 px-3 text-[#6e5543]">{it.supplier}</td>
                   <td className="py-2 px-3 text-right font-semibold">{fmtNum(it.close_qty)}</td>
+                  <td className={`py-2 px-3 text-right font-semibold ${Number(it.stock_9005) > 0 ? 'text-[#224B85]' : 'text-[#a38f7e]'}`}>{fmtNum(it.stock_9005 || 0)}</td>
                   <td className="py-2 px-3 text-right font-semibold text-[#9A2B26]">{fmtVnd(it.close_cst)}</td>
                 </tr>
               ))}
