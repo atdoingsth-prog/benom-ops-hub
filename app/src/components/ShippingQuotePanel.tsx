@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Copy, ExternalLink,
-  MapPin, Package, Plus, Search, Settings2, Sparkles, Trash2, Truck, Wrench
+  MapPin, Package, Plus, RotateCcw, Search, Settings2, Sparkles, Trash2, Truck, Wrench
 } from 'lucide-react';
 import { apiGet, AuthUser, fmtVnd, NavIntent } from '../api';
 import { useI18n } from '../i18n';
@@ -49,9 +49,97 @@ const CARRIER_BADGE: Record<string, string> = {
   'Toàn Nhất Logistics': 'bg-amber-100 text-amber-900 border-amber-300',
 };
 
+type CarrierFilterId = 'ALL' | 'Xanh SM' | 'Ahamove' | 'Sagawa' | '247 Express' | 'Toàn Nhất Logistics';
+
+const VALID_WAREHOUSES = new Set(['3001', '9005', '1001']);
+const VALID_ROUNDINGS = new Set<RoundingMode>(['NONE', 'ROUND_1000', 'ROUND_10000']);
+const VALID_CARRIERS = new Set<CarrierFilterId>(['ALL', 'Xanh SM', 'Ahamove', 'Sagawa', '247 Express', 'Toàn Nhất Logistics']);
+
+interface ShippingQuoteDraft {
+  items: QuoteItemInput[];
+  pickupWarehouse: '3001' | '9005' | '1001';
+  province: string;
+  address: string;
+  distanceKm: number;
+  rushHourRestricted: boolean;
+  includeLoadingHelper: boolean;
+  includeInstallFee: boolean;
+  installFeeManual: number | null;
+  rounding: RoundingMode;
+  carrierFilter: CarrierFilterId;
+  selectedOptionId: string | null;
+  showIneligible: boolean;
+}
+
+const DEFAULT_QUOTE_DRAFT: ShippingQuoteDraft = {
+  items: [],
+  pickupWarehouse: '3001',
+  province: 'HCM',
+  address: '',
+  distanceKm: 8.5,
+  rushHourRestricted: false,
+  includeLoadingHelper: false,
+  includeInstallFee: false,
+  installFeeManual: null,
+  rounding: 'ROUND_1000',
+  carrierFilter: 'ALL',
+  selectedOptionId: null,
+  showIneligible: false,
+};
+
+function loadQuoteDraft(storageKey: string): ShippingQuoteDraft {
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) return DEFAULT_QUOTE_DRAFT;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return DEFAULT_QUOTE_DRAFT;
+    const items: QuoteItemInput[] = Array.isArray(parsed.items)
+      ? parsed.items
+          .filter((it: any) => it && typeof it === 'object')
+          .map((it: any, idx: number) => ({
+            id: String(it.id || `restored-${idx}-${Date.now()}`),
+            barcode: String(it.barcode || ''),
+            product_name: String(it.product_name || ''),
+            unit: String(it.unit || 'Cái'),
+            qty: Math.max(1, Number(it.qty) || 1),
+            actual_weight_kg: Math.max(0, Number(it.actual_weight_kg) || 0),
+            w_cm: Math.max(0, Number(it.w_cm) || 0),
+            d_cm: Math.max(0, Number(it.d_cm) || 0),
+            h_cm: Math.max(0, Number(it.h_cm) || 0),
+            retail_price: Number(it.retail_price) || 0,
+            install_fee_unit: Number(it.install_fee_unit) || 0,
+            stock_3001: it.stock_3001 !== undefined ? Number(it.stock_3001) || 0 : undefined,
+            stock_9005: it.stock_9005 !== undefined ? Number(it.stock_9005) || 0 : undefined,
+            stock_1001: it.stock_1001 !== undefined ? Number(it.stock_1001) || 0 : undefined,
+          }))
+      : [];
+    return {
+      items,
+      pickupWarehouse: VALID_WAREHOUSES.has(parsed.pickupWarehouse) ? parsed.pickupWarehouse : '3001',
+      province: typeof parsed.province === 'string' && parsed.province.trim() ? parsed.province : 'HCM',
+      address: typeof parsed.address === 'string' ? parsed.address : '',
+      distanceKm: Number.isFinite(Number(parsed.distanceKm)) && Number(parsed.distanceKm) >= 0 ? Number(parsed.distanceKm) : 8.5,
+      rushHourRestricted: Boolean(parsed.rushHourRestricted),
+      includeLoadingHelper: Boolean(parsed.includeLoadingHelper),
+      includeInstallFee: Boolean(parsed.includeInstallFee),
+      installFeeManual: parsed.installFeeManual === null || parsed.installFeeManual === undefined || !Number.isFinite(Number(parsed.installFeeManual))
+        ? null
+        : Number(parsed.installFeeManual),
+      rounding: VALID_ROUNDINGS.has(parsed.rounding) ? parsed.rounding : 'ROUND_1000',
+      carrierFilter: VALID_CARRIERS.has(parsed.carrierFilter) ? parsed.carrierFilter : 'ALL',
+      selectedOptionId: typeof parsed.selectedOptionId === 'string' && parsed.selectedOptionId ? parsed.selectedOptionId : null,
+      showIneligible: Boolean(parsed.showIneligible),
+    };
+  } catch {
+    return DEFAULT_QUOTE_DRAFT;
+  }
+}
+
 export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props) {
   const { lang, t } = useI18n();
   const canEditTariffs = user.role === 'ADMIN' || user.role === 'EDITOR';
+  const draftKey = `benom_shipping_quote_draft_v1_${user.id || user.email || 'default'}`;
+  const [initialDraft] = useState<ShippingQuoteDraft>(() => loadQuoteDraft(draftKey));
 
   // Tariff config (loaded once from server, merged with defaults)
   const [tariffConfig, setTariffConfig] = useState<ShippingConfig>(DEFAULT_SHIPPING_CONFIG);
@@ -63,23 +151,93 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
   const [skuResults, setSkuResults] = useState<any[]>([]);
   const [searchingSku, setSearchingSku] = useState(false);
 
-  // Cart items
-  const [items, setItems] = useState<QuoteItemInput[]>([]);
+  // Cart items (auto-persisted draft)
+  const [items, setItems] = useState<QuoteItemInput[]>(initialDraft.items);
 
-  // Route & Quote options
-  const [pickupWarehouse, setPickupWarehouse] = useState<'3001' | '9005' | '1001'>('3001');
-  const [province, setProvince] = useState('HCM');
+  // Route & Quote options (auto-persisted draft)
+  const [pickupWarehouse, setPickupWarehouse] = useState<'3001' | '9005' | '1001'>(initialDraft.pickupWarehouse);
+  const [province, setProvince] = useState(initialDraft.province);
   const [provinceSearch, setProvinceSearch] = useState('');
-  const [address, setAddress] = useState('');
-  const [distanceKm, setDistanceKm] = useState<number>(8.5);
-  const [rushHourRestricted, setRushHourRestricted] = useState(false);
-  const [includeLoadingHelper, setIncludeLoadingHelper] = useState(false);
-  const [includeInstallFee, setIncludeInstallFee] = useState(false);
-  const [installFeeManual, setInstallFeeManual] = useState<number | null>(null);
-  const [rounding, setRounding] = useState<RoundingMode>('ROUND_1000');
-  const [carrierFilter, setCarrierFilter] = useState<'ALL' | 'Xanh SM' | 'Ahamove' | 'Sagawa' | '247 Express' | 'Toàn Nhất Logistics'>('ALL');
-  const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null);
-  const [showIneligible, setShowIneligible] = useState(false);
+  const [address, setAddress] = useState(initialDraft.address);
+  const [distanceKm, setDistanceKm] = useState<number>(initialDraft.distanceKm);
+  const [rushHourRestricted, setRushHourRestricted] = useState(initialDraft.rushHourRestricted);
+  const [includeLoadingHelper, setIncludeLoadingHelper] = useState(initialDraft.includeLoadingHelper);
+  const [includeInstallFee, setIncludeInstallFee] = useState(initialDraft.includeInstallFee);
+  const [installFeeManual, setInstallFeeManual] = useState<number | null>(initialDraft.installFeeManual);
+  const [rounding, setRounding] = useState<RoundingMode>(initialDraft.rounding);
+  const [carrierFilter, setCarrierFilter] = useState<CarrierFilterId>(initialDraft.carrierFilter);
+  const [selectedOptionId, setSelectedOptionId] = useState<string | null>(initialDraft.selectedOptionId);
+  const [showIneligible, setShowIneligible] = useState(initialDraft.showIneligible);
+
+  // Auto-save every draft mutation to localStorage so switching tabs/modules or refreshing never loses progress
+  useEffect(() => {
+    try {
+      const payload: ShippingQuoteDraft = {
+        items,
+        pickupWarehouse,
+        province,
+        address,
+        distanceKm,
+        rushHourRestricted,
+        includeLoadingHelper,
+        includeInstallFee,
+        installFeeManual,
+        rounding,
+        carrierFilter,
+        selectedOptionId,
+        showIneligible,
+      };
+      localStorage.setItem(draftKey, JSON.stringify(payload));
+    } catch {
+      /* ignore quota / private-mode storage errors */
+    }
+  }, [
+    draftKey, items, pickupWarehouse, province, address, distanceKm,
+    rushHourRestricted, includeLoadingHelper, includeInstallFee,
+    installFeeManual, rounding, carrierFilter, selectedOptionId, showIneligible,
+  ]);
+
+  const hasDraft = useMemo(
+    () =>
+      items.length > 0 ||
+      address.trim() !== '' ||
+      province !== 'HCM' ||
+      pickupWarehouse !== '3001' ||
+      distanceKm !== 8.5 ||
+      rushHourRestricted ||
+      includeLoadingHelper ||
+      includeInstallFee ||
+      installFeeManual !== null ||
+      rounding !== 'ROUND_1000' ||
+      carrierFilter !== 'ALL' ||
+      selectedOptionId !== null,
+    [
+      items.length, address, province, pickupWarehouse, distanceKm,
+      rushHourRestricted, includeLoadingHelper, includeInstallFee,
+      installFeeManual, rounding, carrierFilter, selectedOptionId,
+    ]
+  );
+
+  const resetQuoteDraft = () => {
+    setItems([]);
+    setPickupWarehouse('3001');
+    setProvince('HCM');
+    setProvinceSearch('');
+    setAddress('');
+    setDistanceKm(8.5);
+    setRushHourRestricted(false);
+    setIncludeLoadingHelper(false);
+    setIncludeInstallFee(false);
+    setInstallFeeManual(null);
+    setRounding('ROUND_1000');
+    setCarrierFilter('ALL');
+    setSelectedOptionId(null);
+    setShowIneligible(false);
+    setSkuQuery('');
+    setSkuResults([]);
+    try { localStorage.removeItem(draftKey); } catch { /* ignore */ }
+    onToast(t('Đã xóa bảng tính phí tạm — sẵn sàng nhập đơn mới!', 'Cleared shipping quote draft — ready for a new quote!'));
+  };
 
   useEffect(() => {
     apiGet<{ config: Partial<ShippingConfig> | null; updated_by?: string | null; updated_at?: string | null }>(
@@ -311,7 +469,25 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
             )}
           </p>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {hasDraft && (
+            <>
+              <span
+                className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-medium flex items-center gap-1"
+                title={t('Mọi thay đổi được tự động lưu tạm trên trình duyệt khi chuyển tab hoặc tải lại trang', 'All changes are auto-saved locally when switching modules or refreshing')}
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" /> {t('Đã tự lưu tạm', 'Draft auto-saved')}
+              </span>
+              <button
+                type="button"
+                onClick={resetQuoteDraft}
+                className="px-2.5 py-2 rounded-lg border border-red-200 bg-red-50/70 text-xs font-semibold text-red-800 flex items-center gap-1.5 hover:bg-red-100 cursor-pointer"
+                title={t('Xóa toàn bộ bảng tính phí tạm để nhập đơn mới', 'Clear saved draft to start a fresh quote')}
+              >
+                <RotateCcw className="w-3.5 h-3.5" /> {t('Xóa bảng tạm', 'Clear draft')}
+              </button>
+            </>
+          )}
           {tariffMeta.updated_at && (
             <span className="text-[11px] text-[#6e5543] hidden sm:inline">
               {t('Bảng giá cập nhật:', 'Tariffs updated:')} {tariffMeta.updated_at}
