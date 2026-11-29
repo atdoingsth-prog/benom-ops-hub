@@ -1,0 +1,53 @@
+name: Render Keep-Alive (07:00-23:00 VN)
+
+on:
+  schedule:
+    # Runs every 10 minutes from 00:00 to 15:50 UTC (07:00 to 22:50 GMT+7).
+    # Render Free sleeps after 15m of inactivity, keeping the app warm ~07:00-23:05 VN.
+    - cron: '*/10 0-15 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: render-keep-alive
+  cancel-in-progress: false
+
+jobs:
+  ping-render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping /api/health with cold-start retry
+        shell: bash
+        run: |
+          URL="https://benom-operations-hub.onrender.com/api/health"
+          for attempt in 1 2 3 4; do
+            set +e
+            RESPONSE=$(curl -sS --max-time 60 \
+              -H "Cache-Control: no-cache" \
+              -H "User-Agent: benom-ops-keepalive-gha/1.0" \
+              -w "\n%{http_code}" \
+              "$URL" 2>&1)
+            CURL_EXIT=$?
+            set -e
+
+            if [ "$CURL_EXIT" -ne 0 ]; then
+              echo "[Attempt $attempt/4] curl error ($CURL_EXIT): $RESPONSE"
+              CODE="000"
+            else
+              CODE="${RESPONSE##*$'\n'}"
+              BODY="${RESPONSE%$'\n'*}"
+              echo "[Attempt $attempt/4] HTTP $CODE | $BODY"
+              if [ "$CODE" = "200" ]; then
+                exit 0
+              fi
+            fi
+
+            if [ "$attempt" -lt 4 ]; then
+              sleep 15
+            fi
+          done
+
+          echo "ERROR: All 4 attempts to ping $URL failed (last HTTP status: $CODE)."
+          exit 1
