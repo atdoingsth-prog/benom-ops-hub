@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import {
-  BarChart3, BookOpen, Calculator, Database, History, KeyRound, LayoutDashboard, LogOut, ShieldCheck, ShoppingBag, Truck, Users, Warehouse
+  BarChart3, BookOpen, Calculator, ChevronUp, Database, History, KeyRound, LayoutDashboard, LogOut, Settings, ShieldCheck, ShoppingBag, Truck, Users, Warehouse
 } from 'lucide-react';
 import { apiGet, AuthUser, clearAuthToken, getAuthToken, NavIntent, PrintDoc } from './api';
 import { useI18n } from './i18n';
@@ -34,19 +34,19 @@ function ViewFallback() {
 
 const NAV_ITEMS = [
   { id: 'dashboard', group: 'overview', labelVi: 'Tổng quan', labelEn: 'Dashboard', shortVi: 'Tổng quan', shortEn: 'Home', icon: LayoutDashboard },
-  { id: 'merchandise', group: 'product', labelVi: 'Đặt hàng (PO)', labelEn: 'Merchandise & PO', shortVi: 'Đặt hàng', shortEn: 'PO', icon: ShoppingBag },
-  { id: 'master', group: 'product', labelVi: 'Master & HDLR', labelEn: 'Master & Guides', shortVi: 'Master', shortEn: 'Master', icon: BookOpen },
   { id: 'orders', group: 'ops', labelVi: 'Điều phối & BM-01', labelEn: 'Dispatch & BM-01', shortVi: 'Điều phối', shortEn: 'Dispatch', icon: Truck },
   { id: 'warehouse', group: 'ops', labelVi: 'Kho 9005 & ERP', labelEn: 'Warehouse 9005 & ERP', shortVi: 'Kho', shortEn: 'Warehouse', icon: Warehouse },
   { id: 'delivery3pl', group: 'ops', labelVi: 'Báo cáo 3PL (POS)', labelEn: '3PL Report & Quote', shortVi: '3PL', shortEn: '3PL', icon: BarChart3 },
   { id: 'allowance', group: 'ops', labelVi: 'Phụ cấp KTV', labelEn: 'Tech Allowance', shortVi: 'Phụ cấp', shortEn: 'Allowance', icon: Calculator },
+  { id: 'merchandise', group: 'product', labelVi: 'Đặt hàng (PO)', labelEn: 'Merchandise & PO', shortVi: 'Đặt hàng', shortEn: 'PO', icon: ShoppingBag },
+  { id: 'master', group: 'product', labelVi: 'Master & HDLR', labelEn: 'Master & Guides', shortVi: 'Master', shortEn: 'Master', icon: BookOpen },
   { id: 'warranty', group: 'quality', labelVi: 'Bảo hành & QC', labelEn: 'Warranty & QC', shortVi: 'Bảo hành', shortEn: 'QC', icon: ShieldCheck },
 ];
 
 const NAV_GROUPS = [
   { id: 'overview', labelVi: 'Tổng quan', labelEn: 'Overview' },
-  { id: 'product', labelVi: 'Product & Merchandise', labelEn: 'Product & Merchandise' },
   { id: 'ops', labelVi: 'Vận hành & Logistics', labelEn: 'Operations & Logistics' },
+  { id: 'product', labelVi: 'Product & Merchandise', labelEn: 'Product & Merchandise' },
   { id: 'quality', labelVi: 'Chất lượng & Hậu mãi', labelEn: 'QC & After-Sales' },
 ];
 
@@ -87,6 +87,7 @@ export default function App() {
   const [showChangePwd, setShowChangePwd] = useState(false);
   const [showAudit, setShowAudit] = useState(false);
   const [showBackup, setShowBackup] = useState(false);
+  const [showSettingsMenu, setShowSettingsMenu] = useState(false);
   const [toast, setToast] = useState<{ msg: string; tone: 'ok' | 'err' } | null>(null);
 
   const navigateTo = (nextTab: string, intent?: NavIntent) => {
@@ -174,10 +175,15 @@ export default function App() {
       {/* Desktop Sidebar */}
       <aside className="no-print hidden md:flex md:flex-col w-60 bg-[#3B281A] text-[#F8F4EC] shrink-0 sticky top-0 h-screen">
         <div className="px-5 py-5 border-b border-[#563C28] flex items-start justify-between gap-2">
-          <div>
+          <button
+            type="button"
+            onClick={() => setTab('dashboard')}
+            title={t('Về Trang chủ (Tổng quan)', 'Go to Dashboard')}
+            className="text-left cursor-pointer hover:opacity-90 transition-opacity"
+          >
             <div className="text-3xl font-bold tracking-tight text-[#F8F4EC]">benom</div>
             <div className="text-[11px] text-[#D6BCA5] mt-0.5 uppercase tracking-widest">Operations Hub</div>
-          </div>
+          </button>
           <div className="inline-flex rounded-lg bg-[#563C28] p-0.5 text-[10px] font-bold shrink-0 mt-1">
             <button
               type="button"
@@ -237,38 +243,73 @@ export default function App() {
             </div>
           </div>
 
-          {user.role === 'ADMIN' && (
-            <>
-              <button
-                onClick={() => setShowShare(true)}
-                className="w-full py-2 px-3 rounded-lg bg-[#D6BCA5] text-[#3B281A] font-bold text-xs flex items-center justify-center gap-1.5 hover:bg-[#e4d0bc] cursor-pointer"
-              >
-                <Users className="w-3.5 h-3.5" /> {t('Chia sẻ & Phân quyền', 'Share & Roles')}
-              </button>
-              <button
-                onClick={() => setShowBackup(true)}
-                className="w-full py-1.5 px-3 rounded-lg bg-[#563C28] text-[#F8F4EC] font-medium text-[11px] flex items-center justify-center gap-1.5 hover:bg-[#6a4b33] cursor-pointer"
-              >
-                <Database className="w-3 h-3" /> {t('Sao lưu & Hệ thống', 'Backup & System')}
-              </button>
-            </>
-          )}
-
-          {user.role !== 'KTV' && (
-            <button
-              onClick={() => setShowAudit(true)}
-              className="w-full py-1.5 px-3 rounded-lg bg-[#563C28] text-[#F8F4EC] font-medium text-[11px] flex items-center justify-center gap-1.5 hover:bg-[#6a4b33] cursor-pointer"
-            >
-              <History className="w-3 h-3" /> {t('Nhật ký kiểm toán', 'Audit Logs')}
-            </button>
-          )}
-
-          <button
-            onClick={() => setShowChangePwd(true)}
-            className="w-full py-1.5 px-3 rounded-lg bg-[#563C28] text-[#F8F4EC] font-medium text-[11px] flex items-center justify-center gap-1.5 hover:bg-[#6a4b33] cursor-pointer"
+          <div
+            className="relative"
+            onMouseEnter={() => setShowSettingsMenu(true)}
+            onMouseLeave={() => setShowSettingsMenu(false)}
           >
-            <KeyRound className="w-3 h-3" /> {t('Đổi mật khẩu', 'Change Password')}
-          </button>
+            <button
+              type="button"
+              onClick={() => setShowSettingsMenu(prev => !prev)}
+              aria-expanded={showSettingsMenu}
+              className={`w-full py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                user.role === 'ADMIN'
+                  ? 'bg-[#D6BCA5] text-[#3B281A] hover:bg-[#e4d0bc]'
+                  : 'bg-[#563C28] text-[#F8F4EC] hover:bg-[#6a4b33]'
+              }`}
+            >
+              <span className="flex items-center gap-1.5">
+                <Settings className="w-3.5 h-3.5 shrink-0" />
+                <span>{user.role === 'ADMIN' ? t('Cài đặt & Quản trị', 'Admin & Settings') : t('Cài đặt & Tài khoản', 'Account & Settings')}</span>
+              </span>
+              <ChevronUp className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${showSettingsMenu ? '' : 'rotate-180'}`} />
+            </button>
+
+            {showSettingsMenu && (
+              <div className="absolute bottom-full left-0 right-0 pb-2 z-40">
+                <div className="bg-[#2C1D13] border border-[#6a4b33] rounded-xl shadow-2xl p-1.5 space-y-1">
+                  {user.role === 'ADMIN' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => { setShowSettingsMenu(false); setShowShare(true); }}
+                        className="w-full py-2 px-2.5 rounded-lg text-[#F8F4EC] hover:bg-[#563C28] text-xs font-semibold flex items-center gap-2 text-left cursor-pointer"
+                      >
+                        <Users className="w-3.5 h-3.5 text-[#D6BCA5] shrink-0" />
+                        <span>{t('Chia sẻ & Phân quyền', 'Share & Roles')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setShowSettingsMenu(false); setShowBackup(true); }}
+                        className="w-full py-2 px-2.5 rounded-lg text-[#F8F4EC] hover:bg-[#563C28] text-xs font-medium flex items-center gap-2 text-left cursor-pointer"
+                      >
+                        <Database className="w-3.5 h-3.5 text-[#D6BCA5] shrink-0" />
+                        <span>{t('Sao lưu & Hệ thống', 'Backup & System')}</span>
+                      </button>
+                    </>
+                  )}
+                  {user.role !== 'KTV' && (
+                    <button
+                      type="button"
+                      onClick={() => { setShowSettingsMenu(false); setShowAudit(true); }}
+                      className="w-full py-2 px-2.5 rounded-lg text-[#F8F4EC] hover:bg-[#563C28] text-xs font-medium flex items-center gap-2 text-left cursor-pointer"
+                    >
+                      <History className="w-3.5 h-3.5 text-[#D6BCA5] shrink-0" />
+                      <span>{t('Nhật ký kiểm toán', 'Audit Logs')}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => { setShowSettingsMenu(false); setShowChangePwd(true); }}
+                    className="w-full py-2 px-2.5 rounded-lg text-[#F8F4EC] hover:bg-[#563C28] text-xs font-medium flex items-center gap-2 text-left cursor-pointer"
+                  >
+                    <KeyRound className="w-3.5 h-3.5 text-[#D6BCA5] shrink-0" />
+                    <span>{t('Đổi mật khẩu', 'Change Password')}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
 
           <div className="flex items-center justify-between pt-1 text-[10px] opacity-80">
             <span>{dbMode === 'turso-cloud' ? 'Cloud 24/7 (Turso)' : 'Local SQLite'}</span>
@@ -283,10 +324,10 @@ export default function App() {
       <main className="no-print flex-1 min-w-0 pb-20 md:pb-8">
         {/* Mobile Top Bar */}
         <header className="md:hidden sticky top-0 z-20 bg-[#3B281A] text-[#F8F4EC] px-4 py-3 flex items-center justify-between shadow-sm">
-          <div>
+          <button type="button" onClick={() => setTab('dashboard')} className="text-left cursor-pointer">
             <span className="text-xl font-bold tracking-tight">benom</span>
             <span className="text-[10px] text-[#D6BCA5] ml-2">{roleBadge[user.role]}</span>
-          </div>
+          </button>
           <div className="flex items-center gap-2">
             <div className="inline-flex rounded bg-[#563C28] p-0.5 text-[10px] font-bold">
               <button type="button" onClick={() => setLang('vi')} className={`px-1.5 py-0.5 rounded cursor-pointer ${lang === 'vi' ? 'bg-[#F8F4EC] text-[#3B281A]' : 'text-[#D6BCA5]'}`}>VI</button>
