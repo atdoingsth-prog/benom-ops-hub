@@ -690,8 +690,8 @@ app.get('/api/dashboard', wrap(async (req, res) => {
   const cached = getServerCache('dashboard:summary');
   if (cached) return res.json(cached);
 
-  // Batch 1: all independent KPI & trend queries in parallel (1 Turso RTT instead of 8!)
-  const [orderStats, ticketStats, qcStats, csatStats, rawTrend, latestRows] = await Promise.all([
+  // Batch 1: all independent KPI & trend queries in parallel (1 Turso RTT instead of 9!)
+  const [orderStats, tracking3plRaw, ticketStats, qcStats, csatStats, rawTrend, latestRows] = await Promise.all([
     dbGet(`
       SELECT COUNT(*) as total_orders,
              COALESCE(SUM(CASE WHEN require_install = 1 THEN 1 ELSE 0 END), 0) as install_orders,
@@ -700,7 +700,20 @@ app.get('/api/dashboard', wrap(async (req, res) => {
              COALESCE(SUM(customer_paid_fee), 0) as total_cust_fee,
              COALESCE(SUM(CASE WHEN is_promo_free_ship = 1 THEN 1 ELSE 0 END), 0) as promo_free_orders
       FROM orders
-      WHERE status != 'Merged'
+      WHERE status != 'Merged' AND merged_into_order_id IS NULL
+    `),
+    dbGet(`
+      SELECT
+        COALESCE(SUM(CASE WHEN COALESCE(merged_into, '') = '' THEN 1 ELSE 0 END), 0) as slip_count,
+        COALESCE(SUM(fee_3pl), 0) as total_3pl_cost,
+        COALESCE(SUM(delivery_cust_pay), 0) as total_delivery_cust,
+        COALESCE(SUM(install_cust_pay), 0) as total_install_cust,
+        COALESCE(SUM(delivery_cust_pay + install_cust_pay), 0) as total_cust_fee,
+        COALESCE(SUM(net_sales_excl_tax), 0) as total_net_sales,
+        COALESCE(SUM(CASE WHEN COALESCE(merged_into, '') = '' AND delivery_cust_pay = 0 AND install_cust_pay = 0 THEN 1 ELSE 0 END), 0) as freeship_count
+      FROM delivery_tracking
+      WHERE COALESCE(merged_into, '') = ''
+         OR merged_into IN (SELECT slip_no FROM delivery_tracking WHERE COALESCE(merged_into, '') = '')
     `),
     dbGet(`
       SELECT COUNT(*) as total,
@@ -835,8 +848,21 @@ app.get('/api/dashboard', wrap(async (req, res) => {
     `, mArgs),
   ]);
 
+  const tracking3plStats = {
+    slip_count: num(tracking3plRaw?.slip_count),
+    total_3pl_cost: num(tracking3plRaw?.total_3pl_cost),
+    total_delivery_cust: num(tracking3plRaw?.total_delivery_cust),
+    total_install_cust: num(tracking3plRaw?.total_install_cust),
+    total_cust_fee: num(tracking3plRaw?.total_cust_fee),
+    total_net_sales: num(tracking3plRaw?.total_net_sales),
+    freeship_count: num(tracking3plRaw?.freeship_count),
+    fee_to_sales_pct: num(tracking3plRaw?.total_net_sales) > 0
+      ? Number(((num(tracking3plRaw?.total_3pl_cost) / num(tracking3plRaw?.total_net_sales)) * 100).toFixed(2))
+      : 0,
+  };
+
   const payload = {
-    orderStats, ticketStats, qcStats, csatStats,
+    orderStats, tracking3plStats, ticketStats, qcStats, csatStats,
     wh9005, wh3001, store3001Trend, latest3001,
     negativeStock, replenishAlerts,
     slowMoving, slowMovingTotal, slowMovingMonths: last3Months,
@@ -2151,16 +2177,17 @@ app.put('/api/orders/:id', requireRoles('ADMIN', 'EDITOR'), wrap(async (req, res
     [nextCustName, nextCustPhone, nextAddr, nextSourceWh, id, existing.invoice_no]
   );
 
-  // 2-way sync carrier & 3PL fee to delivery_tracking if linked by invoice_no
+  // 2-way sync carrier & 3PL fee to delivery_tracking if linked by invoice_no (supports explicit 0)
   if (existing.invoice_no) {
+    const syncFee = b.shipping_fee_3pl !== undefined ? 1 : 0;
     await dbRun(`
       UPDATE delivery_tracking
       SET carrier_3pl = CASE WHEN ? != '' THEN ? ELSE carrier_3pl END,
-          fee_3pl = CASE WHEN ? > 0 THEN ? ELSE fee_3pl END,
+          fee_3pl = CASE WHEN ? = 1 THEN ? ELSE fee_3pl END,
           area = CASE WHEN ? != '' THEN ? ELSE area END,
           updated_at = datetime('now', '+7 hours')
       WHERE slip_no = ?
-    `, [nextCarrier || '', nextCarrier || '', nextFee3pl, nextFee3pl, b.region || '', b.region || '', existing.invoice_no]);
+    `, [nextCarrier || '', nextCarrier || '', syncFee, nextFee3pl, b.region || '', b.region || '', existing.invoice_no]);
   }
   await logAudit(req, 'UPDATE_ORDER', 'ORDER', existing.invoice_no || id, `Cập nhật ĐH ${existing.invoice_no}: ${existing.status}→${nextStatus}, Kho ${nextSourceWh}, 3PL ${nextCarrier} (${nextFee3pl}đ)`, {
     status: existing.status, carrier: existing.carrier, shipping_fee_3pl: existing.shipping_fee_3pl, distance_km: existing.distance_km, is_stairs: existing.is_stairs
@@ -4126,14 +4153,31 @@ app.put('/api/delivery-tracking/:slipNo', requireRoles('ADMIN', 'EDITOR'), wrap(
   if (b.fee_3pl !== undefined) {
     await dbRun(`UPDATE delivery_tracking SET fee_3pl = 0 WHERE merged_into = ?`, [slipNo]);
   }
-  // 2-way sync carrier & 3PL fee back to orders if linked
+  // Prevent double-counting fee_3pl when editing a Master slip that has merged child slips
+  if (b.fee_3pl !== undefined) {
+    await dbRun(`UPDATE delivery_tracking SET fee_3pl = 0 WHERE merged_into = ?`, [slipNo]);
+  }
+  // 2-way sync carrier, 3PL fee (including explicit 0), & customer fee back to orders if linked
+  const syncFee = b.fee_3pl !== undefined ? 1 : 0;
+  let syncCust = 0;
+  let consolidatedCustFee = 0;
+  if (b.delivery_cust_pay !== undefined || b.install_cust_pay !== undefined) {
+    const aggCust = await dbGet(
+      `SELECT COALESCE(SUM(delivery_cust_pay + install_cust_pay), 0) as total_cust
+       FROM delivery_tracking WHERE slip_no = ? OR merged_into = ?`,
+      [slipNo, slipNo]
+    );
+    syncCust = 1;
+    consolidatedCustFee = num(aggCust?.total_cust);
+  }
   await dbRun(`
     UPDATE orders
     SET carrier = CASE WHEN ? != '' THEN ? ELSE carrier END,
-        shipping_fee_3pl = CASE WHEN ? > 0 THEN ? ELSE shipping_fee_3pl END,
+        shipping_fee_3pl = CASE WHEN ? = 1 THEN ? ELSE shipping_fee_3pl END,
+        customer_paid_fee = CASE WHEN ? = 1 THEN ? ELSE customer_paid_fee END,
         region = CASE WHEN ? != '' THEN ? ELSE region END
     WHERE invoice_no = ?
-  `, [b.carrier_3pl ?? '', b.carrier_3pl ?? '', num(b.fee_3pl), num(b.fee_3pl), b.area ?? '', b.area ?? '', slipNo]);
+  `, [b.carrier_3pl ?? '', b.carrier_3pl ?? '', syncFee, num(b.fee_3pl), syncCust, consolidatedCustFee, b.area ?? '', b.area ?? '', slipNo]);
   await logAudit(req, 'UPDATE_3PL_FEE', 'DELIVERY_3PL', slipNo, `Sửa 3PL ${slipNo}: ${b.carrier_3pl || '—'} (${num(b.fee_3pl).toLocaleString('vi-VN')}đ)`, before, {
     carrier_3pl: b.carrier_3pl ?? '', fee_3pl: num(b.fee_3pl), area: b.area ?? 'HCM'
   });

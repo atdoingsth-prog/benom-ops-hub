@@ -104,9 +104,13 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
     if (!navIntent?.nonce) return;
     const slip = navIntent.open3plSlipNo;
     const nextSub = navIntent.subTab;
+    const nextMonth = navIntent.delivery3plMonth;
     onConsumeIntent?.();
     if (nextSub === 'quote' || nextSub === 'report') {
       setSubTab(nextSub);
+    }
+    if (nextMonth) {
+      setMonth(nextMonth);
     }
     if (slip) {
       setSubTab('report');

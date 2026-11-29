@@ -235,7 +235,14 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
     return <div className="p-8 text-center text-[#6e5543] text-sm">{t('Đang tải dữ liệu vận hành benom...', 'Loading benom operations data...')}</div>;
   }
 
-  const { orderStats, wh9005, wh3001, negativeStock, replenishAlerts, slowMoving, slowMovingTotal, slowMovingMonths, bestSellers, bestSellersTotal, bestSellersMonths, ticketStats, qcStats, csatStats } = data;
+  const { orderStats, tracking3plStats, wh9005, wh3001, negativeStock, replenishAlerts, slowMoving, slowMovingTotal, slowMovingMonths, bestSellers, bestSellersTotal, bestSellersMonths, ticketStats, qcStats, csatStats } = data;
+  const t3 = tracking3plStats || {
+    slip_count: orderStats.total_orders,
+    total_3pl_cost: orderStats.total_3pl_cost,
+    total_cust_fee: orderStats.total_cust_fee,
+    fee_to_sales_pct: 0,
+    freeship_count: orderStats.promo_free_orders,
+  };
   const otifPct = orderStats.total_orders > 0 ? Math.round((orderStats.done_orders / orderStats.total_orders) * 100) : 0;
   const isOverCap = wh9005.total_area_m2 >= 285;
 
@@ -284,10 +291,11 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
         <button
           type="button"
           onClick={() => onNavigate('orders', { subTab: 'orders' })}
+          title={t('Số liệu từ module Điều Phối & BM-01 (đơn điều phối 2025–2026)', 'Source: Dispatch & BM-01 orders register (2025–2026)')}
           className="text-left bg-white rounded-xl p-4 border border-[#E6DDD1] shadow-xs hover:border-[#3B281A]/40 transition-colors cursor-pointer"
         >
           <div className="flex items-center justify-between text-xs text-[#6e5543] font-medium">
-            <span>{t('Tổng Đơn Giao & Lắp', 'Total Delivery & Install Orders')}</span>
+            <span>{t('Đơn Điều Phối & Lắp', 'Dispatch & Install Orders')}</span>
             <Truck className="w-4 h-4 text-[#224B85]" />
           </div>
           <div className="text-2xl font-bold text-[#3B281A] mt-2">{fmtNum(orderStats.total_orders)}</div>
@@ -298,16 +306,17 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
 
         <button
           type="button"
-          onClick={() => onNavigate('delivery3pl')}
+          onClick={() => onNavigate('delivery3pl', { subTab: 'report', delivery3plMonth: 'ALL' })}
+          title={t('Đồng bộ trực tiếp với Báo cáo Theo dõi 3PL (Tất cả hóa đơn POS 2026)', 'Synced directly with 3PL Delivery Tracking Report (All 2026 POS slips)')}
           className="text-left bg-white rounded-xl p-4 border border-[#E6DDD1] shadow-xs hover:border-[#3B281A]/40 transition-colors cursor-pointer"
         >
           <div className="flex items-center justify-between text-xs text-[#6e5543] font-medium">
-            <span>{t('Chi Phí Ship 3PL', '3PL Shipping Cost')}</span>
+            <span>{t('Chi Phí Ship 3PL (POS)', '3PL Shipping Cost (POS)')}</span>
             <TrendingUp className="w-4 h-4 text-[#3B281A]" />
           </div>
-          <div className="text-2xl font-bold text-[#3B281A] mt-2">{fmtVnd(orderStats.total_3pl_cost)}</div>
+          <div className="text-2xl font-bold text-[#3B281A] mt-2">{fmtVnd(t3.total_3pl_cost)}</div>
           <div className="text-[11px] text-[#6e5543] mt-1">
-            {t('Khách đóng:', 'Cust. Paid:')} {fmtVnd(orderStats.total_cust_fee)} ({orderStats.promo_free_orders} Freeship)
+            {t('Khách đóng:', 'Cust. Paid:')} {fmtVnd(t3.total_cust_fee)} • {fmtNum(t3.slip_count)} {t('đơn POS', 'POS slips')}
           </div>
         </button>
 

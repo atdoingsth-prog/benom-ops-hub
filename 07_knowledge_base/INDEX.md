@@ -28,6 +28,7 @@ status: active
 | `CS-008` | Nạp CSV ERP/POS lớn tràn RAM 512 MB trên Render Free | High | `app/server/index.mjs` | [CS-008-render-512mb-csv-oom-risk.md](./incidents/CS-008-render-512mb-csv-oom-risk.md) |
 | `CS-009` | Keep-alive gửi `HEAD /api/health` lỗi & `cron-job.org` không tự retry cold-start | Medium | `app/server/index.mjs`, `.github/workflows/keep-alive.yml`, `04_apps_script/render_keep_alive.gs` | [CS-009-keepalive-head-and-cronjob-migration.md](./incidents/CS-009-keepalive-head-and-cronjob-migration.md) |
 | `CS-010` | Thêm bảng DB / Audit entity mới nhưng quên cập nhật Backup, System Status & Filter UI | High | `app/server/index.mjs`, `AuditLogModal.tsx`, `BackupHealthModal.tsx` | [CS-010-backup-and-audit-schema-drift.md](./incidents/CS-010-backup-and-audit-schema-drift.md) |
+| `CS-011` | KPI Tổng Quan lệch Báo cáo 3PL POS do đọc từ bảng `orders` thay vì `delivery_tracking` & lỗi sync `fee = 0` | Medium | `app/server/index.mjs`, `DashboardView.tsx`, `DeliveryTrackingView.tsx` | [CS-011-dashboard-vs-3pl-report-kpi-drift.md](./incidents/CS-011-dashboard-vs-3pl-report-kpi-drift.md) |
 
 ---
 

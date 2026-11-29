@@ -266,6 +266,7 @@ export interface NavIntent {
   openBm04No?: string;
   // 3PL Report ('delivery3pl')
   open3plSlipNo?: string;
+  delivery3plMonth?: string;
   // Prefill new order from Shipping Quote Calculator
   prefillNewOrder?: {
     source_warehouse?: string;
