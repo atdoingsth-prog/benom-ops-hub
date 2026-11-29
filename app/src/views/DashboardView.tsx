@@ -13,7 +13,6 @@ import type { PurchaseSeason } from '../components/SupplierOrderModal';
 
 const Wh9005DrilldownPanel = lazy(() => import('../components/Wh9005DrilldownPanel'));
 const Store3001DrilldownPanel = lazy(() => import('../components/Store3001DrilldownPanel'));
-const PurchaseOrderPanel = lazy(() => import('../components/PurchaseOrderPanel'));
 const SupplierOrderModal = lazy(() => import('../components/SupplierOrderModal'));
 
 interface Props {
@@ -49,14 +48,13 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
   const [bestByKey, setBestByKey] = useState<Record<string, { total: { count: number; total_qty: number; total_sales_amt: number }; months: string[]; items: any[] }>>({});
   const [loadingBest, setLoadingBest] = useState(false);
 
-  // Purchase Order Planning (Safety Stock 3001 + 9005 + Black Friday / Tet seasonality) & Supplier Info Popup
-  const [purchaseSeason, setPurchaseSeason] = useState<PurchaseSeason>(() => {
+  // Default seasonality for quick supplier PO modal opened from Best-Sellers
+  const defaultSeason: PurchaseSeason = useMemo(() => {
     const m = new Date(Date.now() + 7 * 3600000).getUTCMonth() + 1;
     if (m === 11) return 'PEAK_BF';
     if (m === 12 || m === 1) return 'PEAK_TET';
     return 'NORMAL';
-  });
-  const [purchaseRefreshKey, setPurchaseRefreshKey] = useState(0);
+  }, []);
   const [supplierModal, setSupplierModal] = useState<{
     supplierName: string;
     supplierCode?: string;
@@ -723,12 +721,13 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
             </div>
             <div className="flex items-center gap-2">
               <span className="text-[11px] px-2 py-0.5 rounded-full bg-blue-50 text-[#224B85] font-semibold">{t('Sắp hết tại Store', 'Low at Store')}</span>
-              <a
-                href="#purchase-order-panel"
-                className="text-[11px] px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-300 text-amber-900 font-semibold hover:bg-amber-100 inline-flex items-center gap-1"
+              <button
+                type="button"
+                onClick={() => onNavigate('merchandise', { subTab: 'planning' })}
+                className="text-[11px] px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-300 text-amber-900 font-semibold hover:bg-amber-100 inline-flex items-center gap-1 cursor-pointer"
               >
                 <PackagePlus className="w-3 h-3" /> {t('Đặt hàng NCC →', 'Order PO →')}
-              </a>
+              </button>
             </div>
           </div>
           {replenishAlerts.length === 0 ? (
@@ -758,16 +757,44 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
         </div>
       </div>
 
-      {/* Purchase Order Planning (3001 + 9005 Safety Stock + Seasonal Black Friday / Tet) */}
-      <Suspense fallback={<div className="p-6 text-center text-xs text-[#6e5543] bg-white rounded-xl border border-[#E6DDD1]">{t('Đang tải đề xuất Đặt hàng Nhà Cung Cấp...', 'Loading Safety Stock & Purchase Suggestions...')}</div>}>
-        <PurchaseOrderPanel
-          season={purchaseSeason}
-          onChangeSeason={setPurchaseSeason}
-          onOpenSupplierOrder={setSupplierModal}
-          onToast={onToast}
-          refreshKey={purchaseRefreshKey}
-        />
-      </Suspense>
+      {/* Cross-Module Card: Standalone Merchandise & Purchasing (Product Team) */}
+      <div className="bg-white rounded-xl p-4 sm:p-5 border border-[#E6DDD1] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex items-start gap-3">
+          <div className="p-2.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 shrink-0">
+            <PackagePlus className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-bold text-[#3B281A] text-sm">
+                {t('Phân hệ Đặt Hàng & Thu Mua — Product Team (Merchandise)', 'Merchandise & Purchasing Module — Product Team')}
+              </h2>
+              <span className="px-2 py-0.5 rounded-full bg-[#EFE7DC] text-[#3B281A] text-[10px] font-bold">SOD: Merchandise Senior</span>
+            </div>
+            <p className="text-[11px] text-[#6e5543] mt-0.5">
+              {t(
+                'Đặt hàng nhà cung cấp (PO), kế hoạch tồn an toàn 3001 + 9005 theo mùa vụ (Black Friday / Tết), công nợ & tạo phiếu nhập kho 9005 đã tách thành phân hệ độc lập.',
+                'Safety stock planning (3001 + 9005, BF/Tet seasonality), supplier POs, payment tracking & 9005 inbound slips now live in a dedicated Product Team module.'
+              )}
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => onNavigate('merchandise', { subTab: 'planning' })}
+            className="px-3.5 py-2 rounded-lg bg-[#3B281A] text-white text-xs font-semibold hover:bg-[#563C28] inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <PackagePlus className="w-3.5 h-3.5" /> {t('Mở Kế hoạch Tồn an toàn →', 'Open Safety Stock Plan →')}
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('merchandise', { subTab: 'orders' })}
+            className="px-3.5 py-2 rounded-lg bg-[#FAF7F2] border border-[#D6BCA5] text-[#3B281A] text-xs font-semibold hover:bg-[#EFE7DC] inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <ShoppingBag className="w-3.5 h-3.5" /> {t('Quản lý Đơn Đặt Hàng (PO) →', 'Manage Purchase Orders →')}
+          </button>
+        </div>
+      </div>
 
       {/* Best-Selling Products at Store 3001 (90 / 60 / 30 days) */}
       <div className="bg-white rounded-xl p-5 border border-[#E6DDD1]">
@@ -972,12 +999,11 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
             supplierName={supplierModal.supplierName}
             supplierCode={supplierModal.supplierCode}
             focusBarcode={supplierModal.focusBarcode}
-            season={purchaseSeason}
+            season={defaultSeason}
             canEdit={canEdit}
             onClose={() => setSupplierModal(null)}
             onToast={onToast}
-            onPartnerUpdated={() => setPurchaseRefreshKey(k => k + 1)}
-            onCreatePo={prefill => onNavigate('warehouse', { subTab: 'po', prefillNewPo: prefill })}
+            onCreatePo={prefill => onNavigate('merchandise', { subTab: 'orders', prefillNewPo: prefill })}
           />
         </Suspense>
       )}

@@ -1,0 +1,52 @@
+---
+id: KB-INDEX
+category: router
+date: 2026-11-29
+status: active
+---
+# benom Operations Hub — Atomic Knowledge Base (`07_knowledge_base`)
+
+> [!IMPORTANT]
+> **Nguyên tắc Truy xuất & Học tập của Agent (Zero-Monolith Policy):**
+> 1. **Luôn đọc file `INDEX.md` này đầu tiên**, tìm đúng tag/triệu chứng/giai đoạn cần tra cứu, sau đó **chỉ mở 1–2 file lá liên quan** để tiết kiệm context window và thời gian suy luận.
+> 2. **Tuyệt đối không gộp** nhiều case study hoặc lịch sử giai đoạn vào chung một file `.md`.
+> 3. Khi phát sinh lỗi mới hoặc hoàn thành một giai đoạn nâng cấp mới, tạo **01 file `.md` mới độc lập** trong `incidents/` hoặc `evolution/` và cập nhật 1 dòng vào bảng chỉ mục bên dưới.
+
+---
+
+## 1. Case Studies Lịch Sử Lỗi & Biện Pháp Khắc Phục (`incidents/`)
+
+| ID | Triệu chứng / Từ khóa | Mức độ | Module / File chính | Tài liệu chi tiết |
+|---|---|---|---|---|
+| `CS-001` | Render build fail: `vite` / `@tailwindcss/vite` missing khi `NODE_ENV=production` | Critical | `app/package.json`, `render.yaml` | [CS-001-render-vite-tailwind-build.md](./incidents/CS-001-render-vite-tailwind-build.md) |
+| `CS-002` | Render Free chặn cổng SMTP (25/465/587), không gửi được email mời user | High | `app/server/mailer.mjs` | [CS-002-render-free-smtp-blocked.md](./incidents/CS-002-render-free-smtp-blocked.md) |
+| `CS-003` | Sửa KTV1/KTV2 hoặc ngày giao ở BM-01/BM-05 nhưng Bảng Phụ cấp KTV không đổi | High | `app/server/index.mjs`, `OrdersDispatchView.tsx` | [CS-003-handover-order-ktv-sync.md](./incidents/CS-003-handover-order-ktv-sync.md) |
+| `CS-004` | Import `shipments_tracking.csv` bị ghi đè Status & Kho xuất từng dòng hàng | Medium | `app/server/seed.mjs` | [CS-004-shipments-csv-positional-parse.md](./incidents/CS-004-shipments-csv-positional-parse.md) |
+| `CS-005` | Route `/api/guides/match` bị `:id` che & DB row title rỗng không khớp HDLR | Medium | `app/server/index.mjs` | [CS-005-guide-matching-blank-title-and-route-shadow.md](./incidents/CS-005-guide-matching-blank-title-and-route-shadow.md) |
+| `CS-006` | Rollup cảnh báo circular chunk `vendor-charts <-> vendor-misc` khi `vite build` | Medium | `app/vite.config.ts` | [CS-006-vite-circular-chunk-warning.md](./incidents/CS-006-vite-circular-chunk-warning.md) |
+| `CS-007` | Đơn `Khách tự lắp` (`require_install=0`) vẫn giữ KTV & lọt vào bảng Phụ cấp | Critical | `app/server/index.mjs`, `OrdersDispatchView.tsx`, `HandoverModal.tsx`, `PrintModal.tsx` | [CS-007-self-install-ktv-allowance-leak.md](./incidents/CS-007-self-install-ktv-allowance-leak.md) |
+| `CS-008` | Nạp CSV ERP/POS lớn tràn RAM 512 MB trên Render Free | High | `app/server/index.mjs` | [CS-008-render-512mb-csv-oom-risk.md](./incidents/CS-008-render-512mb-csv-oom-risk.md) |
+| `CS-009` | Keep-alive gửi `HEAD /api/health` lỗi & `cron-job.org` không tự retry cold-start | Medium | `app/server/index.mjs`, `.github/workflows/keep-alive.yml`, `04_apps_script/render_keep_alive.gs` | [CS-009-keepalive-head-and-cronjob-migration.md](./incidents/CS-009-keepalive-head-and-cronjob-migration.md) |
+| `CS-010` | Thêm bảng DB / Audit entity mới nhưng quên cập nhật Backup, System Status & Filter UI | High | `app/server/index.mjs`, `AuditLogModal.tsx`, `BackupHealthModal.tsx` | [CS-010-backup-and-audit-schema-drift.md](./incidents/CS-010-backup-and-audit-schema-drift.md) |
+
+---
+
+## 2. Lịch Sử Phát Triển Từng Giai Đoạn (`evolution/`)
+
+| Giai đoạn | Thời gian | Phạm vi chính | Commits | Tài liệu chi tiết |
+|---|---|---|---|---|
+| `Phase 01` | 2026-11-25 | Foundation MVP v1.0: Render + Turso Cloud, RBAC 4 vai trò, Invite Email | `fc37969`–`ad8ad41` | [phase-01-foundation-mvp.md](./evolution/phase-01-foundation-mvp.md) |
+| `Phase 02` | 2026-11-25–26 | POS 3PL Tracking, N-KTV Picker, BM-03/04, QC Returns, ACC Lock & Audit, KTV 4G | `54b12b9`–`4f42f4e` | [phase-02-3pl-dispatch-sprints.md](./evolution/phase-02-3pl-dispatch-sprints.md) |
+| `Phase 03` | 2026-11-27 | Tối ưu hiệu năng 4G, Drill-down Kho 9005/3001, Analytics 30/60/90N, `GEMINI.md` | `1c086c5`–`c420f9b` | [phase-03-performance-analytics.md](./evolution/phase-03-performance-analytics.md) |
+| `Phase 04` | 2026-11-27 | HDLR `.webp` Visual Library, Gộp/Tách Đơn & 3PL, Gia cố \$0 (Streaming + Backup) | `5d0bdef`–`b3d84b5` | [phase-04-merge-visual-guides-hardening.md](./evolution/phase-04-merge-visual-guides-hardening.md) |
+| `Phase 05` | 2026-11-28–29 | Cross-module Deep Links, Báo giá Cước v2.0, Safety Stock & PO, `NumberInput`, VI/EN i18n, GHA Keep-alive | `7aa50a6`–`91a67f7` | [phase-05-deep-links-quote-po-i18n.md](./evolution/phase-05-deep-links-quote-po-i18n.md) |
+| `Phase 06` | 2026-11-29 | Tái cấu trúc Module theo SOD (tách `MerchandiseView`), chuẩn hóa KB & vá Schema Drift | Working Sprint | [phase-06-sod-modularization.md](./evolution/phase-06-sod-modularization.md) |
+
+---
+
+## 3. Kiến Trúc & Sắp Xếp Module Theo SOD (`architecture/`)
+
+| Chủ đề | Mục đích tra cứu | Tài liệu chi tiết |
+|---|---|---|
+| Ma trận SOD ↔ Module | Đối chiếu 13 vị trí `01_org_sod/` với 8 phân hệ UI, luồng liên kết cross-module & lộ trình mở rộng (Merchandise, Consignment, Store) | [SOD-MODULE-MATRIX.md](./architecture/SOD-MODULE-MATRIX.md) |
+| Lộ trình tách Backend Router | Kế hoạch chia nhỏ `app/server/index.mjs` (4.700+ dòng) thành Express routers theo miền nghiệp vụ không làm gãy API | [BACKEND-MODULARIZATION-ROADMAP.md](./architecture/BACKEND-MODULARIZATION-ROADMAP.md) |

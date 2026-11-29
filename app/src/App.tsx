@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import {
-  BarChart3, BookOpen, Calculator, Database, History, KeyRound, LayoutDashboard, LogOut, ShieldCheck, Truck, Users, Warehouse
+  BarChart3, BookOpen, Calculator, Database, History, KeyRound, LayoutDashboard, LogOut, ShieldCheck, ShoppingBag, Truck, Users, Warehouse
 } from 'lucide-react';
 import { apiGet, AuthUser, clearAuthToken, getAuthToken, NavIntent, PrintDoc } from './api';
 import { useI18n } from './i18n';
@@ -8,6 +8,7 @@ import LoginScreen from './components/LoginScreen';
 
 // On-demand lazy chunks: views & modals only download when opened
 const DashboardView = lazy(() => import('./views/DashboardView'));
+const MerchandiseView = lazy(() => import('./views/MerchandiseView'));
 const OrdersDispatchView = lazy(() => import('./views/OrdersDispatchView'));
 const DeliveryTrackingView = lazy(() => import('./views/DeliveryTrackingView'));
 const AllowanceView = lazy(() => import('./views/AllowanceView'));
@@ -32,13 +33,21 @@ function ViewFallback() {
 }
 
 const NAV_ITEMS = [
-  { id: 'dashboard', labelVi: 'Tổng quan', labelEn: 'Dashboard', shortVi: 'Tổng quan', shortEn: 'Home', icon: LayoutDashboard },
-  { id: 'delivery3pl', labelVi: 'Báo cáo 3PL (POS)', labelEn: '3PL Report & Quote', shortVi: '3PL', shortEn: '3PL', icon: BarChart3 },
-  { id: 'orders', labelVi: 'Điều phối & BM-01', labelEn: 'Dispatch & BM-01', shortVi: 'Điều phối', shortEn: 'Dispatch', icon: Truck },
-  { id: 'allowance', labelVi: 'Phụ cấp KTV', labelEn: 'Tech Allowance', shortVi: 'Phụ cấp', shortEn: 'Allowance', icon: Calculator },
-  { id: 'warehouse', labelVi: 'Kho 9005 & ERP', labelEn: 'Warehouse & PO', shortVi: 'Kho', shortEn: 'Warehouse', icon: Warehouse },
-  { id: 'warranty', labelVi: 'Bảo hành & QC', labelEn: 'Warranty & QC', shortVi: 'Bảo hành', shortEn: 'QC', icon: ShieldCheck },
-  { id: 'master', labelVi: 'Master & HDLR', labelEn: 'Master & Guides', shortVi: 'Master', shortEn: 'Master', icon: BookOpen },
+  { id: 'dashboard', group: 'overview', labelVi: 'Tổng quan', labelEn: 'Dashboard', shortVi: 'Tổng quan', shortEn: 'Home', icon: LayoutDashboard },
+  { id: 'merchandise', group: 'product', labelVi: 'Đặt hàng (PO)', labelEn: 'Merchandise & PO', shortVi: 'Đặt hàng', shortEn: 'PO', icon: ShoppingBag },
+  { id: 'master', group: 'product', labelVi: 'Master & HDLR', labelEn: 'Master & Guides', shortVi: 'Master', shortEn: 'Master', icon: BookOpen },
+  { id: 'orders', group: 'ops', labelVi: 'Điều phối & BM-01', labelEn: 'Dispatch & BM-01', shortVi: 'Điều phối', shortEn: 'Dispatch', icon: Truck },
+  { id: 'warehouse', group: 'ops', labelVi: 'Kho 9005 & ERP', labelEn: 'Warehouse 9005 & ERP', shortVi: 'Kho', shortEn: 'Warehouse', icon: Warehouse },
+  { id: 'delivery3pl', group: 'ops', labelVi: 'Báo cáo 3PL (POS)', labelEn: '3PL Report & Quote', shortVi: '3PL', shortEn: '3PL', icon: BarChart3 },
+  { id: 'allowance', group: 'ops', labelVi: 'Phụ cấp KTV', labelEn: 'Tech Allowance', shortVi: 'Phụ cấp', shortEn: 'Allowance', icon: Calculator },
+  { id: 'warranty', group: 'quality', labelVi: 'Bảo hành & QC', labelEn: 'Warranty & QC', shortVi: 'Bảo hành', shortEn: 'QC', icon: ShieldCheck },
+];
+
+const NAV_GROUPS = [
+  { id: 'overview', labelVi: 'Tổng quan', labelEn: 'Overview' },
+  { id: 'product', labelVi: 'Product & Merchandise', labelEn: 'Product & Merchandise' },
+  { id: 'ops', labelVi: 'Vận hành & Logistics', labelEn: 'Operations & Logistics' },
+  { id: 'quality', labelVi: 'Chất lượng & Hậu mãi', labelEn: 'QC & After-Sales' },
 ];
 
 const ROLE_BADGE_VI: Record<string, string> = {
@@ -81,14 +90,21 @@ export default function App() {
   const [toast, setToast] = useState<{ msg: string; tone: 'ok' | 'err' } | null>(null);
 
   const navigateTo = (nextTab: string, intent?: NavIntent) => {
-    if (!VALID_TABS.has(nextTab)) return;
-    setTabState(nextTab);
-    localStorage.setItem('benom_active_tab', nextTab);
-    if (window.location.hash !== `#${nextTab}`) {
-      window.history.replaceState(null, '', `#${nextTab}`);
+    // Backward-compatible redirect: legacy warehouse/po links route cleanly to standalone Product Team Merchandise module
+    let resolvedTab = nextTab;
+    let resolvedIntent = intent;
+    if (nextTab === 'warehouse' && (intent?.subTab === 'po' || intent?.openPoId || intent?.prefillNewPo)) {
+      resolvedTab = 'merchandise';
+      resolvedIntent = { ...intent, subTab: 'orders' };
     }
-    if (intent) {
-      setNavIntent({ ...intent, nonce: Date.now() + Math.random() });
+    if (!VALID_TABS.has(resolvedTab)) return;
+    setTabState(resolvedTab);
+    localStorage.setItem('benom_active_tab', resolvedTab);
+    if (window.location.hash !== `#${resolvedTab}`) {
+      window.history.replaceState(null, '', `#${resolvedTab}`);
+    }
+    if (resolvedIntent) {
+      setNavIntent({ ...resolvedIntent, nonce: Date.now() + Math.random() });
     } else {
       setNavIntent(null);
     }
@@ -180,21 +196,35 @@ export default function App() {
           </div>
         </div>
 
-        <nav className="flex-1 p-3 space-y-1">
-          {NAV_ITEMS.map(item => {
-            const Icon = item.icon;
-            const active = tab === item.id;
+        <nav className="flex-1 p-3 overflow-y-auto space-y-1">
+          {NAV_GROUPS.map((grp, gIdx) => {
+            const items = NAV_ITEMS.filter(n => n.group === grp.id);
             return (
-              <button
-                key={item.id}
-                onClick={() => setTab(item.id)}
-                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors cursor-pointer ${
-                  active ? 'bg-[#F8F4EC] text-[#3B281A] font-bold shadow-xs' : 'text-[#E6D5C3] hover:bg-[#563C28]'
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span>{lang === 'en' ? item.labelEn : item.labelVi}</span>
-              </button>
+              <div key={grp.id} className={gIdx > 0 ? 'pt-1' : ''}>
+                {gIdx > 0 && (
+                  <div className="text-[10px] uppercase tracking-wider text-[#BFA58C]/80 px-3 pt-2.5 pb-1 font-semibold">
+                    {lang === 'en' ? grp.labelEn : grp.labelVi}
+                  </div>
+                )}
+                <div className="space-y-1">
+                  {items.map(item => {
+                    const Icon = item.icon;
+                    const active = tab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        onClick={() => setTab(item.id)}
+                        className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors cursor-pointer ${
+                          active ? 'bg-[#F8F4EC] text-[#3B281A] font-bold shadow-xs' : 'text-[#E6D5C3] hover:bg-[#563C28]'
+                        }`}
+                      >
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span>{lang === 'en' ? item.labelEn : item.labelVi}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             );
           })}
         </nav>
@@ -294,6 +324,16 @@ export default function App() {
         <div className="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8">
           <Suspense fallback={<ViewFallback />}>
             {tab === 'dashboard' && <DashboardView user={user} onToast={showToast} onNavigate={navigateTo} />}
+            {tab === 'merchandise' && (
+              <MerchandiseView
+                user={user}
+                onToast={showToast}
+                onPrint={setPrintDoc}
+                onNavigate={navigateTo}
+                navIntent={tab === 'merchandise' ? navIntent : null}
+                onConsumeIntent={() => setNavIntent(null)}
+              />
+            )}
             {tab === 'delivery3pl' && (
               <DeliveryTrackingView
                 user={user}
@@ -340,7 +380,7 @@ export default function App() {
       </main>
 
       {/* Mobile Bottom Navigation */}
-      <nav className="no-print md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#3B281A] text-[#E6D5C3] border-t border-[#563C28] grid grid-cols-7">
+      <nav className="no-print md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#3B281A] text-[#E6D5C3] border-t border-[#563C28] flex overflow-x-auto">
         {NAV_ITEMS.map(item => {
           const Icon = item.icon;
           const active = tab === item.id;
@@ -348,12 +388,12 @@ export default function App() {
             <button
               key={item.id}
               onClick={() => setTab(item.id)}
-              className={`py-2.5 flex flex-col items-center justify-center gap-0.5 text-[10px] cursor-pointer ${
+              className={`flex-1 min-w-[66px] py-2.5 px-1 flex flex-col items-center justify-center gap-0.5 text-[10px] cursor-pointer shrink-0 ${
                 active ? 'text-[#F8F4EC] bg-[#563C28] font-bold' : 'opacity-80'
               }`}
             >
               <Icon className="w-4 h-4" />
-              <span className="truncate max-w-[56px]">{lang === 'en' ? item.shortEn : item.shortVi}</span>
+              <span className="truncate max-w-[60px]">{lang === 'en' ? item.shortEn : item.shortVi}</span>
             </button>
           );
         })}

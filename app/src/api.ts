@@ -230,10 +230,15 @@ export interface NavIntent {
   preferredDocType?: 'BM-01' | 'BM-05';
   openOrderId?: number;
   openOrderInvoice?: string;
-  // Warehouse Slips & Purchase Orders ('warehouse')
+  // Warehouse Slips ('warehouse') & Merchandise Purchase Orders ('merchandise')
   openSlipId?: number;
   openSlipNo?: string;
   openPoId?: number;
+  openSupplierModal?: {
+    supplierName: string;
+    supplierCode?: string;
+    focusBarcode?: string;
+  };
   prefillNewPo?: {
     po_category?: 'FACTORY' | 'TRADING';
     supplier_code?: string;

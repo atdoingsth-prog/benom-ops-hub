@@ -29,3 +29,9 @@ Before reporting done (and before any commit/deploy), run and pass:
 2. `npm run build` (0 circular chunk warnings; check chunk wire sizes)
 3. Production bundle secret-leak check (`LEAK_COUNT=0` for `benom2026` in `dist/assets/*.js`)
 4. Targeted API/functional verification for the new feature and impacted flows (cleaning up any temporary test rows afterward).
+
+### 5. Atomic Knowledge Base & Schema Parity
+- **Query atomic KB first:** Start at `07_knowledge_base/INDEX.md` and open only the 1–2 relevant leaf `.md` files (`incidents/`, `evolution/`, `architecture/`) — never bloat context with unrelated docs, and never merge case studies into a single monolithic `.md` file.
+- **Record incidents & phases atomically:** After fixing a non-trivial bug or shipping a feature phase, add a new standalone file in `07_knowledge_base/incidents/CS-XXX-*.md` or `07_knowledge_base/evolution/` and register it in `07_knowledge_base/INDEX.md`.
+- **Schema & Audit Parity:** Whenever adding a new DB table in `app/server/db.mjs` or a new `logAudit(..., entityType)` in `app/server/index.mjs`, immediately update `GET /api/admin/backup`, `GET /api/admin/system-status`, and `app/src/components/AuditLogModal.tsx` in the same change.
+- **SOD Alignment:** Align module ownership and cross-module `NavIntent` links with `07_knowledge_base/architecture/SOD-MODULE-MATRIX.md` (e.g., Merchandise/PO belongs to Product Team, Warehouse 9005 & 3PL Dispatch belong to Operations).

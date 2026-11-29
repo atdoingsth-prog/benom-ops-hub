@@ -4211,6 +4211,8 @@ app.get('/api/admin/system-status', requireRoles('ADMIN'), wrap(async (req, res)
     ['qc_factory_returns', 'QC Xưởng NCC'],
     ['spare_parts', 'Kho Ngũ Kim KTV'],
     ['product_guides', 'Thư viện HDLR/HDBQ'],
+    ['purchase_orders', 'Đơn Đặt Hàng (PO)'],
+    ['shipping_tariffs', 'Bảng cước 3PL'],
     ['audit_logs', 'Nhật ký kiểm toán'],
     ['users', 'Tài khoản người dùng'],
   ];
@@ -4246,7 +4248,8 @@ app.get('/api/admin/backup', requireRoles('ADMIN'), wrap(async (req, res) => {
     bm03_inspections, bm04_incidents, allowance_locks,
     spare_parts, spare_part_logs, support_logs,
     product_guides, pos_slips, delivery_tracking,
-    erp_snapshots, audit_logs,
+    erp_snapshots, shipping_tariffs, purchase_orders,
+    purchase_order_items, audit_logs,
   ] = await Promise.all([
     dbAll('SELECT id, email, full_name, role, department, active, created_at FROM users ORDER BY id ASC'),
     dbAll('SELECT * FROM products ORDER BY barcode ASC'),
@@ -4276,6 +4279,9 @@ app.get('/api/admin/backup', requireRoles('ADMIN'), wrap(async (req, res) => {
     dbAll('SELECT * FROM pos_slips ORDER BY slip_no ASC'),
     dbAll('SELECT * FROM delivery_tracking ORDER BY slip_no ASC'),
     dbAll('SELECT * FROM erp_snapshots ORDER BY id ASC'),
+    dbAll('SELECT * FROM shipping_tariffs ORDER BY id ASC'),
+    dbAll('SELECT * FROM purchase_orders ORDER BY id ASC'),
+    dbAll('SELECT * FROM purchase_order_items ORDER BY id ASC'),
     dbAll('SELECT * FROM audit_logs ORDER BY id DESC LIMIT 1000'),
   ]);
 
@@ -4286,7 +4292,8 @@ app.get('/api/admin/backup', requireRoles('ADMIN'), wrap(async (req, res) => {
     bm03_inspections, bm04_incidents, allowance_locks,
     spare_parts, spare_part_logs, support_logs,
     product_guides, pos_slips, delivery_tracking,
-    erp_snapshots, audit_logs,
+    erp_snapshots, shipping_tariffs, purchase_orders,
+    purchase_order_items, audit_logs,
   };
   const rowCounts = Object.fromEntries(Object.entries(tables).map(([k, v]) => [k, v.length]));
   const totalRows = Object.values(rowCounts).reduce((a, b) => a + b, 0);

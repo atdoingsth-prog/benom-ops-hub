@@ -1,14 +1,13 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import {
   AlertTriangle, ArrowUpRight, Ban, CheckCircle2, ClipboardCheck, Download, FileSpreadsheet,
-  Plus, Printer, UploadCloud, Warehouse, X
+  Plus, Printer, ShoppingBag, UploadCloud, Warehouse, X
 } from 'lucide-react';
 import { apiDownload, apiGet, apiGetPage, apiSend, apiUpload, AuthUser, NavIntent, PrintDoc } from '../api';
 import { useI18n } from '../i18n';
 import NumberInput from '../components/NumberInput';
 
 const SparePartsPanel = lazy(() => import('../components/SparePartsPanel'));
-const PurchaseOrdersPanel = lazy(() => import('../components/PurchaseOrdersPanel'));
 const SLIP_PAGE_SIZE = 40;
 
 interface Props {
@@ -25,16 +24,14 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
   const canEditSlips = user.role === 'ADMIN' || user.role === 'EDITOR';
   const canUploadErp = user.role === 'ADMIN';
 
-  const [subTab, setSubTabState] = useState<'slips' | 'po' | 'erp' | 'reconcile' | 'spare_parts'>(() => {
+  const [subTab, setSubTabState] = useState<'slips' | 'erp' | 'reconcile' | 'spare_parts'>(() => {
     const s = localStorage.getItem('benom_wh_subtab');
-    return s === 'po' || s === 'erp' || s === 'reconcile' || s === 'spare_parts' ? s : 'slips';
+    return s === 'erp' || s === 'reconcile' || s === 'spare_parts' ? s : 'slips';
   });
-  const setSubTab = (v: 'slips' | 'po' | 'erp' | 'reconcile' | 'spare_parts') => {
+  const setSubTab = (v: 'slips' | 'erp' | 'reconcile' | 'spare_parts') => {
     setSubTabState(v);
     localStorage.setItem('benom_wh_subtab', v);
   };
-  const [pendingPoPrefill, setPendingPoPrefill] = useState<any>(null);
-  const [pendingOpenPoId, setPendingOpenPoId] = useState<number | null>(null);
   const [slips, setSlips] = useState<any[]>([]);
   const [totalSlips, setTotalSlips] = useState(0);
   const [loadingMoreSlips, setLoadingMoreSlips] = useState(false);
@@ -89,17 +86,11 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
     if (subTab === 'slips') loadSlips(0, false);
   }, [subTab, slipFilter]);
 
-  // Cross-module deep-link consumer: immediately opens Warehouse Slip popup (XK/NK) or PO tab/prefill
+  // Cross-module deep-link consumer: immediately opens Warehouse Slip popup (XK/NK)
   useEffect(() => {
     if (!navIntent?.nonce) return;
     const intent = navIntent;
     onConsumeIntent?.();
-    if (intent.subTab === 'po' || intent.openPoId || intent.prefillNewPo) {
-      setSubTab('po');
-      if (intent.prefillNewPo) setPendingPoPrefill(intent.prefillNewPo);
-      if (intent.openPoId) setPendingOpenPoId(intent.openPoId);
-      return;
-    }
     if (intent.subTab === 'slips' || intent.openSlipId || intent.openSlipNo) {
       setSubTab('slips');
     }
@@ -294,22 +285,35 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
           <h1 className="text-2xl font-bold text-[#3B281A]">{t('Kho 9005 Toàn Nhất, ERP Sidecar & Ngũ Kim KTV', 'WH 9005 Toàn Nhất, ERP Sidecar & Spare Parts')}</h1>
           <p className="text-xs text-[#6e5543]">{t('Quản lý Phiếu NK/XK (SKU tồn 9005, SL thực tế, Cut-off HĐ 019-2026), nạp ERP CSV, đối soát Toàn Nhất & Kho Ngũ Kim KTV.', 'Manage Inbound/Outbound slips (9005 stock, actual count, Contract 019-2026 cut-off), ERP CSV upload, 3-way reconciliation & Spare Parts.')}</p>
         </div>
-        <div className="flex flex-wrap bg-[#EFE7DC] p-1 rounded-lg self-start gap-0.5 shrink-0">
-          {[
-            ['slips', t('Phiếu NK / XK', 'Warehouse Slips')],
-            ['po', t('Đơn Đặt Hàng (PO)', 'Purchase Orders (PO)')],
-            ['erp', t('Nạp ERP CSV', 'ERP CSV Drop')],
-            ['reconcile', t('Đối soát Toàn Nhất', '3-Way Reconcile')],
-            ['spare_parts', t('Kho Ngũ Kim (KTV)', 'Spare Parts')],
-          ].map(([id, label]) => (
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <div className="flex flex-wrap bg-[#EFE7DC] p-1 rounded-lg gap-0.5 shrink-0">
+            {[
+              ['slips', t('Phiếu NK / XK', 'Warehouse Slips')],
+              ['erp', t('Nạp ERP CSV', 'ERP CSV Drop')],
+              ['reconcile', t('Đối soát Toàn Nhất', '3-Way Reconcile')],
+              ['spare_parts', t('Kho Ngũ Kim (KTV)', 'Spare Parts')],
+            ].map(([id, label]) => (
+              <button
+                key={id}
+                onClick={() => setSubTab(id as any)}
+                className={`px-2.5 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap cursor-pointer ${subTab === id ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {onNavigate && (
             <button
-              key={id}
-              onClick={() => setSubTab(id as any)}
-              className={`px-2.5 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap cursor-pointer ${subTab === id ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
+              type="button"
+              onClick={() => onNavigate('merchandise', { subTab: 'orders' })}
+              className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-[#3B281A] text-[11px] font-semibold hover:bg-[#FAF7F2] inline-flex items-center gap-1 cursor-pointer shrink-0"
+              title={t('Mở phân hệ Đặt Hàng (Product Team)', 'Open Merchandise & PO (Product Team)')}
             >
-              {label}
+              <ShoppingBag className="w-3.5 h-3.5 text-amber-800" />
+              {t('Đặt hàng (PO)', 'Merchandise (PO)')}
+              <ArrowUpRight className="w-3 h-3 opacity-60" />
             </button>
-          ))}
+          )}
         </div>
       </div>
 
@@ -460,25 +464,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
         </div>
       )}
 
-      {/* TAB 2: PURCHASE ORDERS (PO) */}
-      {subTab === 'po' && (
-        <Suspense fallback={<div className="p-8 text-center text-xs text-[#6e5543] bg-white rounded-xl border border-[#E6DDD1]">{t('Đang tải phân hệ Đơn Đặt Hàng (PO)...', 'Loading Purchase Orders (PO)...')}</div>}>
-          <PurchaseOrdersPanel
-            user={user}
-            onToast={onToast}
-            onPrint={onPrint}
-            onNavigate={onNavigate}
-            prefillPo={pendingPoPrefill}
-            openPoId={pendingOpenPoId}
-            onConsumedPrefill={() => {
-              setPendingPoPrefill(null);
-              setPendingOpenPoId(null);
-            }}
-          />
-        </Suspense>
-      )}
-
-      {/* TAB 3: ERP CSV FILE-DROP SIDECAR */}
+      {/* TAB 2: ERP CSV FILE-DROP SIDECAR */}
       {subTab === 'erp' && (
         <div className="bg-white rounded-2xl p-6 border border-[#E6DDD1] space-y-5">
           <div className="flex items-start gap-3">

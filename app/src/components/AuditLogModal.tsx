@@ -10,8 +10,11 @@ interface Props {
 
 const ENTITY_OPTIONS_VI = [
   ['', 'Tất cả phân hệ'],
+  ['PO', 'Đơn Đặt Hàng (PO)'],
+  ['PARTNER', 'Hồ sơ Nhà cung cấp'],
   ['ALLOWANCE', 'Chốt / Mở khóa Phụ cấp KTV'],
   ['DELIVERY_3PL', 'Phí 3PL (POS)'],
+  ['shipping_tariffs', 'Bảng cước 3PL'],
   ['3PL', 'Gộp / Nạp POS 3PL'],
   ['ORDER', 'Đơn hàng & Điều phối'],
   ['WAREHOUSE_SLIP', 'Phiếu Kho 9005 (NK/XK)'],
@@ -27,8 +30,11 @@ const ENTITY_OPTIONS_VI = [
 
 const ENTITY_OPTIONS_EN = [
   ['', 'All Modules'],
+  ['PO', 'Purchase Orders (PO)'],
+  ['PARTNER', 'Supplier Directory'],
   ['ALLOWANCE', 'Tech Allowance Lock/Unlock'],
   ['DELIVERY_3PL', '3PL Fees (POS)'],
+  ['shipping_tariffs', '3PL Shipping Tariffs'],
   ['3PL', '3PL POS Upload / Merge'],
   ['ORDER', 'Orders & Dispatch'],
   ['WAREHOUSE_SLIP', 'Warehouse Slips 9005 (NK/XK)'],

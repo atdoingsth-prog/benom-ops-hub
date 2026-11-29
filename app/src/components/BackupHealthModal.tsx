@@ -183,11 +183,11 @@ export default function BackupHealthModal({ onClose, onToast }: Props) {
 
               {/* Free Cold-Start Keep-Alive Setup Box */}
               <div className="p-4 rounded-xl bg-[#FAF7F2] border border-[#D6BCA5] space-y-2.5">
-                <div className="font-bold text-sm text-[#3B281A]">{t('Khử Cold Start Render Free ($0) Trong Giờ Hành Chính (08:00–20:00)', 'Keep-Alive URL for Render Free ($0, 08:00–20:00 GMT+7)')}</div>
+                <div className="font-bold text-sm text-[#3B281A]">{t('Khử Cold Start Render Free ($0) Trong Giờ Hoạt Động (07:00–23:00)', 'Keep-Alive for Render Free ($0, 07:00–23:00 GMT+7)')}</div>
                 <p className="text-[11px] text-[#6e5543]">
                   {t(
-                    'Dùng cron-job.org gọi URL bên dưới mỗi 10 phút để giữ app phản hồi tức thì mà không tốn lượt đọc Turso:',
-                    'Ping the /api/health URL below every 10 minutes via cron-job.org (0 DB reads) to eliminate cold starts:'
+                    'Hệ thống tự động giữ ấm bằng GitHub Actions (.github/workflows/keep-alive.yml, mỗi 10 phút với 4 lần retry) và script dự phòng Google Apps Script (04_apps_script/render_keep_alive.gs) gọi GET/HEAD /api/health — 0 lượt đọc Turso DB, $0/tháng:',
+                    'Automated via GitHub Actions (.github/workflows/keep-alive.yml, every 10 min with 4x cold-start retries) + Google Apps Script backup (04_apps_script/render_keep_alive.gs) calling GET/HEAD /api/health — 0 Turso DB reads, $0/mo:'
                   )}
                 </p>
                 <div className="flex items-center gap-2">
