@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
-  ArrowUpRight, BarChart3, Calculator, Check, Download, GitMerge, Plus, Search, Sparkles, Trash2, Truck, UploadCloud, X
+  ArrowUpRight, BarChart3, Check, Download, GitMerge, Plus, Search, Sparkles, Trash2, Truck, UploadCloud, X
 } from 'lucide-react';
 import { apiDownload, apiGet, apiSend, apiUpload, AuthUser, fmtMonth, fmtVnd, NavIntent } from '../api';
 import NumberInput from '../components/NumberInput';
@@ -9,7 +9,6 @@ import { useI18n } from '../i18n';
 const Delivery3plChart = lazy(() => import('../components/Delivery3plChart'));
 const SlipDetailModal = lazy(() => import('../components/SlipDetailModal'));
 const MergeModal = lazy(() => import('../components/MergeModal'));
-const ShippingQuotePanel = lazy(() => import('../components/ShippingQuotePanel'));
 
 interface Props {
   user: AuthUser;
@@ -24,13 +23,6 @@ const CARRIERS = ['', 'Ahamove', 'Xanh SM', '247 Express', 'Sagawa', 'Toàn Nh�
 export default function DeliveryTrackingView({ user, onToast, onNavigate, navIntent, onConsumeIntent }: Props) {
   const { t, tr } = useI18n();
   const canEdit = user.role === 'ADMIN' || user.role === 'EDITOR';
-  const [subTab, setSubTabState] = useState<'report' | 'quote'>(() =>
-    localStorage.getItem('benom_3pl_subtab') === 'quote' ? 'quote' : 'report'
-  );
-  const setSubTab = (t: 'report' | 'quote') => {
-    setSubTabState(t);
-    localStorage.setItem('benom_3pl_subtab', t);
-  };
   const [pushingSlip, setPushingSlip] = useState<string | null>(null);
   const [detailSlipNo, setDetailSlipNo] = useState<string | null>(null);
   const [mergeModal, setMergeModal] = useState<{ open: boolean; masterKey?: string | null; childKeys?: string[] }>({ open: false });
@@ -97,8 +89,8 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
   };
 
   useEffect(() => {
-    if (subTab === 'report') load(month);
-  }, [month, subTab]);
+    load(month);
+  }, [month]);
 
   useEffect(() => {
     if (!navIntent?.nonce) return;
@@ -106,14 +98,14 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
     const nextSub = navIntent.subTab;
     const nextMonth = navIntent.delivery3plMonth;
     onConsumeIntent?.();
-    if (nextSub === 'quote' || nextSub === 'report') {
-      setSubTab(nextSub);
+    if (nextSub === 'quote') {
+      onNavigate?.('orders', { subTab: 'quote' });
+      return;
     }
     if (nextMonth) {
       setMonth(nextMonth);
     }
     if (slip) {
-      setSubTab('report');
       setDetailSlipNo(slip);
     }
   }, [navIntent?.nonce]);
@@ -281,42 +273,6 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
 
   return (
     <div className="space-y-6">
-      {/* Sub-tab Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex bg-[#EFE7DC] p-1 rounded-xl gap-1">
-          <button
-            type="button"
-            onClick={() => setSubTab('report')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
-              subTab === 'report' ? 'bg-[#3B281A] text-white shadow-sm' : 'text-[#3B281A] hover:bg-white/60'
-            }`}
-          >
-            <BarChart3 className="w-4 h-4" /> {t('Theo dõi 3PL (POS)', '3PL Tracking (POS)')}
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab('quote')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
-              subTab === 'quote' ? 'bg-[#3B281A] text-white shadow-sm' : 'text-[#3B281A] hover:bg-white/60'
-            }`}
-          >
-            <Calculator className="w-4 h-4" /> {t('Tính phí & Báo giá Ship (Sales)', 'Shipping Quote Calculator (Sales)')}
-          </button>
-        </div>
-      </div>
-
-      {subTab === 'quote' ? (
-        <Suspense
-          fallback={
-            <div className="p-10 text-center text-xs text-[#6e5543] bg-white rounded-2xl border border-[#E6DDD1]">
-              {t('Đang tải công cụ tính phí & báo giá vận chuyển...', 'Loading shipping quote calculator...')}
-            </div>
-          }
-        >
-          <ShippingQuotePanel user={user} onToast={onToast} onNavigate={onNavigate} />
-        </Suspense>
-      ) : (
-        <>
           {/* Header */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div>
@@ -714,8 +670,6 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
           </div>
             </>
           )}
-        </>
-      )}
 
       {/* Slip No. Detail Pop-up Modal (lazy-loaded on-demand only when clicked) */}
       {detailSlipNo && (

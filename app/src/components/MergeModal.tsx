@@ -162,7 +162,7 @@ export default function MergeModal({
           <div>
             <div className="font-bold text-sm flex items-center gap-1.5">
               <GitMerge className="w-4 h-4 text-[#D6BCA5]" />
-              {t('Gộp Đơn Hàng / Hóa Đơn POS', 'Merge Orders / POS Invoices')} ({mode === '3pl' ? t('Báo cáo 3PL', '3PL Report') : t('Điều phối & BM-01', 'Dispatch & BM-01')})
+              {t('Gộp Đơn Hàng / Hóa Đơn POS', 'Merge Orders / POS Invoices')} ({mode === '3pl' ? t('Báo cáo 3PL', '3PL Report') : t('Điều phối', 'Dispatch')})
             </div>
             <div className="text-[11px] text-[#D6BCA5] mt-0.5">
               {t('Dùng khi Sales tách bill thu phí ship/lắp đặt riêng hoặc khách mua thêm hàng nhưng giao chung 1 chuyến / 1 mã vận đơn.', 'Use when Sales splits shipping/install fees onto a separate bill or a customer adds items delivered on 1 trip / AWB.')}

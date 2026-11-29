@@ -291,7 +291,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
         <button
           type="button"
           onClick={() => onNavigate('orders', { subTab: 'orders' })}
-          title={t('Số liệu từ module Điều Phối & BM-01 (đơn điều phối 2025–2026)', 'Source: Dispatch & BM-01 orders register (2025–2026)')}
+          title={t('Số liệu từ module Điều Phối (đơn điều phối 2025–2026)', 'Source: Dispatch orders register (2025–2026)')}
           className="text-left bg-white rounded-xl p-4 border border-[#E6DDD1] shadow-xs hover:border-[#3B281A]/40 transition-colors cursor-pointer"
         >
           <div className="flex items-center justify-between text-xs text-[#6e5543] font-medium">

@@ -491,7 +491,7 @@ export default function SlipDetailModal({
                 <div className="rounded-xl border border-dashed border-[#D6BCA5] bg-[#FAF7F2] p-4 space-y-3">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div>
-                      <div className="font-bold text-[#3B281A]">{t('Hóa đơn này chưa có hồ sơ bên Điều phối & BM-01', 'This invoice is not yet in Dispatch & BM-01')}</div>
+                      <div className="font-bold text-[#3B281A]">{t('Hóa đơn này chưa có hồ sơ bên Điều phối', 'This invoice is not yet in Dispatch')}</div>
                       <div className="text-[11px] text-[#6e5543] mt-0.5">
                         {t('Khu vực:', 'Region:')} <strong>{tr?.area || 'HCM'}</strong> • 3PL: <strong>{carrierLabel}</strong>
                         {tr?.note ? ` • ${t('Ghi chú:', 'Note:')} ${tr.note}` : ''}
@@ -504,7 +504,7 @@ export default function SlipDetailModal({
                         onClick={handlePush}
                         className="px-3.5 py-2 rounded-lg bg-[#224B85] text-white text-xs font-semibold hover:bg-[#1a3a68] cursor-pointer shrink-0 disabled:opacity-60"
                       >
-                        {pushing ? t('Đang đẩy...', 'Pushing...') : t('+ Đẩy sang Điều phối & BM-01', '+ Push to Dispatch & BM-01')}
+                        {pushing ? t('Đang đẩy...', 'Pushing...') : t('+ Đẩy sang Điều phối', '+ Push to Dispatch')}
                       </button>
                     )}
                   </div>

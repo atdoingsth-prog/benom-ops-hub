@@ -8,7 +8,10 @@ import readline from 'node:readline';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import * as XLSX from 'xlsx';
-import { initDb, dbAll, dbGet, dbRun, dbBatch, isCloudDb } from './db.mjs';
+import {
+  initDb, dbAll, dbGet, dbRun, dbBatch, isCloudDb,
+  isSofaProduct, SOFA_MAX_STACK, SAFE_STACK_HEIGHT_CM,
+} from './db.mjs';
 import {
   hashPassword, verifyPassword, signToken, requireAuth, requireRoles,
   setAuthUserLoader, invalidateAuthCache
@@ -373,7 +376,10 @@ async function calcWarehouse9005Footprint(includeItems = false, latestByStoreMap
         box_w_cm: w,
         box_d_cm: d,
         box_h_cm: h,
+        qty_per_pcs: r.qty_per_pcs || 1,
+        qty_per_box: r.qty_per_box || 1,
         max_stack: maxStack,
+        is_sofa: isSofaProduct(r.product_name),
         base_area_m2: Number(baseArea.toFixed(4)),
         positions,
         footprint_m2: Number(footprint.toFixed(2)),
@@ -878,6 +884,158 @@ app.get('/api/dashboard/wh9005-items', wrap(async (req, res) => {
   const full = await calcWarehouse9005Footprint(true);
   const payload = { target_month: full.target_month, items: full.items || [] };
   res.json(setServerCache('dashboard:wh9005-items', payload, 45000));
+}));
+
+// Warehouse 9005 Max Stack Management (dedicated panel inside Warehouse 9005)
+app.get('/api/warehouse/max-stack', wrap(async (req, res) => {
+  const cached = getServerCache('warehouse:max-stack');
+  if (cached) return res.json(cached);
+  const full = await calcWarehouse9005Footprint(true);
+  const payload = {
+    ...full,
+    sofa_max_stack: SOFA_MAX_STACK,
+    safe_stack_height_cm: SAFE_STACK_HEIGHT_CM,
+  };
+  res.json(setServerCache('warehouse:max-stack', payload, 30000));
+}));
+
+app.put('/api/warehouse/max-stack', requireRoles('ADMIN', 'EDITOR'), wrap(async (req, res) => {
+  const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
+  if (rawItems.length === 0) {
+    return res.status(400).json({ error: 'Vui lòng gửi ít nhất 1 sản phẩm cần cập nhật Max Stack.' });
+  }
+  const normalized = [];
+  const seen = new Set();
+  for (const it of rawItems) {
+    const bc = String(it?.barcode || '').trim();
+    if (!bc || seen.has(bc)) continue;
+    seen.add(bc);
+    const ms = Math.round(Number(it?.max_stack));
+    if (!Number.isFinite(ms) || ms < 1 || ms > 99) {
+      return res.status(400).json({ error: `Max Stack không hợp lệ cho SKU ${bc} (chỉ cho phép 1–99 tầng).` });
+    }
+    normalized.push({ barcode: bc, max_stack: ms });
+  }
+  if (normalized.length === 0) {
+    return res.status(400).json({ error: 'Không có barcode hợp lệ để cập nhật.' });
+  }
+
+  const existingRows = await batchQueryByIds(
+    `SELECT barcode, name_vn, max_stack FROM products WHERE barcode IN`,
+    normalized.map(x => x.barcode)
+  );
+  const existingMap = new Map(existingRows.map(r => [r.barcode, r]));
+
+  // SOP Guardrail: Sofa / Ghế Bành strictly capped at <= 2 stacking layers
+  for (const item of normalized) {
+    const cur = existingMap.get(item.barcode);
+    if (!cur) continue;
+    if (isSofaProduct(cur.name_vn) && item.max_stack > SOFA_MAX_STACK) {
+      return res.status(400).json({
+        error: `Sản phẩm Sofa "${cur.name_vn}" (${cur.barcode}) chỉ cho phép xếp chồng tối đa ${SOFA_MAX_STACK} tầng.`,
+      });
+    }
+  }
+
+  const stmts = [];
+  const changes = [];
+  for (const item of normalized) {
+    const cur = existingMap.get(item.barcode);
+    if (!cur) continue;
+    const prevVal = Math.max(1, Number(cur.max_stack) || 1);
+    if (prevVal === item.max_stack) continue;
+    stmts.push({
+      sql: `UPDATE products SET max_stack = ? WHERE barcode = ?`,
+      args: [item.max_stack, item.barcode],
+    });
+    changes.push({ barcode: item.barcode, name_vn: cur.name_vn, before: prevVal, after: item.max_stack });
+  }
+
+  if (stmts.length > 0) {
+    await dbBatch(stmts);
+    await logAudit(
+      req,
+      'UPDATE_MAX_STACK',
+      'PRODUCT',
+      changes.length === 1 ? changes[0].barcode : 'WH9005',
+      `Cập nhật Max Stack Kho 9005 cho ${changes.length} SKU`,
+      changes.map(c => ({ barcode: c.barcode, max_stack: c.before })),
+      changes.map(c => ({ barcode: c.barcode, max_stack: c.after }))
+    );
+  }
+  clearServerCache();
+  const warehouse = await calcWarehouse9005Footprint(true);
+  res.json({
+    ok: true,
+    updated: changes.length,
+    warehouse: { ...warehouse, sofa_max_stack: SOFA_MAX_STACK, safe_stack_height_cm: SAFE_STACK_HEIGHT_CM },
+  });
+}));
+
+app.post('/api/warehouse/max-stack/calibrate', requireRoles('ADMIN', 'EDITOR'), wrap(async (req, res) => {
+  const requestedHeight = Number(req.body?.target_height_cm);
+  const full = await calcWarehouse9005Footprint(true);
+  const items = full.items || [];
+
+  const simulateArea = (heightCm) => {
+    let total = 0;
+    const updates = [];
+    for (const it of items) {
+      let next = it.max_stack;
+      if (it.is_sofa) {
+        next = SOFA_MAX_STACK;
+      } else if (it.box_h_cm > 0) {
+        next = Math.max(1, Math.min(40, Math.floor(heightCm / it.box_h_cm)));
+      }
+      const denom = (it.qty_per_pcs || 1) * (it.qty_per_box || 1);
+      const baseArea = (it.box_w_cm * it.box_d_cm) / 10000;
+      const pos = baseArea > 0 ? Math.ceil((it.close_qty / denom) / next) : 0;
+      total += pos * baseArea * 1.15;
+      if (next !== it.max_stack) {
+        updates.push({ barcode: it.barcode, before: it.max_stack, after: next });
+      }
+    }
+    return { total, updates };
+  };
+
+  let chosenHeight = Number.isFinite(requestedHeight) && requestedHeight >= 60 && requestedHeight <= 260
+    ? Math.round(requestedHeight)
+    : SAFE_STACK_HEIGHT_CM;
+
+  if (!Number.isFinite(requestedHeight)) {
+    // Auto-select stacking height cap closest to 300 m² (with Sofa fixed <= 2)
+    let bestDiff = Infinity;
+    for (let h = 240; h >= 80; h -= 5) {
+      const { total } = simulateArea(h);
+      const diff = Math.abs(300 - total);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        chosenHeight = h;
+      }
+    }
+  }
+
+  const { updates } = simulateArea(chosenHeight);
+  if (updates.length > 0) {
+    await dbBatch(updates.map(u => ({ sql: `UPDATE products SET max_stack = ? WHERE barcode = ?`, args: [u.after, u.barcode] })));
+    await logAudit(
+      req,
+      'CALIBRATE_MAX_STACK',
+      'PRODUCT',
+      'WH9005',
+      `Tự cân bằng Max Stack Kho 9005 (trần cao ${chosenHeight} cm, Sofa ≤ ${SOFA_MAX_STACK}): ${updates.length} SKU`,
+      null,
+      { target_height_cm: chosenHeight, updated_skus: updates.length }
+    );
+  }
+  clearServerCache();
+  const warehouse = await calcWarehouse9005Footprint(true);
+  res.json({
+    ok: true,
+    target_height_cm: chosenHeight,
+    updated: updates.length,
+    warehouse: { ...warehouse, sofa_max_stack: SOFA_MAX_STACK, safe_stack_height_cm: SAFE_STACK_HEIGHT_CM },
+  });
 }));
 
 // On-demand Store 3001 per-barcode drilldown (loaded only when user clicks a supplier / opens drilldown)

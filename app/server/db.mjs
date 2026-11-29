@@ -571,7 +571,15 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_po_ref_nk ON purchase_orders(ref_nk_slip_no)`,
 ];
 
-const SCHEMA_VERSION = '2026-11-28-v2';
+const SCHEMA_VERSION = '2026-11-29-v3';
+
+// Shared Unicode-safe predicate for upholstered sofa line (Sofa + Ghế Bành) — max 2 stacking layers
+export function isSofaProduct(name) {
+  return /sofa|ghế\s*bành/i.test(String(name || ''));
+}
+export const SOFA_MAX_STACK = 2;
+// Safe manual stacking height for DC 9005 (cm) used by one-time calibration (area ≈ 299.94 m² vs 300 m² cap)
+export const SAFE_STACK_HEIGHT_CM = 120;
 
 export async function initDb() {
   if (_initialized) return;
@@ -682,6 +690,35 @@ export async function initDb() {
       args: sp,
     })));
   }
+  // One-time Max Stack calibration for DC 9005 (runs exactly once per DB, never overrides later manual edits)
+  const calibRow = await dbGet(`SELECT value FROM schema_meta WHERE key = 'maxstack_calib_v1'`).catch(() => null);
+  if (!calibRow) {
+    try {
+      const prodRows = await dbAll(`SELECT barcode, name_vn, box_h_cm, max_stack FROM products`);
+      const stmts = [];
+      for (const p of prodRows) {
+        const cur = Math.max(1, Number(p.max_stack) || 1);
+        let next = cur;
+        if (isSofaProduct(p.name_vn)) {
+          next = Math.min(cur, SOFA_MAX_STACK);
+        } else if (Number(p.box_h_cm) > 0) {
+          const capLayers = Math.max(1, Math.floor(SAFE_STACK_HEIGHT_CM / Number(p.box_h_cm)));
+          next = Math.min(cur, capLayers);
+        }
+        if (next !== cur) {
+          stmts.push({ sql: `UPDATE products SET max_stack = ? WHERE barcode = ?`, args: [next, p.barcode] });
+        }
+      }
+      stmts.push({
+        sql: `INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('maxstack_calib_v1', datetime('now', '+7 hours'))`,
+        args: [],
+      });
+      await dbBatch(stmts);
+    } catch (err) {
+      console.error('[DB] Max Stack calibration failed:', err.message);
+    }
+  }
+
   await dbRun(
     `INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('schema_version', ?)`,
     [SCHEMA_VERSION]

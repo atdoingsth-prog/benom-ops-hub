@@ -34,9 +34,9 @@ function ViewFallback() {
 
 const NAV_ITEMS = [
   { id: 'dashboard', group: 'overview', labelVi: 'Tổng quan', labelEn: 'Dashboard', shortVi: 'Tổng quan', shortEn: 'Home', icon: LayoutDashboard },
-  { id: 'orders', group: 'ops', labelVi: 'Điều phối & BM-01', labelEn: 'Dispatch & BM-01', shortVi: 'Điều phối', shortEn: 'Dispatch', icon: Truck },
+  { id: 'orders', group: 'ops', labelVi: 'Điều phối', labelEn: 'Dispatch', shortVi: 'Điều phối', shortEn: 'Dispatch', icon: Truck },
   { id: 'warehouse', group: 'ops', labelVi: 'Kho 9005 & ERP', labelEn: 'Warehouse 9005 & ERP', shortVi: 'Kho', shortEn: 'Warehouse', icon: Warehouse },
-  { id: 'delivery3pl', group: 'ops', labelVi: 'Báo cáo 3PL (POS)', labelEn: '3PL Report & Quote', shortVi: '3PL', shortEn: '3PL', icon: BarChart3 },
+  { id: 'delivery3pl', group: 'ops', labelVi: 'Báo cáo 3PL (POS)', labelEn: '3PL Report (POS)', shortVi: '3PL', shortEn: '3PL', icon: BarChart3 },
   { id: 'allowance', group: 'ops', labelVi: 'Phụ cấp KTV', labelEn: 'Tech Allowance', shortVi: 'Phụ cấp', shortEn: 'Allowance', icon: Calculator },
   { id: 'merchandise', group: 'product', labelVi: 'Đặt hàng (PO)', labelEn: 'Merchandise & PO', shortVi: 'Đặt hàng', shortEn: 'PO', icon: ShoppingBag },
   { id: 'master', group: 'product', labelVi: 'Master & HDLR', labelEn: 'Master & Guides', shortVi: 'Master', shortEn: 'Master', icon: BookOpen },
@@ -97,6 +97,9 @@ export default function App() {
     if (nextTab === 'warehouse' && (intent?.subTab === 'po' || intent?.openPoId || intent?.prefillNewPo)) {
       resolvedTab = 'merchandise';
       resolvedIntent = { ...intent, subTab: 'orders' };
+    } else if (nextTab === 'delivery3pl' && intent?.subTab === 'quote') {
+      resolvedTab = 'orders';
+      resolvedIntent = { ...intent, subTab: 'quote' };
     }
     if (!VALID_TABS.has(resolvedTab)) return;
     setTabState(resolvedTab);

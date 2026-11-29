@@ -8,6 +8,7 @@ import { useI18n } from '../i18n';
 import NumberInput from '../components/NumberInput';
 
 const SparePartsPanel = lazy(() => import('../components/SparePartsPanel'));
+const Wh9005MaxStackPanel = lazy(() => import('../components/Wh9005MaxStackPanel'));
 const SLIP_PAGE_SIZE = 40;
 
 interface Props {
@@ -24,11 +25,11 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
   const canEditSlips = user.role === 'ADMIN' || user.role === 'EDITOR';
   const canUploadErp = user.role === 'ADMIN';
 
-  const [subTab, setSubTabState] = useState<'slips' | 'erp' | 'reconcile' | 'spare_parts'>(() => {
+  const [subTab, setSubTabState] = useState<'slips' | 'max_stack' | 'erp' | 'reconcile' | 'spare_parts'>(() => {
     const s = localStorage.getItem('benom_wh_subtab');
-    return s === 'erp' || s === 'reconcile' || s === 'spare_parts' ? s : 'slips';
+    return s === 'max_stack' || s === 'erp' || s === 'reconcile' || s === 'spare_parts' ? s : 'slips';
   });
-  const setSubTab = (v: 'slips' | 'erp' | 'reconcile' | 'spare_parts') => {
+  const setSubTab = (v: 'slips' | 'max_stack' | 'erp' | 'reconcile' | 'spare_parts') => {
     setSubTabState(v);
     localStorage.setItem('benom_wh_subtab', v);
   };
@@ -93,6 +94,8 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
     onConsumeIntent?.();
     if (intent.subTab === 'slips' || intent.openSlipId || intent.openSlipNo) {
       setSubTab('slips');
+    } else if (intent.subTab === 'max_stack') {
+      setSubTab('max_stack');
     }
     (async () => {
       try {
@@ -289,6 +292,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
           <div className="flex flex-wrap bg-[#EFE7DC] p-1 rounded-lg gap-0.5 shrink-0">
             {[
               ['slips', t('Phiếu NK / XK', 'Warehouse Slips')],
+              ['max_stack', t('Xếp chồng (Max Stack)', 'Max Stack (9005)')],
               ['erp', t('Nạp ERP CSV', 'ERP CSV Drop')],
               ['reconcile', t('Đối soát Toàn Nhất', '3-Way Reconcile')],
               ['spare_parts', t('Kho Ngũ Kim (KTV)', 'Spare Parts')],
@@ -464,7 +468,14 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
         </div>
       )}
 
-      {/* TAB 2: ERP CSV FILE-DROP SIDECAR */}
+      {/* TAB 2: WAREHOUSE 9005 MAX STACK MANAGEMENT (lazy-loaded) */}
+      {subTab === 'max_stack' && (
+        <Suspense fallback={<div className="bg-white rounded-xl p-6 border border-[#E6DDD1] text-center text-xs text-[#6e5543]">{t('Đang tải bảng Max Stack Kho 9005...', 'Loading DC 9005 Max Stack table...')}</div>}>
+          <Wh9005MaxStackPanel user={user} onToast={onToast} />
+        </Suspense>
+      )}
+
+      {/* TAB 3: ERP CSV FILE-DROP SIDECAR */}
       {subTab === 'erp' && (
         <div className="bg-white rounded-2xl p-6 border border-[#E6DDD1] space-y-5">
           <div className="flex items-start gap-3">

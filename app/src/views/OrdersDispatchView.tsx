@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import {
-  AlertTriangle, Calendar, CheckCircle2, ClipboardCheck, Edit3, FileOutput, GitMerge,
+  AlertTriangle, Calculator, Calendar, CheckCircle2, ClipboardCheck, Edit3, FileOutput, GitMerge,
   Plus, Printer, Search, Smartphone, Star, Trash2, Truck, Unlink, X
 } from 'lucide-react';
 import { apiGet, apiGetPage, apiSend, AuthUser, fmtVnd, NavIntent, PrintDoc } from '../api';
@@ -11,6 +11,7 @@ import { useI18n } from '../i18n';
 const KtvFieldBoard = lazy(() => import('../components/KtvFieldBoard'));
 const HandoverModal = lazy(() => import('../components/HandoverModal'));
 const MergeModal = lazy(() => import('../components/MergeModal'));
+const ShippingQuotePanel = lazy(() => import('../components/ShippingQuotePanel'));
 const ORDER_PAGE_SIZE = 60;
 const HANDOVER_PAGE_SIZE = 60;
 
@@ -57,11 +58,11 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
   const canManageOrders = user.role === 'ADMIN' || user.role === 'EDITOR';
   const canHandover = user.role === 'ADMIN' || user.role === 'EDITOR' || user.role === 'KTV';
 
-  type OrdersSubTab = 'ktv_today' | 'schedule' | 'orders' | 'handovers';
+  type OrdersSubTab = 'ktv_today' | 'schedule' | 'orders' | 'handovers' | 'quote';
   const subTabStorageKey = `benom_orders_subtab_${user.role}`;
   const [subTab, setSubTabState] = useState<OrdersSubTab>(() => {
     const saved = localStorage.getItem(subTabStorageKey);
-    if (saved === 'ktv_today' || saved === 'schedule' || saved === 'orders' || saved === 'handovers') {
+    if (saved === 'ktv_today' || saved === 'schedule' || saved === 'orders' || saved === 'handovers' || saved === 'quote') {
       return saved;
     }
     return user.role === 'KTV' ? 'ktv_today' : 'orders';
@@ -172,6 +173,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
   };
 
   useEffect(() => {
+    if (subTab === 'quote') return;
     if (subTab === 'handovers') {
       loadHandovers(0, false);
     } else {
@@ -185,7 +187,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
     const intent = navIntent;
     onConsumeIntent?.();
 
-    if (intent.subTab === 'ktv_today' || intent.subTab === 'schedule' || intent.subTab === 'orders' || intent.subTab === 'handovers') {
+    if (intent.subTab === 'ktv_today' || intent.subTab === 'schedule' || intent.subTab === 'orders' || intent.subTab === 'handovers' || intent.subTab === 'quote') {
       setSubTab(intent.subTab);
     }
 
@@ -511,7 +513,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-[#3B281A]">{t('Điều Phối Đơn Hàng, Lịch KTV & Bàn Giao (BM-01/05)', 'Order Dispatch, Tech Schedule & Handover (BM-01/05)')}</h1>
+          <h1 className="text-2xl font-bold text-[#3B281A]">{t('Điều Phối Đơn Hàng, Lịch KTV & Bàn Giao', 'Order Dispatch, Tech Schedule & Handover')}</h1>
           <p className="text-xs text-[#6e5543]">{t('Chế độ KTV 4G Hiện trường, Lịch Điều phối gom tuyến theo quận, khóa an toàn ≥ 25 kg (2 KTV) & ký BM-01/05 + CSAT.', 'Mobile 4G Field Mode, district route clustering, >= 25 kg 2-Tech safety lock, & BM-01/05 e-sign + CSAT.')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -540,16 +542,13 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
             >
               <ClipboardCheck className="w-3.5 h-3.5" /> {t('Biên bản', 'Handovers')} {handoversLoaded ? `(${totalHandovers || handovers.length})` : ''}
             </button>
-          </div>
-          {onNavigate && (
             <button
-              onClick={() => onNavigate('delivery3pl', { subTab: 'quote' })}
-              className="px-3 py-2 rounded-lg border border-amber-700 text-amber-900 bg-amber-50 text-xs font-semibold flex items-center gap-1.5 hover:bg-amber-100 cursor-pointer"
-              title={t('Mở công cụ tính phí & báo giá Ahamove / Xanh SM / CPN', 'Open Shipping Fee & Quote Calculator')}
+              onClick={() => setSubTab('quote')}
+              className={`px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subTab === 'quote' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
             >
-              <Truck className="w-4 h-4" /> {t('Tính phí Ship', 'Shipping Quote')}
+              <Calculator className="w-3.5 h-3.5" /> {t('Tính phí & Báo giá Ship (Sales)', 'Shipping Quote (Sales)')}
             </button>
-          )}
+          </div>
           {canManageOrders && (
             <>
               <button
@@ -570,7 +569,17 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
         </div>
       </div>
 
-      {(subTab === 'ktv_today' || subTab === 'schedule') ? (
+      {subTab === 'quote' ? (
+        <Suspense
+          fallback={
+            <div className="p-10 text-center text-xs text-[#6e5543] bg-white rounded-2xl border border-[#E6DDD1]">
+              {t('Đang tải công cụ tính phí & báo giá vận chuyển...', 'Loading shipping quote calculator...')}
+            </div>
+          }
+        >
+          <ShippingQuotePanel user={user} onToast={onToast} onNavigate={onNavigate} />
+        </Suspense>
+      ) : (subTab === 'ktv_today' || subTab === 'schedule') ? (
         <Suspense fallback={<div className="p-8 text-center text-xs text-[#6e5543]">{t('Đang tải lịch điều phối KTV...', 'Loading tech dispatch board...')}</div>}>
           <KtvFieldBoard
             mode={subTab}
