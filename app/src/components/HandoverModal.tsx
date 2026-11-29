@@ -13,6 +13,7 @@ interface Props {
   onClose: () => void;
   onSaved: () => void;
   onPrint: (h: any) => void;
+  onDelete?: (h: any) => void;
 }
 
 const NO_KTV_MODES = ['Khách hàng tự lắp đặt', 'Sản phẩm không cần lắp đặt'];
@@ -30,7 +31,7 @@ function initKtvsFromHandover(h: any): KtvEntry[] {
   return out;
 }
 
-export default function HandoverModal({ handover, staffList, readOnly = false, onStaffAdded, onClose, onSaved, onPrint }: Props) {
+export default function HandoverModal({ handover, staffList, readOnly = false, onStaffAdded, onClose, onSaved, onPrint, onDelete }: Props) {
   const { t } = useI18n();
   const initialInstallMode = handover.install_mode || (handover.doc_type === 'BM-05' ? 'Sản phẩm không cần lắp đặt' : 'Kỹ thuật Benom lắp đặt');
   const [staff, setStaff] = useState<StaffItem[]>(staffList || []);
@@ -613,32 +614,46 @@ export default function HandoverModal({ handover, staffList, readOnly = false, o
         </div>
 
         {/* Footer Actions */}
-        <div className="px-5 py-3.5 bg-[#F8F4EC] border-t border-[#E6DDD1] flex items-center justify-end gap-2.5">
-          {readOnly ? (
-            <button
-              onClick={onClose}
-              className="px-4 py-2 rounded-lg bg-[#3B281A] text-white font-semibold text-xs hover:bg-[#563C28] cursor-pointer"
-            >
-              {t('Đóng (Chế độ chỉ xem)', 'Close (Read-only)')}
-            </button>
-          ) : (
-            <>
+        <div className="px-5 py-3.5 bg-[#F8F4EC] border-t border-[#E6DDD1] flex items-center justify-between gap-2.5">
+          <div>
+            {!readOnly && onDelete && (
               <button
+                type="button"
                 disabled={saving || compressing}
-                onClick={() => handleSave(false)}
-                className="px-4 py-2 rounded-lg border border-[#3B281A] text-[#3B281A] font-semibold text-xs hover:bg-[#efe6d8] cursor-pointer"
+                onClick={() => onDelete(handover)}
+                className="px-3 py-2 rounded-lg border border-red-300 bg-red-50 text-red-700 font-semibold text-xs inline-flex items-center gap-1.5 hover:bg-red-100 cursor-pointer disabled:opacity-50"
               >
-                {t('Lưu nháp', 'Save Draft')}
+                <Trash2 className="w-3.5 h-3.5" /> {t('Xóa biên bản', 'Delete Handover')}
               </button>
+            )}
+          </div>
+          <div className="flex items-center justify-end gap-2.5">
+            {readOnly ? (
               <button
-                disabled={saving || compressing}
-                onClick={() => handleSave(true)}
-                className="px-4 py-2 rounded-lg bg-[#234E36] text-white font-semibold text-xs flex items-center gap-1.5 hover:bg-[#1c3e2b] cursor-pointer"
+                onClick={onClose}
+                className="px-4 py-2 rounded-lg bg-[#3B281A] text-white font-semibold text-xs hover:bg-[#563C28] cursor-pointer"
               >
-                <CheckCircle2 className="w-4 h-4" /> {t('Hoàn tất & Tự động đồng bộ ĐH', 'Complete & Auto-sync Order')}
+                {t('Đóng (Chế độ chỉ xem)', 'Close (Read-only)')}
               </button>
-            </>
-          )}
+            ) : (
+              <>
+                <button
+                  disabled={saving || compressing}
+                  onClick={() => handleSave(false)}
+                  className="px-4 py-2 rounded-lg border border-[#3B281A] text-[#3B281A] font-semibold text-xs hover:bg-[#efe6d8] cursor-pointer"
+                >
+                  {t('Lưu nháp', 'Save Draft')}
+                </button>
+                <button
+                  disabled={saving || compressing}
+                  onClick={() => handleSave(true)}
+                  className="px-4 py-2 rounded-lg bg-[#234E36] text-white font-semibold text-xs flex items-center gap-1.5 hover:bg-[#1c3e2b] cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4" /> {t('Hoàn tất & Tự động đồng bộ ĐH', 'Complete & Auto-sync Order')}
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </div>
     </div>

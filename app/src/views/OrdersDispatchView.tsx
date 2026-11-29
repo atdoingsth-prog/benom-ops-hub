@@ -85,6 +85,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
   const [q, setQ] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [activeHandover, setActiveHandover] = useState<any>(null);
+  const [deletingHandoverId, setDeletingHandoverId] = useState<number | null>(null);
   const [showMergeOrders, setShowMergeOrders] = useState(false);
   const [unmergingOrderId, setUnmergingOrderId] = useState<number | null>(null);
   const [showNewOrder, setShowNewOrder] = useState(false);
@@ -483,6 +484,29 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
     }
   };
 
+  const deleteHandover = async (h: any) => {
+    const ok = confirm(
+      t(
+        `Xóa vĩnh viễn biên bản ${h.doc_type} ${h.doc_no} (HĐ ${h.invoice_no || '—'} - ${h.customer_name || '—'})?\nLưu ý: Đơn hàng gốc bên tab Đơn hàng vẫn được giữ nguyên.`,
+        `Permanently delete ${h.doc_type} ${h.doc_no} (Invoice ${h.invoice_no || '—'} - ${h.customer_name || '—'})?\nNote: The linked order will NOT be deleted.`
+      )
+    );
+    if (!ok) return;
+    setDeletingHandoverId(h.id);
+    try {
+      await apiSend(`/api/handovers/${h.id}`, 'DELETE');
+      if (activeHandover?.id === h.id) {
+        setActiveHandover(null);
+      }
+      onToast(t(`Đã xóa biên bản ${h.doc_no}!`, `Deleted handover ${h.doc_no}!`));
+      await Promise.all([loadHandovers(0, false), loadOrders(0, false)]);
+    } catch (e: any) {
+      onToast(e.message, 'err');
+    } finally {
+      setDeletingHandoverId(null);
+    }
+  };
+
   // 1-tap open or auto-create BM-01/BM-05 (from KtvFieldBoard, 3PL Push, Allowance, etc.)
   const openOrCreateHandoverForOrder = async (o: any, preferredDocType?: 'BM-01' | 'BM-05') => {
     ensureStaffLoaded();
@@ -855,8 +879,16 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                         {t('Chưa có biên bản bàn giao nào khớp bộ lọc.', 'No handover records match the current filters.')}
                       </td>
                     </tr>
-                  ) : (
-                    handovers.map(h => (
+                  ) : (() => {
+                    const dupCounts = new Map<string, number>();
+                    for (const row of handovers) {
+                      if (!row.invoice_no) continue;
+                      const k = `${row.invoice_no}::${row.doc_type}`;
+                      dupCounts.set(k, (dupCounts.get(k) || 0) + 1);
+                    }
+                    return handovers.map(h => {
+                      const isDup = Boolean(h.invoice_no && (dupCounts.get(`${h.invoice_no}::${h.doc_type}`) || 0) >= 2);
+                      return (
                       <tr key={h.id} className="hover:bg-[#FAF7F2]">
                         <td className="py-2.5 px-3 whitespace-nowrap">
                           <div className="flex items-center gap-1.5">
@@ -864,6 +896,14 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                               {h.doc_type}
                             </span>
                             <span className="font-mono font-bold text-[#3B281A]">{h.doc_no}</span>
+                            {isDup && (
+                              <span
+                                className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[9px] font-bold"
+                                title={t('Biên bản có cùng hóa đơn & loại biểu mẫu — có thể xóa bản trùng', 'Duplicate handover for the same invoice & form type')}
+                              >
+                                {t('Trùng', 'Dup')}
+                              </span>
+                            )}
                           </div>
                           <div className="text-[11px] text-[#6e5543] mt-0.5 flex items-center gap-1.5">
                             <span>{h.handover_date || (h.created_at || '').slice(0, 10) || '—'}</span>
@@ -939,10 +979,22 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                           >
                             <Printer className="w-3.5 h-3.5" />
                           </button>
+                          {canManageOrders && (
+                            <button
+                              type="button"
+                              disabled={deletingHandoverId === h.id}
+                              onClick={() => deleteHandover(h)}
+                              className="p-1.5 rounded-lg border border-red-200 text-red-700 hover:bg-red-50 cursor-pointer align-middle disabled:opacity-45"
+                              title={t('Xóa biên bản (nếu bị trùng)', 'Delete handover (duplicate cleanup)')}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </td>
                       </tr>
-                    ))
-                  )}
+                      );
+                    });
+                  })()}
                 </tbody>
               </table>
             </div>
@@ -973,6 +1025,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
             onClose={() => setActiveHandover(null)}
             onSaved={() => { onToast(t('Đã lưu biên bản & tự động đồng bộ KTV + trạng thái đơn hàng!', 'Saved handover & synced techs + order status!')); loadData(); }}
             onPrint={h => onPrint({ type: 'HANDOVER', data: h })}
+            onDelete={canManageOrders ? deleteHandover : undefined}
           />
         </Suspense>
       )}

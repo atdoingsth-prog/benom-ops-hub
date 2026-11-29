@@ -2779,6 +2779,60 @@ app.put('/api/handovers/:id', requireRoles('ADMIN', 'EDITOR', 'KTV'), wrap(async
   res.json({ ok: true });
 }));
 
+app.delete('/api/handovers/:id', requireRoles('ADMIN', 'EDITOR'), wrap(async (req, res) => {
+  const { id } = req.params;
+  const h = await dbGet(`
+    SELECT id, doc_no, doc_type, order_id, invoice_no, handover_date, customer_name,
+           ktv1_name, ktv1_code, ktv2_name, ktv2_code, ktvs_json, csat_rating, status, created_at
+    FROM handovers WHERE id = ?
+  `, [id]);
+  if (!h) return res.status(404).json({ error: 'Không tìm thấy biên bản' });
+
+  // Allowance lock guardrail: protect the sole BM-01 of an order in a locked period, while still allowing duplicate cleanup
+  if (h.doc_type === 'BM-01') {
+    const periodDate = h.handover_date || (h.created_at || '').slice(0, 10);
+    const lockedInfo = await getLockedAllowanceMonth(periodDate);
+    if (lockedInfo) {
+      const other = h.invoice_no
+        ? await dbGet(
+            `SELECT COUNT(*) as c FROM handovers WHERE invoice_no = ? AND doc_type = 'BM-01' AND id != ?`,
+            [h.invoice_no, id]
+          )
+        : null;
+      if (Number(other?.c || 0) === 0) {
+        return res.status(423).json({
+          error: `Kỳ phụ cấp ${lockedInfo.month_ym} đã bị KHÓA — không thể xóa biên bản BM-01 duy nhất của đơn trong kỳ đã chốt.`,
+        });
+      }
+    }
+  }
+
+  await dbRun('DELETE FROM handovers WHERE id = ?', [id]);
+  const beforeMeta = {
+    id: h.id,
+    doc_no: h.doc_no,
+    doc_type: h.doc_type,
+    order_id: h.order_id,
+    invoice_no: h.invoice_no,
+    handover_date: h.handover_date,
+    customer_name: h.customer_name,
+    status: h.status,
+    ktvs: parseKtvs(h),
+    csat_rating: h.csat_rating,
+  };
+  await logAudit(
+    req,
+    'DELETE_HANDOVER',
+    'HANDOVER',
+    h.doc_no || String(id),
+    `Xóa biên bản ${h.doc_type} ${h.doc_no} (HĐ ${h.invoice_no || '—'} - ${h.customer_name || '—'})`,
+    beforeMeta,
+    null
+  );
+  clearServerCache();
+  res.json({ ok: true, id: h.id, doc_no: h.doc_no });
+}));
+
 // ─── 5. TECHNICIAN ALLOWANCE ENGINE (SOP COMPLIANT, N KTVs) ────
 async function computeAllowance(monthInput, scopeInput = 'completed') {
   const scope = ['completed', 'bm01_only', 'all'].includes(scopeInput) ? scopeInput : 'completed';
