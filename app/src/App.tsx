@@ -35,7 +35,7 @@ function ViewFallback() {
 const NAV_ITEMS = [
   { id: 'dashboard', group: 'overview', labelVi: 'Tổng quan', labelEn: 'Dashboard', shortVi: 'Tổng quan', shortEn: 'Home', icon: LayoutDashboard },
   { id: 'orders', group: 'ops', labelVi: 'Điều phối', labelEn: 'Dispatch', shortVi: 'Điều phối', shortEn: 'Dispatch', icon: Truck },
-  { id: 'warehouse', group: 'ops', labelVi: 'Kho 9005 & ERP', labelEn: 'Warehouse 9005 & ERP', shortVi: 'Kho', shortEn: 'Warehouse', icon: Warehouse },
+  { id: 'warehouse', group: 'ops', labelVi: 'Kho vận & ERP', labelEn: 'Warehouse & ERP', shortVi: 'Kho', shortEn: 'Warehouse', icon: Warehouse },
   { id: 'delivery3pl', group: 'ops', labelVi: 'Báo cáo 3PL (POS)', labelEn: '3PL Report (POS)', shortVi: '3PL', shortEn: '3PL', icon: BarChart3 },
   { id: 'allowance', group: 'ops', labelVi: 'Phụ cấp KTV', labelEn: 'Tech Allowance', shortVi: 'Phụ cấp', shortEn: 'Allowance', icon: Calculator },
   { id: 'merchandise', group: 'product', labelVi: 'Đặt hàng (PO)', labelEn: 'Merchandise & PO', shortVi: 'Đặt hàng', shortEn: 'PO', icon: ShoppingBag },

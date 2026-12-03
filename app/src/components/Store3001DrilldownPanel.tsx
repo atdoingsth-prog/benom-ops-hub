@@ -15,7 +15,7 @@ interface Props {
   suppliers: any[];
   selectedSupplier: string;
   onSelectSupplier: (sup: string) => void;
-  onClose: () => void;
+  onClose?: () => void;
   onToast: (msg: string, tone?: 'ok' | 'err') => void;
 }
 
@@ -115,10 +115,10 @@ export default function Store3001DrilldownPanel({
   }, [filteredProducts]);
 
   const metricLabel = productMetric === 'close_qty'
-    ? 'Tồn Store 3001 (SL)'
+    ? t('Tồn Store 3001 (SL)', 'Store 3001 Stock (Qty)')
     : productMetric === 'close_cst'
-      ? 'Giá trị vốn tồn (Triệu VND)'
-      : 'Số lượng bán 3 tháng (SL)';
+      ? t('Giá trị vốn tồn (Triệu VND)', 'Stock Value (M VND)')
+      : t('Số lượng bán 3 tháng (SL)', '3M Sold Qty');
 
   const metricColor = productMetric === 'close_qty'
     ? '#234E36'
@@ -195,12 +195,14 @@ export default function Store3001DrilldownPanel({
             {showChart ? t('Ẩn biểu đồ SP', 'Hide Chart') : t('Xem biểu đồ SP', 'Show Chart')}
           </button>
 
-          <button
-            onClick={onClose}
-            className="px-2.5 py-1.5 rounded-lg border border-[#E6DDD1] text-xs text-[#6e5543] hover:bg-[#FAF7F2] cursor-pointer"
-          >
-            {t('Thu gọn', 'Collapse')}
-          </button>
+          {onClose && (
+            <button
+              onClick={onClose}
+              className="px-2.5 py-1.5 rounded-lg border border-[#E6DDD1] text-xs text-[#6e5543] hover:bg-[#FAF7F2] cursor-pointer"
+            >
+              {t('Thu gọn', 'Collapse')}
+            </button>
+          )}
         </div>
       </div>
 

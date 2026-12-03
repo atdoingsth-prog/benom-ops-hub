@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight, BarChart3, Check, Download, GitMerge, Plus, Search, Sparkles, Trash2, Truck, UploadCloud, X
 } from 'lucide-react';
@@ -35,6 +35,7 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
   const [searchQ, setSearchQ] = useState('');
   const [visibleLimit, setVisibleLimit] = useState(50);
   const [edits, setEdits] = useState<Record<string, any>>({});
+  const resolvedMonthRef = useRef<string | null>(null);
 
   const setMonth = (m: string) => {
     setMonthState(m);
@@ -65,8 +66,9 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
       const res = await apiGet(`/api/delivery-tracking?month=${encodeURIComponent(m)}`, { cacheMs: 25000, force });
       setData(res);
       setVisibleLimit(50);
-      // If requested LATEST (or resolved month differs from 'LATEST'), sync dropdown to exact resolved month (e.g. 2026-11)
+      // If requested LATEST (or resolved month differs from 'LATEST'), sync dropdown without triggering a duplicate 2nd fetch
       if (m === 'LATEST' && res.month && res.month !== 'LATEST') {
+        resolvedMonthRef.current = res.month;
         setMonthState(res.month);
         localStorage.setItem('benom_3pl_month', res.month);
       }
@@ -89,6 +91,10 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
   };
 
   useEffect(() => {
+    if (resolvedMonthRef.current === month) {
+      resolvedMonthRef.current = null;
+      return;
+    }
     load(month);
   }, [month]);
 
@@ -272,6 +278,17 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
 
   const gt = data?.grand_total || { slip_count: 0, sum_fee: 0, sum_delivery_cust: 0, sum_install_cust: 0, sum_net_sales: 0, fee_to_sales_pct: 0, net_ship_gap: 0 };
 
+  const periodLabel = month === 'ALL'
+    ? t('Tất cả', 'All')
+    : month === '3M'
+      ? t('3 tháng gần nhất', 'Last 3M')
+      : month === '6M'
+        ? t('6 tháng gần nhất', 'Last 6M')
+        : month === '1Y'
+          ? t('1 năm gần nhất', 'Last 1Y')
+          : fmtMonth(month);
+  const isRangeToken = month === 'ALL' || month === '3M' || month === '6M' || month === '1Y';
+
   return (
     <div className="space-y-6">
           {/* Header */}
@@ -287,12 +304,35 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {/* Quick Multi-Period Selector: 3M / 6M / 1Y / ALL */}
+              <div className="inline-flex rounded-lg border border-[#D6BCA5] bg-[#FAF7F2] p-0.5 text-xs">
+                {([
+                  ['3M', t('3 Tháng', '3M')],
+                  ['6M', t('6 Tháng', '6M')],
+                  ['1Y', t('1 Năm', '1Y')],
+                  ['ALL', t('Tất cả', 'All')],
+                ] as const).map(([val, lbl]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => setMonth(val)}
+                    className={`px-2.5 py-1.5 rounded-md font-bold cursor-pointer transition-colors ${
+                      month === val ? 'bg-[#3B281A] text-white' : 'text-[#3B281A] hover:bg-[#EFE7DC]'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+
               <select
-                value={month === 'LATEST' ? (data?.month || '') : month}
-                onChange={e => setMonth(e.target.value)}
-                className="px-3 py-2 rounded-lg border border-[#D6BCA5] bg-white text-xs font-bold text-[#3B281A]"
+                value={isRangeToken ? '' : (month === 'LATEST' ? (data?.month || '') : month)}
+                onChange={e => e.target.value && setMonth(e.target.value)}
+                className={`px-3 py-2 rounded-lg border text-xs font-bold ${
+                  !isRangeToken ? 'border-[#3B281A] bg-white text-[#3B281A]' : 'border-[#D6BCA5] bg-[#FAF7F2] text-[#6e5543]'
+                }`}
               >
-                <option value="ALL">{t('Tất cả các tháng (2026)', 'All Months (2026)')}</option>
+                <option value="" disabled>{t('-- Chọn từng tháng --', '-- Single Month --')}</option>
                 {(data?.available_months || []).map((m: string) => (
                   <option key={m} value={m}>{fmtMonth(m)}</option>
                 ))}
@@ -315,7 +355,7 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
                   </button>
 
                   <button
-                    onClick={() => { setNewSlip({ ...newSlip, sales_month: month === 'ALL' ? (data?.month || '2026-11') : month }); setShowAdd(true); }}
+                    onClick={() => { setNewSlip({ ...newSlip, sales_month: isRangeToken ? (data?.available_months?.[0] || '2026-11') : month }); setShowAdd(true); }}
                     className="px-3 py-2 rounded-lg border border-[#3B281A] text-[#3B281A] bg-white text-xs font-semibold flex items-center gap-1 hover:bg-[#F8F4EC] cursor-pointer"
                   >
                     <Plus className="w-4 h-4" /> {t('Thêm đơn Freeship', 'Add Freeship Order')}
@@ -328,7 +368,7 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
                       try {
                         const m = data?.month || month;
                         await apiDownload(`/api/delivery-tracking/export?month=${encodeURIComponent(m)}`, `Benom_3PL_Delivery_Report_${m}.xlsx`);
-                        onToast(t(`Đã xuất Excel Báo cáo 3PL (${m === 'ALL' ? '2026' : fmtMonth(m)})!`, `Exported 3PL Excel Report (${m === 'ALL' ? '2026' : fmtMonth(m)})!`));
+                        onToast(t(`Đã xuất Excel Báo cáo 3PL (${periodLabel})!`, `Exported 3PL Excel Report (${periodLabel})!`));
                       } catch (e: any) {
                         onToast(e.message, 'err');
                       } finally {
@@ -351,7 +391,14 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
           {/* KPI Summary */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white rounded-xl p-4 border border-[#E6DDD1]">
-              <div className="text-xs text-[#6e5543] font-medium">{t('Tổng Đơn Giao', 'Total Shipments')} ({month === 'ALL' ? '2026' : fmtMonth(month)})</div>
+              <div className="text-xs text-[#6e5543] font-medium">
+                {t('Tổng Đơn Giao', 'Total Shipments')} ({periodLabel})
+              </div>
+              {isRangeToken && Array.isArray(data?.selected_months) && data.selected_months.length > 0 && (
+                <div className="text-[10px] text-[#224B85] font-medium mt-0.5">
+                  {fmtMonth(data.selected_months[0])} – {fmtMonth(data.selected_months[data.selected_months.length - 1])} ({data.selected_months.length} {t('tháng', 'mos')})
+                </div>
+              )}
               <div className="text-2xl font-bold text-[#3B281A] mt-1.5">{gt.slip_count} {t('đơn', 'orders')}</div>
               <div className="text-[11px] text-[#6e5543] mt-1">{t('Theo hóa đơn POS (No Slip.)', 'By POS Invoice (Slip No.)')}</div>
             </div>

@@ -14,7 +14,7 @@ interface Props {
   suppliers: any[];
   selectedSupplier: string;
   onSelectSupplier: (sup: string) => void;
-  onClose: () => void;
+  onClose?: () => void;
   onToast: (msg: string, tone?: 'ok' | 'err') => void;
 }
 
@@ -111,7 +111,7 @@ export default function Wh9005DrilldownPanel({
     };
   }, [filteredProducts]);
 
-  const metricLabel = productMetric === 'close_qty' ? 'Tồn kho (SL)' : productMetric === 'footprint_m2' ? 'Diện tích (m²)' : 'Giá trị tồn (Triệu VND)';
+  const metricLabel = productMetric === 'close_qty' ? t('Tồn kho (SL)', 'Stock Qty') : productMetric === 'footprint_m2' ? t('Diện tích (m²)', 'Area (m²)') : t('Giá trị tồn (Triệu VND)', 'Stock Value (M VND)');
   const metricColor = productMetric === 'close_qty' ? '#234E36' : productMetric === 'footprint_m2' ? '#224B85' : '#3B281A';
   const chartHeight = Math.max(280, Math.min(820, productChartData.length * 30 + 50));
   const maxItemArea = useMemo(() => Math.max(0.01, ...filteredProducts.map((x: any) => Number(x.footprint_m2 || 0))), [filteredProducts]);
@@ -179,12 +179,14 @@ export default function Wh9005DrilldownPanel({
             {showChart ? t('Ẩn biểu đồ SP', 'Hide Chart') : t('Xem biểu đồ SP', 'Show Chart')}
           </button>
 
-          <button
-            onClick={onClose}
-            className="px-2.5 py-1.5 rounded-lg border border-[#E6DDD1] text-xs text-[#6e5543] hover:bg-[#FAF7F2] cursor-pointer"
-          >
-            {t('Thu gọn', 'Collapse')}
-          </button>
+          {onClose && (
+            <button
+              onClick={onClose}
+              className="px-2.5 py-1.5 rounded-lg border border-[#E6DDD1] text-xs text-[#6e5543] hover:bg-[#FAF7F2] cursor-pointer"
+            >
+              {t('Thu gọn', 'Collapse')}
+            </button>
+          )}
         </div>
       </div>
 

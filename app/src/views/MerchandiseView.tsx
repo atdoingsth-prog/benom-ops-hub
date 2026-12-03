@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
-import { ArrowUpRight, BookOpen, PackagePlus, ShoppingBag, Warehouse } from 'lucide-react';
+import { ArrowUpRight, BookOpen, Building2, PackagePlus, ShoppingBag, Warehouse } from 'lucide-react';
 import { AuthUser, NavIntent, PrintDoc } from '../api';
 import { useI18n } from '../i18n';
 import type { PoPrefillPayload } from '../components/PurchaseOrderFormModal';
@@ -7,6 +7,7 @@ import type { PurchaseSeason } from '../components/SupplierOrderModal';
 
 const PurchaseOrderPanel = lazy(() => import('../components/PurchaseOrderPanel'));
 const PurchaseOrdersPanel = lazy(() => import('../components/PurchaseOrdersPanel'));
+const SupplierDirectoryPanel = lazy(() => import('../components/SupplierDirectoryPanel'));
 const SupplierOrderModal = lazy(() => import('../components/SupplierOrderModal'));
 
 interface Props {
@@ -36,11 +37,11 @@ export default function MerchandiseView({
   const { t } = useI18n();
   const canEdit = user.role === 'ADMIN' || user.role === 'EDITOR';
 
-  const [subTab, setSubTabState] = useState<'planning' | 'orders'>(() => {
+  const [subTab, setSubTabState] = useState<'planning' | 'orders' | 'suppliers'>(() => {
     const saved = localStorage.getItem('benom_merch_subtab');
-    return saved === 'orders' ? 'orders' : 'planning';
+    return saved === 'orders' || saved === 'suppliers' ? saved : 'planning';
   });
-  const setSubTab = (v: 'planning' | 'orders') => {
+  const setSubTab = (v: 'planning' | 'orders' | 'suppliers') => {
     setSubTabState(v);
     localStorage.setItem('benom_merch_subtab', v);
   };
@@ -63,6 +64,10 @@ export default function MerchandiseView({
       setSubTab('orders');
       if (intent.prefillNewPo) setPendingPoPrefill(intent.prefillNewPo);
       if (intent.openPoId) setPendingOpenPoId(intent.openPoId);
+      return;
+    }
+    if (intent.subTab === 'suppliers') {
+      setSubTab('suppliers');
       return;
     }
     if (intent.subTab === 'planning' || intent.openSupplierModal) {
@@ -115,6 +120,16 @@ export default function MerchandiseView({
             >
               <ShoppingBag className="w-3.5 h-3.5" />
               {t('Đơn Đặt Hàng (PO)', 'Purchase Orders (PO)')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('suppliers')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                subTab === 'suppliers' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'
+              }`}
+            >
+              <Building2 className="w-3.5 h-3.5" />
+              {t('Nhà Cung Cấp (NCC)', 'Suppliers')}
             </button>
           </div>
 
@@ -183,6 +198,27 @@ export default function MerchandiseView({
             onConsumedPrefill={() => {
               setPendingPoPrefill(null);
               setPendingOpenPoId(null);
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* Sub-tab 3: Supplier Information Directory (Bảng Thông Tin NCC) */}
+      {subTab === 'suppliers' && (
+        <Suspense
+          fallback={
+            <div className="p-8 text-center text-xs text-[#6e5543] bg-white rounded-xl border border-[#E6DDD1]">
+              {t('Đang tải Hồ Sơ Nhà Cung Cấp...', 'Loading Supplier Directory...')}
+            </div>
+          }
+        >
+          <SupplierDirectoryPanel
+            user={user}
+            onToast={onToast}
+            onNavigate={onNavigate}
+            onCreatePo={prefill => {
+              setPendingPoPrefill(prefill);
+              setSubTab('orders');
             }}
           />
         </Suspense>

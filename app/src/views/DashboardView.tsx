@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, ArrowRightLeft, BarChart3, CheckCircle2, Flame,
+  AlertTriangle, ArrowRightLeft, BarChart3, CheckCircle2, ChevronDown, ChevronUp, Flame,
   PackagePlus, ShieldAlert, ShoppingBag, Star, Store, TrendingUp, Truck, Warehouse
 } from 'lucide-react';
 import {
@@ -35,18 +35,22 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
   const [sup3001Metric, setSup3001Metric] = useState<'cost_m' | 'qty'>('cost_m');
   const drillSectionRef = useRef<HTMLDivElement | null>(null);
 
-  // On-demand Store 3001 Slow-Moving (90 / 60 / 30 days)
+  // On-demand Store 3001 Slow-Moving (90 / 60 / 30 days) — hidden until opened
   const [slowDays, setSlowDays] = useState<90 | 60 | 30>(90);
+  const [showSlowTable, setShowSlowTable] = useState(false);
   const [showSlowAll, setShowSlowAll] = useState(false);
   const [slowByDays, setSlowByDays] = useState<Record<string, { total: { count: number; total_cost: number }; months: string[]; items: any[] }>>({});
   const [loadingSlow, setLoadingSlow] = useState(false);
 
-  // On-demand Store 3001 Best-Sellers (90 / 60 / 30 days, sort by revenue or qty)
+  // On-demand Store 3001 Best-Sellers (90 / 60 / 30 days, sort by revenue or qty) — hidden until opened
   const [bestDays, setBestDays] = useState<90 | 60 | 30>(90);
   const [bestSort, setBestSort] = useState<'sales_amt' | 'sales_qty'>('sales_amt');
+  const [showBestTable, setShowBestTable] = useState(false);
   const [showBestAll, setShowBestAll] = useState(false);
   const [bestByKey, setBestByKey] = useState<Record<string, { total: { count: number; total_qty: number; total_sales_amt: number }; months: string[]; items: any[] }>>({});
   const [loadingBest, setLoadingBest] = useState(false);
+  const [showAllNeg, setShowAllNeg] = useState(false);
+  const [showAllRep, setShowAllRep] = useState(false);
 
   // Default seasonality for quick supplier PO modal opened from Best-Sellers
   const defaultSeason: PurchaseSeason = useMemo(() => {
@@ -201,7 +205,9 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
   const trendChart = useMemo(() => (data?.store3001Trend || []).map((r: any) => ({
     month: fmtMonth(r.target_month),
     salesM: Number((r.sales_amt / 1e6).toFixed(1)),
-    invM: Number((r.close_cst / 1e6).toFixed(1)),
+    inv3001M: Number((r.close_cst / 1e6).toFixed(1)),
+    inv9005M: Number(((r.close_cst_9005 || 0) / 1e6).toFixed(1)),
+    invTotalM: Number((((r.close_cst || 0) + (r.close_cst_9005 || 0)) / 1e6).toFixed(1)),
     gp: r.gp_pct,
   })), [data?.store3001Trend]);
 
@@ -281,7 +287,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
             onClick={() => onNavigate('warehouse')}
             className="self-start sm:self-auto px-3.5 py-2 rounded-lg bg-[#3B281A] text-[#F8F4EC] text-xs font-semibold hover:bg-[#563C28] cursor-pointer"
           >
-            {canUploadErp ? t('+ Nạp file ERP CSV / Toàn Nhất mới', '+ Import ERP CSV / Warehouse Slips') : t('Mở Kho 9005 & Đối soát Toàn Nhất', 'Open Warehouse 9005 & Reconcile')}
+            {canUploadErp ? t('+ Nạp file ERP CSV / Toàn Nhất mới', '+ Import ERP CSV / Warehouse Slips') : t('Mở Kho Vận & ERP', 'Open Warehouse & ERP')}
           </button>
         )}
       </div>
@@ -361,29 +367,62 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
         </button>
       </div>
 
-      {/* Store 3001 Sales & Inventory Trend Chart */}
+      {/* Sales & Stacked Ending Inventory Trend Chart (Store 3001 + WH 9005) */}
       <div className="bg-white rounded-xl p-5 border border-[#E6DDD1]">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
           <div>
-            <h2 className="font-bold text-[#3B281A] text-sm">{t('Store 3001 — Doanh Số & Giá Trị Tồn Kho (Triệu VND)', 'Store 3001 — Sales & Ending Inventory (M VND)')}</h2>
-            <p className="text-[11px] text-[#6e5543]">{t('Theo dữ liệu ERP InventoryPLU', 'Source: ERP InventoryPLU Snapshots')}</p>
+            <h2 className="font-bold text-[#3B281A] text-sm">
+              {t('Doanh Số & Giá Trị Tồn Kho 3001 + 9005 (Triệu VND)', 'Sales & Stacked Ending Inventory 3001 + 9005 (M VND)')}
+            </h2>
+            <p className="text-[11px] text-[#6e5543]">
+              {t('Theo dữ liệu ERP InventoryPLU (Tồn Kho 9005 chồng trên Tồn Store 3001 + Đường Doanh số Store 3001)', 'Source: ERP InventoryPLU Snapshots (WH 9005 stacked on Store 3001 + Store 3001 Sales Line)')}
+            </p>
           </div>
-          {wh3001 && (
-            <div className="text-xs text-[#6e5543] flex flex-wrap items-center gap-3">
-              <span>{t('Tồn hiện tại:', 'Stock:')} <strong className="text-[#234E36]">{fmtNum(wh3001.total_qty)} {t('sp', 'pcs')}</strong> ({wh3001.sku_count} SKU)</span>
-              <span>{t('Vốn tồn:', 'Value:')} <strong className="text-[#3B281A]">{fmtVnd(wh3001.total_cost)}</strong></span>
-            </div>
-          )}
+          <div className="text-xs text-[#6e5543] flex flex-wrap items-center gap-3">
+            {wh3001 && (
+              <span>
+                Store 3001: <strong className="text-[#234E36]">{fmtNum(wh3001.total_qty)} {t('sp', 'pcs')}</strong> • <strong className="text-[#3B281A]">{fmtVnd(wh3001.total_cost)}</strong>
+              </span>
+            )}
+            {wh9005 && (
+              <span>
+                {t('Kho 9005:', 'WH 9005:')} <strong className="text-[#224B85]">{fmtNum(wh9005.total_qty)} {t('sp', 'pcs')}</strong> • <strong className="text-[#224B85]">{fmtVnd(wh9005.total_cost)}</strong>
+              </span>
+            )}
+          </div>
         </div>
         <div className="h-64">
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart data={trendChart}>
               <CartesianGrid strokeDasharray="3 3" stroke="#EFE7DC" />
-              <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#6e5543' }} />
+              <XAxis dataKey="month" tick={{ fontSize: 10, fill: '#6e5543' }} interval={0} angle={-20} textAnchor="end" height={42} />
               <YAxis tick={{ fontSize: 11, fill: '#6e5543' }} />
-              <Tooltip formatter={(v: any, name: any) => [`${v}M`, name]} />
+              <Tooltip
+                content={({ active, payload, label }) => {
+                  if (!active || !payload?.length) return null;
+                  const p = payload[0].payload;
+                  return (
+                    <div className="bg-white border border-[#D6BCA5] rounded-lg px-3 py-2 shadow-md text-xs space-y-0.5">
+                      <div className="font-bold text-[#3B281A]">{label}</div>
+                      <div className="text-[#3B281A]">
+                        {t('Doanh số 3001:', '3001 Sales:')} <strong>{fmtNum(p.salesM)}M</strong>
+                      </div>
+                      <div className="text-[#8a6547]">
+                        {t('Tồn Store 3001:', 'Store 3001 Inv:')} <strong>{fmtNum(p.inv3001M)}M</strong>
+                      </div>
+                      <div className="text-[#224B85]">
+                        {t('Tồn Kho 9005:', 'WH 9005 Inv:')} <strong>{fmtNum(p.inv9005M)}M</strong>
+                      </div>
+                      <div className="border-t border-[#EFE7DC] pt-0.5 font-bold text-[#234E36]">
+                        {t('Tổng tồn (3001 + 9005):', 'Total Inv (3001 + 9005):')} {fmtNum(p.invTotalM)}M
+                      </div>
+                    </div>
+                  );
+                }}
+              />
               <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Bar dataKey="invM" name={t('Tồn kho cuối kỳ (tr đ)', 'Ending Inv (M VND)')} fill="#D6BCA5" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="inv3001M" stackId="inv" name={t('Tồn Store 3001 (tr đ)', 'Store 3001 Inv (M VND)')} fill="#D6BCA5" />
+              <Bar dataKey="inv9005M" stackId="inv" name={t('Tồn Kho 9005 (tr đ)', 'WH 9005 Inv (M VND)')} fill="#224B85" radius={[4, 4, 0, 0]} />
               <Line type="monotone" dataKey="salesM" name={t('Doanh số tháng (tr đ)', 'Monthly Sales (M VND)')} stroke="#3B281A" strokeWidth={2.5} dot={{ r: 3 }} />
             </ComposedChart>
           </ResponsiveContainer>
@@ -409,7 +448,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                 onClick={() => setSelectedSupplier9005('ALL')}
                 className="shrink-0 text-[10px] px-2 py-0.5 rounded-full bg-[#F8F4EC] text-[#3B281A] border border-[#D6BCA5] hover:bg-[#EFE7DC] cursor-pointer"
               >
-                Tất cả
+                {t('Tất cả', 'All')}
               </button>
             )}
           </div>
@@ -427,13 +466,13 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                       <div className="bg-white border border-[#D6BCA5] rounded-lg px-3 py-2 shadow-md text-xs">
                         <div className="font-bold text-[#3B281A]">{p.fullSupplier}</div>
                         <div className="text-[#224B85] font-semibold mt-0.5">
-                          Diện tích: {p.area} m² ({p.sharePct}%)
+                          {t('Diện tích:', 'Area:')} {p.area} m² ({p.sharePct}%)
                         </div>
                         <div className="text-[#6e5543]">
-                          Tồn 9005: <strong>{fmtNum(p.qty)}</strong> sp • <strong>{p.skuCount}</strong> SKU
+                          {t('Tồn 9005:', 'WH 9005 Stock:')} <strong>{fmtNum(p.qty)}</strong> {t('sp', 'pcs')} • <strong>{p.skuCount}</strong> SKU
                         </div>
                         <div className="text-[10px] text-[#234E36] mt-1 font-medium">
-                          ▸ Nhấn để mở chi tiết từng Barcode
+                          ▸ {t('Nhấn để mở chi tiết từng Barcode', 'Click to open barcode details')}
                         </div>
                       </div>
                     );
@@ -471,7 +510,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                       ? 'bg-[#3B281A] text-[#F8F4EC] border-[#3B281A]'
                       : 'bg-[#FAF7F2] text-[#3B281A] border-[#E6DDD1] hover:border-[#224B85] hover:bg-[#F3ECE2]'
                   }`}
-                  title={`${s.supplier}: ${s.area_m2} m² • ${fmtNum(s.qty)} sp • ${s.sku_count} SKU`}
+                  title={`${s.supplier}: ${s.area_m2} m² • ${fmtNum(s.qty)} ${t('sp', 'pcs')} • ${s.sku_count} SKU`}
                 >
                   {s.supplier} <span className={active ? 'text-[#D6BCA5]' : 'text-[#6e5543]'}>({s.area_m2}m² · {s.sku_count})</span>
                 </button>
@@ -498,13 +537,13 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                   onClick={() => setSup3001Metric('cost_m')}
                   className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${sup3001Metric === 'cost_m' ? 'bg-[#234E36] text-white' : 'text-[#6e5543]'}`}
                 >
-                  Vốn (Tr đ)
+                  {t('Vốn (Tr đ)', 'Cost (M VND)')}
                 </button>
                 <button
                   onClick={() => setSup3001Metric('qty')}
                   className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${sup3001Metric === 'qty' ? 'bg-[#234E36] text-white' : 'text-[#6e5543]'}`}
                 >
-                  SL tồn
+                  {t('SL tồn', 'Qty (Stock)')}
                 </button>
               </div>
               {activeDrillWh === '3001' && selectedSupplier3001 !== 'ALL' && (
@@ -512,7 +551,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                   onClick={() => setSelectedSupplier3001('ALL')}
                   className="text-[10px] px-2 py-0.5 rounded-full bg-[#F8F4EC] text-[#3B281A] border border-[#D6BCA5] hover:bg-[#EFE7DC] cursor-pointer"
                 >
-                  Tất cả
+                  {t('Tất cả', 'All')}
                 </button>
               )}
             </div>
@@ -531,13 +570,13 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                       <div className="bg-white border border-[#D6BCA5] rounded-lg px-3 py-2 shadow-md text-xs">
                         <div className="font-bold text-[#3B281A]">{p.fullSupplier}</div>
                         <div className="text-[#234E36] font-semibold mt-0.5">
-                          Vốn tồn: {fmtVnd(p.cost)} ({p.sharePct}%)
+                          {t('Vốn tồn:', 'Stock Cost:')} {fmtVnd(p.cost)} ({p.sharePct}%)
                         </div>
                         <div className="text-[#6e5543]">
-                          Tồn 3001: <strong>{fmtNum(p.qty)}</strong> sp • <strong>{p.skuCount}</strong> SKU
+                          {t('Tồn 3001:', '3001 Stock:')} <strong>{fmtNum(p.qty)}</strong> {t('sp', 'pcs')} • <strong>{p.skuCount}</strong> SKU
                         </div>
                         <div className="text-[10px] text-[#224B85] mt-1 font-medium">
-                          ▸ Nhấn để mở chi tiết từng Barcode
+                          ▸ {t('Nhấn để mở chi tiết từng Barcode', 'Click to open barcode details')}
                         </div>
                       </div>
                     );
@@ -575,11 +614,11 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                       ? 'bg-[#234E36] text-[#F8F4EC] border-[#234E36]'
                       : 'bg-[#FAF7F2] text-[#3B281A] border-[#E6DDD1] hover:border-[#234E36] hover:bg-[#F3ECE2]'
                   }`}
-                  title={`${s.supplier}: ${fmtVnd(s.cost)} • ${fmtNum(s.qty)} sp • ${s.sku_count} SKU`}
+                  title={`${s.supplier}: ${fmtVnd(s.cost)} • ${fmtNum(s.qty)} ${t('sp', 'pcs')} • ${s.sku_count} SKU`}
                 >
                   {s.supplier}{' '}
                   <span className={active ? 'text-[#D6BCA5]' : 'text-[#6e5543]'}>
-                    ({sup3001Metric === 'cost_m' ? `${s.cost_m}tr` : `${fmtNum(s.qty)}sp`} · {s.sku_count})
+                    ({sup3001Metric === 'cost_m' ? `${s.cost_m}${t('tr', 'M')}` : `${fmtNum(s.qty)}${t('sp', 'pcs')}`} · {s.sku_count})
                   </span>
                 </button>
               );
@@ -599,10 +638,10 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                 </div>
                 <div>
                   <div className="font-bold text-sm text-[#3B281A]">
-                    Tra Cứu & Biểu Đồ Tồn Kho 9005 ({wh9005.sku_count} SKU • {wh9005Suppliers.length} NCC)
+                    {t('Tra Cứu & Biểu Đồ Tồn Kho 9005', 'Warehouse 9005 — Inventory Lookup & Charts')} ({wh9005.sku_count} SKU • {wh9005Suppliers.length} {t('NCC', 'Suppliers')})
                   </div>
                   <div className="text-[11px] text-[#6e5543]">
-                    Xem tồn kho từng Barcode, diện tích m² & biểu đồ sản phẩm Kho Toàn Nhất.
+                    {t('Xem tồn kho từng Barcode, diện tích m² & biểu đồ sản phẩm Kho Toàn Nhất.', 'View per-barcode stock, m² footprint & product breakdown at DC 9005.')}
                   </div>
                 </div>
               </div>
@@ -610,7 +649,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                 onClick={() => { setSelectedSupplier9005('ALL'); setActiveDrillWh('9005'); }}
                 className="px-3.5 py-2 rounded-lg bg-[#224B85] text-white text-xs font-semibold hover:bg-[#1a3a68] cursor-pointer shrink-0"
               >
-                Mở chi tiết 9005
+                {t('Mở chi tiết 9005', 'Open 9005 Details')}
               </button>
             </div>
 
@@ -622,10 +661,10 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                   </div>
                   <div>
                     <div className="font-bold text-sm text-[#3B281A]">
-                      Tra Cứu & Biểu Đồ Tồn Store 3001 ({wh3001.sku_count} SKU • {wh3001Suppliers.length} NCC)
+                      {t('Tra Cứu & Biểu Đồ Tồn Store 3001', 'Store 3001 — Inventory Lookup & Charts')} ({wh3001.sku_count} SKU • {wh3001Suppliers.length} {t('NCC', 'Suppliers')})
                     </div>
                     <div className="text-[11px] text-[#6e5543]">
-                      Xem tồn kho từng Barcode, sức bán 3T & biểu đồ sản phẩm Store Lê Thánh Tôn.
+                      {t('Xem tồn kho từng Barcode, sức bán 3T & biểu đồ sản phẩm Store Lê Thánh Tôn.', 'View per-barcode stock, 3M velocity & product breakdown at Store 3001.')}
                     </div>
                   </div>
                 </div>
@@ -633,7 +672,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                   onClick={() => { setSelectedSupplier3001('ALL'); setActiveDrillWh('3001'); }}
                   className="px-3.5 py-2 rounded-lg bg-[#234E36] text-white text-xs font-semibold hover:bg-[#1a3c29] cursor-pointer shrink-0"
                 >
-                  Mở chi tiết 3001
+                  {t('Mở chi tiết 3001', 'Open 3001 Details')}
                 </button>
               </div>
             )}
@@ -650,7 +689,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                   }`}
                 >
                   <Warehouse className="w-3.5 h-3.5" />
-                  Kho 9005 Toàn Nhất ({wh9005.sku_count} SKU)
+                  {t('Kho 9005 Toàn Nhất', 'WH 9005 Toàn Nhất')} ({wh9005.sku_count} SKU)
                 </button>
                 {wh3001 && (
                   <button
@@ -660,14 +699,14 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                     }`}
                   >
                     <Store className="w-3.5 h-3.5" />
-                    Store 3001 Lê Thánh Tôn ({wh3001.sku_count} SKU)
+                    {t('Store 3001 Lê Thánh Tôn', 'Store 3001 Le Thanh Ton')} ({wh3001.sku_count} SKU)
                   </button>
                 )}
               </div>
             </div>
 
             {activeDrillWh === '9005' ? (
-              <Suspense fallback={<div className="bg-white rounded-xl p-6 border border-[#E6DDD1] text-center text-xs text-[#6e5543]">Đang tải bảng phân tích Kho 9005...</div>}>
+              <Suspense fallback={<div className="bg-white rounded-xl p-6 border border-[#E6DDD1] text-center text-xs text-[#6e5543]">{t('Đang tải bảng phân tích Kho 9005...', 'Loading WH 9005 breakdown...')}</div>}>
                 <Wh9005DrilldownPanel
                   targetMonth={wh9005.target_month}
                   totalAreaM2={wh9005.total_area_m2}
@@ -679,7 +718,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                 />
               </Suspense>
             ) : wh3001 ? (
-              <Suspense fallback={<div className="bg-white rounded-xl p-6 border border-[#E6DDD1] text-center text-xs text-[#6e5543]">Đang tải bảng phân tích Store 3001...</div>}>
+              <Suspense fallback={<div className="bg-white rounded-xl p-6 border border-[#E6DDD1] text-center text-xs text-[#6e5543]">{t('Đang tải bảng phân tích Store 3001...', 'Loading Store 3001 breakdown...')}</div>}>
                 <Store3001DrilldownPanel
                   targetMonth={wh3001.target_month}
                   totalCost={wh3001.total_cost}
@@ -708,17 +747,30 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
           {negativeStock.length === 0 ? (
             <div className="text-xs text-[#234E36] flex items-center gap-1.5 py-4"><CheckCircle2 className="w-4 h-4" /> {t('Không có mã tồn âm!', 'No negative stock SKUs!')}</div>
           ) : (
-            <div className="divide-y divide-[#EFE7DC] text-xs">
-              {negativeStock.map((it: any) => (
-                <div key={it.barcode} className="py-2.5 flex items-center justify-between gap-2">
-                  <div>
-                    <div className="font-semibold text-[#3B281A]">{pName(it.barcode, it.product_name)}</div>
-                    <div className="font-mono text-[11px] text-[#6e5543]">{it.barcode}</div>
+            <>
+              <div className="divide-y divide-[#EFE7DC] text-xs">
+                {(showAllNeg ? negativeStock : negativeStock.slice(0, 5)).map((it: any) => (
+                  <div key={it.barcode} className="py-2.5 flex items-center justify-between gap-2">
+                    <div>
+                      <div className="font-semibold text-[#3B281A]">{pName(it.barcode, it.product_name)}</div>
+                      <div className="font-mono text-[11px] text-[#6e5543]">{it.barcode}</div>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-md bg-red-50 text-[#9A2B26] font-bold">{it.close_qty}</span>
                   </div>
-                  <span className="px-2.5 py-1 rounded-md bg-red-50 text-[#9A2B26] font-bold">{it.close_qty}</span>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+              {negativeStock.length > 5 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllNeg(v => !v)}
+                  className="mt-2 text-[11px] font-semibold text-[#224B85] hover:underline cursor-pointer"
+                >
+                  {showAllNeg
+                    ? t('Thu gọn (Top 5)', 'Show Top 5')
+                    : t(`Xem thêm ${negativeStock.length - 5} SKU tồn âm...`, `Show ${negativeStock.length - 5} more negative SKUs...`)}
+                </button>
+              )}
+            </>
           )}
         </div>
 
@@ -742,26 +794,39 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
           {replenishAlerts.length === 0 ? (
             <div className="text-xs text-[#234E36] py-4">{t('Tồn kho các mã bán chạy tại Store 3001 đang ổn định.', 'Best-seller stock levels at Store 3001 are healthy.')}</div>
           ) : (
-            <div className="divide-y divide-[#EFE7DC] text-xs">
-              {replenishAlerts.map((it: any) => (
-                <div key={it.barcode} className="py-2.5 flex items-center justify-between gap-2">
-                  <div>
-                    <div className="font-semibold text-[#3B281A]">{pName(it.barcode, it.product_name)}</div>
-                    <div className="text-[11px] text-[#6e5543]">
-                      Store 3001: <strong className="text-[#9A2B26]">{it.stock_3001}</strong> • {t('Kho 9005:', 'DC 9005:')} <strong className="text-[#234E36]">{it.stock_9005}</strong> • {t('Bán 3T:', 'Sold 3M:')} {it.sold_3m}
+            <>
+              <div className="divide-y divide-[#EFE7DC] text-xs">
+                {(showAllRep ? replenishAlerts : replenishAlerts.slice(0, 5)).map((it: any) => (
+                  <div key={it.barcode} className="py-2.5 flex items-center justify-between gap-2">
+                    <div>
+                      <div className="font-semibold text-[#3B281A]">{pName(it.barcode, it.product_name)}</div>
+                      <div className="text-[11px] text-[#6e5543]">
+                        Store 3001: <strong className="text-[#9A2B26]">{it.stock_3001}</strong> • {t('Kho 9005:', 'DC 9005:')} <strong className="text-[#234E36]">{it.stock_9005}</strong> • {t('Bán 3T:', 'Sold 3M:')} {it.sold_3m}
+                      </div>
                     </div>
+                    {canEdit && (
+                      <button
+                        onClick={() => handleQuickReplenish(it)}
+                        className="shrink-0 px-2.5 py-1.5 rounded-lg bg-[#224B85] text-white text-[11px] font-semibold hover:bg-[#1a3a68] cursor-pointer"
+                      >
+                        {t('Tạo XK chuyển kho', 'Create Transfer XK')}
+                      </button>
+                    )}
                   </div>
-                  {canEdit && (
-                    <button
-                      onClick={() => handleQuickReplenish(it)}
-                      className="shrink-0 px-2.5 py-1.5 rounded-lg bg-[#224B85] text-white text-[11px] font-semibold hover:bg-[#1a3a68] cursor-pointer"
-                    >
-                      {t('Tạo XK chuyển kho', 'Create Transfer XK')}
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+              {replenishAlerts.length > 5 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllRep(v => !v)}
+                  className="mt-2 text-[11px] font-semibold text-[#224B85] hover:underline cursor-pointer"
+                >
+                  {showAllRep
+                    ? t('Thu gọn (Top 5)', 'Show Top 5')
+                    : t(`Xem thêm ${replenishAlerts.length - 5} SKU cần châm hàng...`, `Show ${replenishAlerts.length - 5} more SKUs to replenish...`)}
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -805,9 +870,9 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
         </div>
       </div>
 
-      {/* Best-Selling Products at Store 3001 (90 / 60 / 30 days) */}
+      {/* Best-Selling Products at Store 3001 (90 / 60 / 30 days) — Collapsed by default */}
       <div className="bg-white rounded-xl p-5 border border-[#E6DDD1]">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex items-start gap-2">
             <Flame className="w-5 h-5 text-[#234E36] shrink-0 mt-0.5" />
             <div>
@@ -825,7 +890,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
               {([30, 60, 90] as const).map(d => (
                 <button
                   key={d}
-                  onClick={() => handleBestDaysChange(d)}
+                  onClick={() => { setShowBestTable(true); handleBestDaysChange(d); }}
                   className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
                     bestDays === d ? 'bg-[#234E36] text-white' : 'text-[#6e5543] hover:text-[#3B281A]'
                   }`}
@@ -834,30 +899,42 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                 </button>
               ))}
             </div>
-            <div className="inline-flex rounded-lg border border-[#E6DDD1] bg-white p-0.5 text-[11px]">
-              <button
-                onClick={() => handleBestSortChange('sales_amt')}
-                className={`px-2 py-1 rounded-md font-semibold cursor-pointer ${bestSort === 'sales_amt' ? 'bg-[#3B281A] text-white' : 'text-[#6e5543]'}`}
-              >
-                {t('Doanh số', 'Revenue')}
-              </button>
-              <button
-                onClick={() => handleBestSortChange('sales_qty')}
-                className={`px-2 py-1 rounded-md font-semibold cursor-pointer ${bestSort === 'sales_qty' ? 'bg-[#3B281A] text-white' : 'text-[#6e5543]'}`}
-              >
-                {t('SL bán', 'Qty Sold')}
-              </button>
-            </div>
+            {showBestTable && (
+              <>
+                <div className="inline-flex rounded-lg border border-[#E6DDD1] bg-white p-0.5 text-[11px]">
+                  <button
+                    onClick={() => handleBestSortChange('sales_amt')}
+                    className={`px-2 py-1 rounded-md font-semibold cursor-pointer ${bestSort === 'sales_amt' ? 'bg-[#3B281A] text-white' : 'text-[#6e5543]'}`}
+                  >
+                    {t('Doanh số', 'Revenue')}
+                  </button>
+                  <button
+                    onClick={() => handleBestSortChange('sales_qty')}
+                    className={`px-2 py-1 rounded-md font-semibold cursor-pointer ${bestSort === 'sales_qty' ? 'bg-[#3B281A] text-white' : 'text-[#6e5543]'}`}
+                  >
+                    {t('SL bán', 'Qty Sold')}
+                  </button>
+                </div>
+                <button
+                  onClick={toggleBestSellers}
+                  disabled={loadingBest}
+                  className="text-xs font-semibold text-[#224B85] hover:underline cursor-pointer disabled:opacity-60"
+                >
+                  {loadingBest ? t('Đang tải...', 'Loading...') : showBestAll ? t('Thu gọn (Top 6)', 'Show Top 6') : t('Xem Top 50 bán chạy', 'View Top 50')}
+                </button>
+              </>
+            )}
             <button
-              onClick={toggleBestSellers}
-              disabled={loadingBest}
-              className="text-xs font-semibold text-[#224B85] hover:underline cursor-pointer disabled:opacity-60"
+              type="button"
+              onClick={() => setShowBestTable(v => !v)}
+              className="px-3 py-1.5 rounded-lg bg-[#234E36] text-white text-xs font-semibold hover:bg-[#1a3c29] inline-flex items-center gap-1 cursor-pointer"
             >
-              {loadingBest ? t('Đang tải...', 'Loading...') : showBestAll ? t('Thu gọn (Top 6)', 'Show Top 6') : t('Xem Top 50 bán chạy', 'View Top 50')}
+              {showBestTable ? <><ChevronUp className="w-3.5 h-3.5" /> {t('Ẩn bảng', 'Hide')}</> : <><ChevronDown className="w-3.5 h-3.5" /> {t('Mở bảng chi tiết', 'Open Table')}</>}
             </button>
           </div>
         </div>
-        <div className="overflow-x-auto">
+        {showBestTable && (
+        <div className="overflow-x-auto mt-3">
           <table className="w-full text-xs text-left">
             <thead>
               <tr className="border-b border-[#E6DDD1] text-[#6e5543] bg-[#F8F4EC]">
@@ -874,9 +951,9 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
             </thead>
             <tbody className="divide-y divide-[#F0E9DF]">
               {loadingBest && displayedBest.length === 0 ? (
-                <tr><td colSpan={9} className="py-6 text-center text-[#6e5543]">Đang tải danh sách hàng bán chạy {bestDays} ngày...</td></tr>
+                <tr><td colSpan={9} className="py-6 text-center text-[#6e5543]">{t(`Đang tải danh sách hàng bán chạy ${bestDays} ngày...`, `Loading ${bestDays}-day best sellers...`)}</td></tr>
               ) : displayedBest.length === 0 ? (
-                <tr><td colSpan={9} className="py-6 text-center text-[#6e5543]">Chưa có dữ liệu bán hàng trong kỳ {bestDays} ngày.</td></tr>
+                <tr><td colSpan={9} className="py-6 text-center text-[#6e5543]">{t(`Chưa có dữ liệu bán hàng trong kỳ ${bestDays} ngày.`, `No sales data in the last ${bestDays} days.`)}</td></tr>
               ) : displayedBest.map((it: any, idx: number) => {
                 const lowStoreStock = Number(it.stock_3001 || 0) <= 1;
                 const canReplenish = lowStoreStock && Number(it.stock_9005 || 0) > 0;
@@ -929,11 +1006,12 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
             </tbody>
           </table>
         </div>
+        )}
       </div>
 
-      {/* Slow-Moving 90 / 60 / 30 days at Store 3001 (Top 6 initial, Top 50 loaded on-demand) */}
+      {/* Slow-Moving 90 / 60 / 30 days at Store 3001 — Collapsed by default */}
       <div className="bg-white rounded-xl p-5 border border-[#E6DDD1]">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex items-start gap-2">
             <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
             <div>
@@ -951,7 +1029,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
               {([30, 60, 90] as const).map(d => (
                 <button
                   key={d}
-                  onClick={() => handleSlowDaysChange(d)}
+                  onClick={() => { setShowSlowTable(true); handleSlowDaysChange(d); }}
                   className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
                     slowDays === d ? 'bg-amber-600 text-white' : 'text-[#6e5543] hover:text-[#3B281A]'
                   }`}
@@ -960,16 +1038,26 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                 </button>
               ))}
             </div>
+            {showSlowTable && (
+              <button
+                onClick={toggleSlowMoving}
+                disabled={loadingSlow}
+                className="text-xs font-semibold text-[#224B85] hover:underline cursor-pointer disabled:opacity-60"
+              >
+                {loadingSlow ? t('Đang tải...', 'Loading...') : showSlowAll ? t('Thu gọn (Top 6)', 'Show Top 6') : t('Xem Top 50 mã vốn cao nhất', 'View Top 50 by Value')}
+              </button>
+            )}
             <button
-              onClick={toggleSlowMoving}
-              disabled={loadingSlow}
-              className="text-xs font-semibold text-[#224B85] hover:underline cursor-pointer disabled:opacity-60"
+              type="button"
+              onClick={() => setShowSlowTable(v => !v)}
+              className="px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 inline-flex items-center gap-1 cursor-pointer"
             >
-              {loadingSlow ? t('Đang tải...', 'Loading...') : showSlowAll ? t('Thu gọn (Top 6)', 'Show Top 6') : t('Xem Top 50 mã vốn cao nhất', 'View Top 50 by Value')}
+              {showSlowTable ? <><ChevronUp className="w-3.5 h-3.5" /> {t('Ẩn bảng', 'Hide')}</> : <><ChevronDown className="w-3.5 h-3.5" /> {t('Mở bảng chi tiết', 'Open Table')}</>}
             </button>
           </div>
         </div>
-        <div className="overflow-x-auto">
+        {showSlowTable && (
+        <div className="overflow-x-auto mt-3">
           <table className="w-full text-xs text-left">
             <thead>
               <tr className="border-b border-[#E6DDD1] text-[#6e5543] bg-[#F8F4EC]">
@@ -999,6 +1087,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
             </tbody>
           </table>
         </div>
+        )}
       </div>
 
       {/* Lazy Supplier Info Popup for Purchase Ordering */}

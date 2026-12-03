@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import {
-  AlertTriangle, ArrowUpRight, Ban, CheckCircle2, ClipboardCheck, Download, FileSpreadsheet,
-  Plus, Printer, ShoppingBag, UploadCloud, Warehouse, X
+  AlertTriangle, ArrowUpRight, Ban, CheckCircle2, ClipboardCheck, Clock, Download, FileSpreadsheet,
+  Plus, Printer, ShoppingBag, Store, UploadCloud, Warehouse, X
 } from 'lucide-react';
 import { apiDownload, apiGet, apiGetPage, apiSend, apiUpload, AuthUser, NavIntent, PrintDoc } from '../api';
 import { useI18n } from '../i18n';
@@ -9,7 +9,13 @@ import NumberInput from '../components/NumberInput';
 
 const SparePartsPanel = lazy(() => import('../components/SparePartsPanel'));
 const Wh9005MaxStackPanel = lazy(() => import('../components/Wh9005MaxStackPanel'));
+const Wh9005DrilldownPanel = lazy(() => import('../components/Wh9005DrilldownPanel'));
+const Store3001WarehousePanel = lazy(() => import('../components/Store3001WarehousePanel'));
+const AgingStockPanel = lazy(() => import('../components/AgingStockPanel'));
 const SLIP_PAGE_SIZE = 40;
+
+type TopWhTab = 'wh9005' | 'store3001' | 'aging' | 'erp' | 'spare_parts';
+type Wh9005SubMode = 'slips' | 'stock' | 'max_stack' | 'reconcile';
 
 interface Props {
   user: AuthUser;
@@ -25,14 +31,29 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
   const canEditSlips = user.role === 'ADMIN' || user.role === 'EDITOR';
   const canUploadErp = user.role === 'ADMIN';
 
-  const [subTab, setSubTabState] = useState<'slips' | 'max_stack' | 'erp' | 'reconcile' | 'spare_parts'>(() => {
+  const [subTab, setSubTabState] = useState<TopWhTab>(() => {
     const s = localStorage.getItem('benom_wh_subtab');
-    return s === 'max_stack' || s === 'erp' || s === 'reconcile' || s === 'spare_parts' ? s : 'slips';
+    if (s === 'store3001' || s === 'aging' || s === 'erp' || s === 'spare_parts' || s === 'wh9005') return s;
+    return 'wh9005';
   });
-  const setSubTab = (v: 'slips' | 'max_stack' | 'erp' | 'reconcile' | 'spare_parts') => {
+  const [wh9005Sub, setWh9005SubState] = useState<Wh9005SubMode>(() => {
+    const s = localStorage.getItem('benom_wh9005_sub');
+    if (s === 'stock' || s === 'max_stack' || s === 'reconcile') return s;
+    const legacy = localStorage.getItem('benom_wh_subtab');
+    if (legacy === 'max_stack' || legacy === 'reconcile') return legacy;
+    return 'slips';
+  });
+  const setSubTab = (v: TopWhTab) => {
     setSubTabState(v);
     localStorage.setItem('benom_wh_subtab', v);
   };
+  const setWh9005Sub = (v: Wh9005SubMode) => {
+    setWh9005SubState(v);
+    localStorage.setItem('benom_wh9005_sub', v);
+  };
+  const [agingInitStore, setAgingInitStore] = useState<'ALL' | '3001' | '9005'>('ALL');
+  const [wh9005Meta, setWh9005Meta] = useState<any>(null);
+  const [selSup9005, setSelSup9005] = useState('ALL');
   const [slips, setSlips] = useState<any[]>([]);
   const [totalSlips, setTotalSlips] = useState(0);
   const [loadingMoreSlips, setLoadingMoreSlips] = useState(false);
@@ -82,20 +103,41 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
     }
   };
 
-  // On-demand: only fetch slips when user is actually on the 'slips' sub-tab
+  // On-demand: only fetch slips when user is actually on Kho 9005 -> Slips sub-mode
   useEffect(() => {
-    if (subTab === 'slips') loadSlips(0, false);
-  }, [subTab, slipFilter]);
+    if (subTab === 'wh9005' && wh9005Sub === 'slips') loadSlips(0, false);
+  }, [subTab, wh9005Sub, slipFilter]);
 
-  // Cross-module deep-link consumer: immediately opens Warehouse Slip popup (XK/NK)
+  useEffect(() => {
+    if (subTab === 'wh9005' && wh9005Sub === 'stock' && !wh9005Meta) {
+      apiGet('/api/dashboard', { cacheMs: 30000 })
+        .then(res => setWh9005Meta(res?.wh9005 || null))
+        .catch(() => {});
+    }
+  }, [subTab, wh9005Sub, wh9005Meta]);
+
+  // Cross-module deep-link consumer: immediately opens Warehouse Slip popup (XK/NK) or targeted tab
   useEffect(() => {
     if (!navIntent?.nonce) return;
     const intent = navIntent;
     onConsumeIntent?.();
     if (intent.subTab === 'slips' || intent.openSlipId || intent.openSlipNo) {
-      setSubTab('slips');
+      setSubTab('wh9005');
+      setWh9005Sub('slips');
     } else if (intent.subTab === 'max_stack') {
-      setSubTab('max_stack');
+      setSubTab('wh9005');
+      setWh9005Sub('max_stack');
+    } else if (intent.subTab === 'reconcile') {
+      setSubTab('wh9005');
+      setWh9005Sub('reconcile');
+    } else if (intent.subTab === 'store3001') {
+      setSubTab('store3001');
+    } else if (intent.subTab === 'aging') {
+      setSubTab('aging');
+    } else if (intent.subTab === 'erp') {
+      setSubTab('erp');
+    } else if (intent.subTab === 'spare_parts') {
+      setSubTab('spare_parts');
     }
     (async () => {
       try {
@@ -283,23 +325,23 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-[#3B281A]">{t('Kho 9005 Toàn Nhất, ERP Sidecar & Ngũ Kim KTV', 'WH 9005 Toàn Nhất, ERP Sidecar & Spare Parts')}</h1>
-          <p className="text-xs text-[#6e5543]">{t('Quản lý Phiếu NK/XK (SKU tồn 9005, SL thực tế, Cut-off HĐ 019-2026), nạp ERP CSV, đối soát Toàn Nhất & Kho Ngũ Kim KTV.', 'Manage Inbound/Outbound slips (9005 stock, actual count, Contract 019-2026 cut-off), ERP CSV upload, 3-way reconciliation & Spare Parts.')}</p>
+          <h1 className="text-2xl font-bold text-[#3B281A]">{t('Kho Vận & ERP (Kho 9005 · Store 3001 · Aging Stock)', 'Warehouse & ERP (WH 9005 · Store 3001 · Aging Stock)')}</h1>
+          <p className="text-xs text-[#6e5543]">{t('Quản lý riêng Kho 9005 (Phiếu NK/XK, Max Stack, Đối soát Toàn Nhất), Store 3001, Báo cáo Aging Stock, nạp ERP CSV & Kho Ngũ Kim KTV.', 'Dedicated workflows for WH 9005 (Slips, Max Stack, Reconciliation), Store 3001, FIFO Aging Stock, ERP CSV upload & Spare Parts.')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2 self-start">
           <div className="flex flex-wrap bg-[#EFE7DC] p-1 rounded-lg gap-0.5 shrink-0">
             {[
-              ['slips', t('Phiếu NK / XK', 'Warehouse Slips')],
-              ['max_stack', t('Xếp chồng (Max Stack)', 'Max Stack (9005)')],
+              ['wh9005', t('Kho 9005 (DC)', 'WH 9005 (DC)')],
+              ['store3001', 'Store 3001'],
+              ['aging', t('Aging Stock (3001 & 9005)', 'Aging Stock (3001 & 9005)')],
               ['erp', t('Nạp ERP CSV', 'ERP CSV Drop')],
-              ['reconcile', t('Đối soát Toàn Nhất', '3-Way Reconcile')],
               ['spare_parts', t('Kho Ngũ Kim (KTV)', 'Spare Parts')],
             ].map(([id, label]) => (
               <button
                 key={id}
-                onClick={() => setSubTab(id as any)}
+                onClick={() => setSubTab(id as TopWhTab)}
                 className={`px-2.5 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap cursor-pointer ${subTab === id ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
               >
                 {label}
@@ -321,8 +363,43 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
         </div>
       </div>
 
-      {/* TAB 1: SLIPS */}
-      {subTab === 'slips' && (
+      {/* Sub-navigation bar when inside WH 9005 */}
+      {subTab === 'wh9005' && (
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-white px-3.5 py-2.5 rounded-xl border border-[#E6DDD1]">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="font-bold text-[#224B85] inline-flex items-center gap-1 mr-1">
+              <Warehouse className="w-4 h-4" /> {t('Kho 9005 Toàn Nhất:', 'WH 9005 Toàn Nhất:')}
+            </span>
+            {([
+              ['slips', t('Phiếu NK / XK', 'Inbound / Outbound Slips')],
+              ['stock', t('Tồn kho & Biểu đồ 9005', '9005 Stock & Chart')],
+              ['max_stack', t('Xếp chồng (Max Stack)', 'Max Stack (9005)')],
+              ['reconcile', t('Đối soát Toàn Nhất', '3-Way Reconcile')],
+            ] as [Wh9005SubMode, string][]).map(([id, lbl]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setWh9005Sub(id)}
+                className={`px-3 py-1.5 rounded-lg font-semibold cursor-pointer transition-colors ${
+                  wh9005Sub === id ? 'bg-[#224B85] text-white' : 'bg-[#FAF7F2] text-[#3B281A] hover:bg-[#EFE7DC]'
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => { setAgingInitStore('9005'); setSubTab('aging'); }}
+            className="text-xs font-semibold text-[#3B281A] hover:underline inline-flex items-center gap-1 cursor-pointer"
+          >
+            <Clock className="w-3.5 h-3.5 text-[#224B85]" /> {t('Xem Aging Stock 9005 →', 'View Aging Stock 9005 →')}
+          </button>
+        </div>
+      )}
+
+      {/* TAB 1A: WH 9005 SLIPS */}
+      {subTab === 'wh9005' && wh9005Sub === 'slips' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex gap-2">
@@ -468,10 +545,53 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
         </div>
       )}
 
-      {/* TAB 2: WAREHOUSE 9005 MAX STACK MANAGEMENT (lazy-loaded) */}
-      {subTab === 'max_stack' && (
+      {/* TAB 1B: WH 9005 STOCK DRILLDOWN */}
+      {subTab === 'wh9005' && wh9005Sub === 'stock' && (
+        <Suspense fallback={<div className="bg-white rounded-xl p-6 border border-[#E6DDD1] text-center text-xs text-[#6e5543]">{t('Đang tải bảng tồn kho Kho 9005...', 'Loading WH 9005 stock...')}</div>}>
+          <Wh9005DrilldownPanel
+            targetMonth={wh9005Meta?.target_month || '202611'}
+            totalAreaM2={wh9005Meta?.total_area_m2 || 0}
+            suppliers={wh9005Meta?.suppliers || []}
+            selectedSupplier={selSup9005}
+            onSelectSupplier={setSelSup9005}
+            onToast={onToast}
+          />
+        </Suspense>
+      )}
+
+      {/* TAB 1C: WAREHOUSE 9005 MAX STACK MANAGEMENT (lazy-loaded) */}
+      {subTab === 'wh9005' && wh9005Sub === 'max_stack' && (
         <Suspense fallback={<div className="bg-white rounded-xl p-6 border border-[#E6DDD1] text-center text-xs text-[#6e5543]">{t('Đang tải bảng Max Stack Kho 9005...', 'Loading DC 9005 Max Stack table...')}</div>}>
           <Wh9005MaxStackPanel user={user} onToast={onToast} />
+        </Suspense>
+      )}
+
+      {/* TAB 2: STORE 3001 DEDICATED MANAGEMENT */}
+      {subTab === 'store3001' && (
+        <Suspense fallback={<div className="bg-white rounded-xl p-6 border border-[#E6DDD1] text-center text-xs text-[#6e5543]">{t('Đang tải phân hệ Store 3001...', 'Loading Store 3001 module...')}</div>}>
+          <Store3001WarehousePanel
+            user={user}
+            onToast={onToast}
+            onNavigate={onNavigate}
+            onOpenAging3001={() => { setAgingInitStore('3001'); setSubTab('aging'); }}
+            onOpenTransferSlips={async (slipId) => {
+              setSubTab('wh9005');
+              setWh9005Sub('slips');
+              if (slipId) {
+                try {
+                  const full = await apiGet(`/api/slips/${slipId}`);
+                  openCompleteSlip(full);
+                } catch { /* ignore */ }
+              }
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* TAB 3: AGING STOCK (3001 & 9005) */}
+      {subTab === 'aging' && (
+        <Suspense fallback={<div className="bg-white rounded-xl p-6 border border-[#E6DDD1] text-center text-xs text-[#6e5543]">{t('Đang tải Báo cáo Aging Stock...', 'Loading Aging Stock report...')}</div>}>
+          <AgingStockPanel user={user} initialStore={agingInitStore} onToast={onToast} />
         </Suspense>
       )}
 
@@ -517,8 +637,8 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
         </div>
       )}
 
-      {/* TAB 3: TOAN NHAT 3-WAY RECONCILIATION */}
-      {subTab === 'reconcile' && (
+      {/* TAB 1D: TOAN NHAT 3-WAY RECONCILIATION */}
+      {subTab === 'wh9005' && wh9005Sub === 'reconcile' && (
         <div className="space-y-4">
           <div className="bg-white rounded-2xl p-6 border border-[#E6DDD1] space-y-4">
             <div className="flex items-start gap-3">

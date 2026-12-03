@@ -29,6 +29,7 @@ status: active
 | `CS-009` | Keep-alive gửi `HEAD /api/health` lỗi & `cron-job.org` không tự retry cold-start | Medium | `app/server/index.mjs`, `.github/workflows/keep-alive.yml`, `04_apps_script/render_keep_alive.gs` | [CS-009-keepalive-head-and-cronjob-migration.md](./incidents/CS-009-keepalive-head-and-cronjob-migration.md) |
 | `CS-010` | Thêm bảng DB / Audit entity mới nhưng quên cập nhật Backup, System Status & Filter UI | High | `app/server/index.mjs`, `AuditLogModal.tsx`, `BackupHealthModal.tsx` | [CS-010-backup-and-audit-schema-drift.md](./incidents/CS-010-backup-and-audit-schema-drift.md) |
 | `CS-011` | KPI Tổng Quan lệch Báo cáo 3PL POS do đọc từ bảng `orders` thay vì `delivery_tracking` & lỗi sync `fee = 0` | Medium | `app/server/index.mjs`, `DashboardView.tsx`, `DeliveryTrackingView.tsx` | [CS-011-dashboard-vs-3pl-report-kpi-drift.md](./incidents/CS-011-dashboard-vs-3pl-report-kpi-drift.md) |
+| `CS-012` | Double-fetch mount ở Aging/3PL, trùng mã `SUP-*` khi import NCC & tải dư payload FIFO | High | `app/server/index.mjs`, `AgingStockPanel.tsx`, `SupplierDirectoryPanel.tsx`, `DeliveryTrackingView.tsx` | [CS-012-aging-double-fetch-and-supplier-import-collision.md](./incidents/CS-012-aging-double-fetch-and-supplier-import-collision.md) |
 
 ---
 
@@ -41,8 +42,10 @@ status: active
 | `Phase 03` | 2026-11-27 | Tối ưu hiệu năng 4G, Drill-down Kho 9005/3001, Analytics 30/60/90N, `GEMINI.md` | `1c086c5`–`c420f9b` | [phase-03-performance-analytics.md](./evolution/phase-03-performance-analytics.md) |
 | `Phase 04` | 2026-11-27 | HDLR `.webp` Visual Library, Gộp/Tách Đơn & 3PL, Gia cố \$0 (Streaming + Backup) | `5d0bdef`–`b3d84b5` | [phase-04-merge-visual-guides-hardening.md](./evolution/phase-04-merge-visual-guides-hardening.md) |
 | `Phase 05` | 2026-11-28–29 | Cross-module Deep Links, Báo giá Cước v2.0, Safety Stock & PO, `NumberInput`, VI/EN i18n, GHA Keep-alive | `7aa50a6`–`91a67f7` | [phase-05-deep-links-quote-po-i18n.md](./evolution/phase-05-deep-links-quote-po-i18n.md) |
-| `Phase 06` | 2026-11-29 | Tái cấu trúc Module theo SOD (tách `MerchandiseView`), chuẩn hóa KB & vá Schema Drift | Working Sprint | [phase-06-sod-modularization.md](./evolution/phase-06-sod-modularization.md) |
-| `Phase 07` | 2026-12-03 | Bổ sung 100% KT hộp Max Stack Kho 9005 (~300 m²), sửa KT inline & hiển thị `name_en` toàn app | Working Sprint | [phase-07-max-stack-dims-and-en-names.md](./evolution/phase-07-max-stack-dims-and-en-names.md) |
+| `Phase 06` | 2026-11-29 | Tái cấu trúc Module theo SOD (tách `MerchandiseView`), chuẩn hóa KB & vá Schema Drift | `435a857` | [phase-06-sod-modularization.md](./evolution/phase-06-sod-modularization.md) |
+| `Phase 07` | 2026-12-03 | Bổ sung 100% KT hộp Max Stack Kho 9005 (~300 m²), sửa KT inline & hiển thị `name_en` toàn app | `0284c01` | [phase-07-max-stack-dims-and-en-names.md](./evolution/phase-07-max-stack-dims-and-en-names.md) |
+| `Phase 08` | 2026-12-03 | Aging Stock (3001 & 9005), Tái cấu trúc Kho Vận & ERP, Biểu đồ tồn chồng 3001+9005, 3PL 3M/6M/1Y, EN Dashboard & Hồ sơ NCC | Current Sprint | [PHASE-08-AGING-WAREHOUSE-3PL-SUPPLIERS.md](./evolution/PHASE-08-AGING-WAREHOUSE-3PL-SUPPLIERS.md) |
+| `Phase 09` | 2026-12-03 | Tối ưu Pipeline Đọc/Trích xuất, Ẩn dữ liệu khi chưa truy xuất (`include_items=0`, `summary=1`, Dashboard thu gọn), Sơ đồ KB & Vá 4 lỗi | Current Sprint | [phase-09-data-retrieval-optimization-and-audit.md](./evolution/phase-09-data-retrieval-optimization-and-audit.md) |
 
 ---
 
@@ -50,5 +53,6 @@ status: active
 
 | Chủ đề | Mục đích tra cứu | Tài liệu chi tiết |
 |---|---|---|
+| Quy trình & Sơ đồ Tối ưu Đọc Dữ liệu | Sơ đồ 4 tầng Cache, Progressive Disclosure (ẩn dữ liệu tới khi truy xuất), ngân sách Wire KB & Checklist | [DATA-RETRIEVAL-PIPELINE.md](./architecture/DATA-RETRIEVAL-PIPELINE.md) |
 | Ma trận SOD ↔ Module | Đối chiếu 13 vị trí `01_org_sod/` với 8 phân hệ UI, luồng liên kết cross-module & lộ trình mở rộng (Merchandise, Consignment, Store) | [SOD-MODULE-MATRIX.md](./architecture/SOD-MODULE-MATRIX.md) |
-| Lộ trình tách Backend Router | Kế hoạch chia nhỏ `app/server/index.mjs` (4.700+ dòng) thành Express routers theo miền nghiệp vụ không làm gãy API | [BACKEND-MODULARIZATION-ROADMAP.md](./architecture/BACKEND-MODULARIZATION-ROADMAP.md) |
+| Lộ trình tách Backend Router | Kế hoạch chia nhỏ `app/server/index.mjs` (6.500+ dòng) thành Express routers theo miền nghiệp vụ không làm gãy API | [BACKEND-MODULARIZATION-ROADMAP.md](./architecture/BACKEND-MODULARIZATION-ROADMAP.md) |
