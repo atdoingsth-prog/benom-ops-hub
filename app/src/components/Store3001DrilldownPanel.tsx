@@ -28,7 +28,7 @@ export default function Store3001DrilldownPanel({
   onClose,
   onToast,
 }: Props) {
-  const { t } = useI18n();
+  const { t, pName } = useI18n();
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [productSearch, setProductSearch] = useState('');
@@ -66,6 +66,7 @@ export default function Store3001DrilldownPanel({
           q &&
           !String(it.barcode || '').toLowerCase().includes(q) &&
           !String(it.product_name || '').toLowerCase().includes(q) &&
+          !pName(it.barcode, it.product_name).toLowerCase().includes(q) &&
           !String(it.supplier || '').toLowerCase().includes(q)
         ) {
           return false;
@@ -82,14 +83,17 @@ export default function Store3001DrilldownPanel({
     if (!showChart) return [];
     const sorted = [...filteredProducts].sort((a, b) => (Number(b[productMetric]) || 0) - (Number(a[productMetric]) || 0));
     const effectiveLimit = chartLimit === 0 ? Math.min(80, sorted.length) : chartLimit;
-    return sorted.slice(0, effectiveLimit).map((it: any) => ({
-      ...it,
-      label: it.product_name.length > 28 ? it.product_name.slice(0, 28) + '…' : it.product_name,
-      val: productMetric === 'close_cst'
-        ? Number(((it.close_cst || 0) / 1e6).toFixed(2))
-        : Number(it[productMetric] || 0),
-    }));
-  }, [filteredProducts, productMetric, chartLimit, showChart]);
+    return sorted.slice(0, effectiveLimit).map((it: any) => {
+      const dispName = pName(it.barcode, it.product_name);
+      return {
+        ...it,
+        label: dispName.length > 28 ? dispName.slice(0, 28) + '…' : dispName,
+        val: productMetric === 'close_cst'
+          ? Number(((it.close_cst || 0) / 1e6).toFixed(2))
+          : Number(it[productMetric] || 0),
+      };
+    });
+  }, [filteredProducts, productMetric, chartLimit, showChart, pName]);
 
   const filteredTotals = useMemo(() => {
     let qty = 0, cost = 0, salesAmt = 0, sold3m = 0, stock9005 = 0;
@@ -288,7 +292,7 @@ export default function Store3001DrilldownPanel({
                           const it = payload[0].payload;
                           return (
                             <div className="bg-white border border-[#D6BCA5] rounded-lg px-3 py-2 shadow-lg text-xs max-w-xs">
-                              <div className="font-bold text-[#3B281A]">{it.product_name}</div>
+                              <div className="font-bold text-[#3B281A]">{pName(it.barcode, it.product_name)}</div>
                               <div className="font-mono text-[11px] text-[#6e5543] mt-0.5">
                                 Barcode: {it.barcode} • {t('NCC:', 'Supplier:')} {it.supplier}
                               </div>
@@ -376,7 +380,7 @@ export default function Store3001DrilldownPanel({
                         className={`cursor-pointer ${isHi ? 'bg-amber-50/90 ring-1 ring-inset ring-[#9A2B26]/30' : 'hover:bg-[#FAF7F2]'}`}
                       >
                         <td className="py-2 px-3 font-mono text-[11px] text-[#6e5543] whitespace-nowrap">{it.barcode}</td>
-                        <td className="py-2 px-3 font-medium text-[#3B281A]">{it.product_name}</td>
+                        <td className="py-2 px-3 font-medium text-[#3B281A]">{pName(it.barcode, it.product_name)}</td>
                         <td className="py-2 px-3">
                           <button
                             onClick={(e) => { e.stopPropagation(); onSelectSupplier(it.supplier); }}

@@ -38,7 +38,7 @@ export default function PurchaseOrdersPanel({
   openPoId,
   onConsumedPrefill,
 }: Props) {
-  const { t } = useI18n();
+  const { t, pName } = useI18n();
   const canEdit = user.role === 'ADMIN' || user.role === 'EDITOR';
   const isAdmin = user.role === 'ADMIN';
 
@@ -146,7 +146,7 @@ export default function PurchaseOrdersPanel({
       ...(po.final_inspection_date ? [`• Thời gian kiểm hàng (Final Inspection): ${po.final_inspection_date} (trước ngày giao 1–2 ngày)`] : []),
       `• Địa điểm giao: ${po.ship_to_address || `Kho ${po.ship_to_warehouse}`}`,
       `• Chi tiết sản phẩm:`,
-      ...items.map((it, i) => `  ${i + 1}. ${it.barcode} — ${it.product_name}: ${it.qty} ${it.unit || 'Cái'} × ${fmtVnd(it.unit_price)}`),
+      ...items.map((it, i) => `  ${i + 1}. ${it.barcode} — ${pName(it.barcode, it.product_name)}: ${it.qty} ${it.unit || 'Cái'} × ${fmtVnd(it.unit_price)}`),
       `• Tổng sau VAT (${po.vat_rate}%): ${fmtVnd(po.total_after_vat)}`,
       ``,
       `Nhờ Quý công ty xác nhận tiến độ sản xuất & giao hàng giúp team benom nhé ạ. Trân trọng!`,
@@ -298,7 +298,7 @@ export default function PurchaseOrdersPanel({
                   </td>
                   <td className="py-2.5 px-3 max-w-[230px]">
                     {(po.items || []).slice(0, 2).map((it: any, idx: number) => (
-                      <div key={idx} className="truncate">• {it.product_name} (<strong>×{it.qty}</strong>)</div>
+                      <div key={idx} className="truncate">• {pName(it.barcode, it.product_name)} (<strong>×{it.qty}</strong>)</div>
                     ))}
                     {(po.items || []).length > 2 && <div className="text-[10px] text-[#6e5543]">+{(po.items || []).length - 2} dòng khác</div>}
                     {po.ref_nk_slip_no && (

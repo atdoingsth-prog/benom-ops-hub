@@ -32,7 +32,7 @@ function initKtvsFromHandover(h: any): KtvEntry[] {
 }
 
 export default function HandoverModal({ handover, staffList, readOnly = false, onStaffAdded, onClose, onSaved, onPrint, onDelete }: Props) {
-  const { t } = useI18n();
+  const { t, pName } = useI18n();
   const initialInstallMode = handover.install_mode || (handover.doc_type === 'BM-05' ? 'Sản phẩm không cần lắp đặt' : 'Kỹ thuật Benom lắp đặt');
   const [staff, setStaff] = useState<StaffItem[]>(staffList || []);
   const [items, setItems] = useState<any[]>(Array.isArray(handover.items) ? handover.items : []);
@@ -358,7 +358,7 @@ export default function HandoverModal({ handover, staffList, readOnly = false, o
                   <div key={i} className="flex justify-between items-center gap-2">
                     <span>
                       {it.source_warehouse ? <strong className="font-mono text-[10px] px-1 py-0.5 mr-1 rounded bg-white border border-[#D6BCA5]">{it.source_warehouse}</strong> : '• '}
-                      {it.product_name}
+                      {pName(it.barcode, it.product_name)}
                       {it.orig_invoice && it.orig_invoice !== handover.invoice_no ? (
                         <span className="ml-1.5 px-1.5 py-0.5 rounded bg-purple-50 border border-purple-200 text-purple-800 font-mono text-[10px] font-semibold">
                           Bill {it.orig_invoice}

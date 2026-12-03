@@ -41,7 +41,7 @@ const WAREHOUSE_ADDR: Record<string, string> = {
 };
 
 export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, onClose, onToast }: Props) {
-  const { t } = useI18n();
+  const { t, pName } = useI18n();
   const isEdit = Boolean(editingPoId);
   const [loading, setLoading] = useState(Boolean(editingPoId));
   const [saving, setSaving] = useState(false);
@@ -491,7 +491,7 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
                           className="w-full text-left px-3 py-2 hover:bg-[#FAF7F2] flex items-center justify-between cursor-pointer"
                         >
                           <div>
-                            <div className="font-bold text-[#3B281A]">{p.name_vn}</div>
+                            <div className="font-bold text-[#3B281A]">{pName(p.barcode, p.name_vn, p.name_en)}</div>
                             <div className="font-mono text-[10px] text-[#6e5543]">{p.barcode} • {t('NCC:', 'Supplier:')} {p.supplier_name || '—'}</div>
                           </div>
                           <span className="font-bold text-[#224B85]">{fmtVnd(p.cost_price)}</span>

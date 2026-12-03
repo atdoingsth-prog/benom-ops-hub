@@ -1,3 +1,5 @@
+import { getProductName } from '../i18n';
+
 export type DeliveryZone = 'HCM' | 'INTRA_REGIONAL' | 'SUB_REGIONAL' | 'CROSS_REGIONAL';
 
 export const DELIVERY_ZONE_META: Record<DeliveryZone, { label: string; labelEn: string; excelLabel: string; badgeClass: string }> = {
@@ -818,17 +820,18 @@ export function evaluateShippingOptions(
         });
         if (oversizedItem) {
           eligible = false;
+          const ovName = isEn ? getProductName(oversizedItem.barcode, oversizedItem.product_name) : oversizedItem.product_name;
           if (v.maxEdgeCm && oversizedItem.maxDimCm > v.maxEdgeCm) {
             rejectionReason = isEn
-              ? `Parcel "${oversizedItem.product_name}" edge ${oversizedItem.maxDimCm} cm exceeds ${v.maxEdgeCm} cm limit.`
+              ? `Parcel "${ovName}" edge ${oversizedItem.maxDimCm} cm exceeds ${v.maxEdgeCm} cm limit.`
               : `Kiện "${oversizedItem.product_name}" cạnh ${oversizedItem.maxDimCm} cm vượt giới hạn ${v.maxEdgeCm} cm.`;
           } else if (v.maxSum3EdgesCm && oversizedItem.sum3DimsCm > v.maxSum3EdgesCm) {
             rejectionReason = isEn
-              ? `L+W+H "${oversizedItem.product_name}" (${oversizedItem.sum3DimsCm} cm) exceeds ${v.maxSum3EdgesCm} cm.`
+              ? `L+W+H "${ovName}" (${oversizedItem.sum3DimsCm} cm) exceeds ${v.maxSum3EdgesCm} cm.`
               : `Tổng 3 chiều "${oversizedItem.product_name}" (${oversizedItem.sum3DimsCm} cm) vượt ${v.maxSum3EdgesCm} cm.`;
           } else {
             rejectionReason = isEn
-              ? `Dimensions "${oversizedItem.product_name}" (${oversizedItem.sortedDimsCm.join('×')} cm) exceed bay (${bayLabel}).`
+              ? `Dimensions "${ovName}" (${oversizedItem.sortedDimsCm.join('×')} cm) exceed bay (${bayLabel}).`
               : `Kích thước "${oversizedItem.product_name}" (${oversizedItem.sortedDimsCm.join('×')} cm) vượt thùng (${bayLabel}).`;
           }
         }

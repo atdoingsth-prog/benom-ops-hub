@@ -22,15 +22,15 @@ export default function MergeModal({
   onMerged,
   onToast,
 }: Props) {
-  const { t } = useI18n();
+  const { t, pName, pSummary } = useI18n();
   const getKey = (r: any) => (mode === '3pl' ? String(r.slip_no) : String(r.id));
   const getCode = (r: any) => (mode === '3pl' ? String(r.slip_no) : String(r.invoice_no));
   const getCustomer = (r: any) => (mode === '3pl' ? String(r.linked_customer_name || '') : String(r.customer_name || ''));
   const getTracking = (r: any) => (mode === '3pl' ? String(r.linked_tracking_no || '') : String(r.tracking_no || ''));
   const getNote = (r: any) => (mode === '3pl' ? String(r.note || '') : String(r.notes || ''));
   const getSummary = (r: any) => {
-    if (mode === '3pl') return String(r.items_summary || '');
-    return (r.items || []).map((it: any) => `${it.product_name} (x${it.qty})`).join(', ');
+    if (mode === '3pl') return pSummary(String(r.items_summary || ''));
+    return (r.items || []).map((it: any) => `${pName(it.barcode, it.product_name)} (x${it.qty})`).join(', ');
   };
 
   // Eligible candidates (exclude Cancelled or already Merged orders)

@@ -21,7 +21,7 @@ interface Props {
 }
 
 export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, navIntent, onConsumeIntent }: Props) {
-  const { t, tr } = useI18n();
+  const { t, tr, pName } = useI18n();
   const canEditSlips = user.role === 'ADMIN' || user.role === 'EDITOR';
   const canUploadErp = user.role === 'ADMIN';
 
@@ -405,7 +405,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
                       <td className="py-2.5 px-3 max-w-[240px]">
                         {s.items?.slice(0, 2).map((it: any, i: number) => (
                           <div key={i} className="truncate">
-                            • {it.product_name || it.barcode} ({t('YC:', 'Req:')} {it.qty}
+                            • {pName(it.barcode, it.product_name) || it.barcode} ({t('YC:', 'Req:')} {it.qty}
                             {it.actual_qty !== null && it.actual_qty !== undefined ? (
                               <span className={it.actual_qty !== it.qty ? ' text-[#9A2B26] font-bold' : ' text-[#234E36] font-semibold'}> / {t('TT:', 'Act:')} {it.actual_qty}</span>
                             ) : ''})
@@ -592,7 +592,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
                       .map((r: any) => (
                         <tr key={r.barcode} className="hover:bg-[#FAF7F2]">
                           <td className="py-2 px-3 font-mono text-[11px]">{r.barcode}</td>
-                          <td className="py-2 px-3 font-medium text-[#3B281A]">{r.product_name}</td>
+                          <td className="py-2 px-3 font-medium text-[#3B281A]">{pName(r.barcode, r.product_name)}</td>
                           <td className="py-2 px-3 text-right font-semibold">{r.erp_9005_qty}</td>
                           <td className="py-2 px-3 text-right">{r.toannhat_good_qty}</td>
                           <td className="py-2 px-3 text-right text-[#9A2B26]">{r.toannhat_damaged_qty || '—'}</td>
@@ -711,7 +711,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
                     <div key={it.id || idx} className="p-2.5 rounded-lg bg-[#FAF7F2] border border-[#E6DDD1] space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
                         <div>
-                          <div className="font-semibold text-[#3B281A]">{it.product_name || it.barcode}</div>
+                          <div className="font-semibold text-[#3B281A]">{pName(it.barcode, it.product_name) || it.barcode}</div>
                           <div className="font-mono text-[10px] text-[#6e5543]">{it.barcode} • {t('SL yêu cầu:', 'Req qty:')} <strong>{it.qty}</strong> {it.unit}</div>
                         </div>
                         <div className="flex items-center gap-1.5">
@@ -835,7 +835,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
                           className="w-full text-left px-3 py-2 hover:bg-[#F8F4EC] flex justify-between items-center border-b border-[#F0E9DF] cursor-pointer"
                         >
                           <div>
-                            <div className="font-semibold text-[#3B281A]">{p.name_vn}</div>
+                            <div className="font-semibold text-[#3B281A]">{pName(p.barcode, p.name_vn, p.name_en)}</div>
                             <div className="font-mono text-[10px] text-[#6e5543]">{p.barcode} • {p.supplier_name || 'benom'}</div>
                           </div>
                           <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${Number(p.stock_9005) > 0 ? 'bg-emerald-50 text-[#234E36]' : 'bg-red-50 text-[#9A2B26]'}`}>

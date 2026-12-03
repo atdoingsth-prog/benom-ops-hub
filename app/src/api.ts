@@ -1,4 +1,4 @@
-import { getCurrentLang } from './i18n';
+import { ensureProductNamesEnLoaded, getCurrentLang } from './i18n';
 
 const TOKEN_KEY = 'benom_ops_token';
 const NUM_FMT_VI = new Intl.NumberFormat('vi-VN');
@@ -27,6 +27,7 @@ export function getAuthToken(): string {
 export function setAuthToken(token: string) {
   localStorage.setItem(TOKEN_KEY, token);
   _clientCache.clear();
+  if (getCurrentLang() === 'en') ensureProductNamesEnLoaded(true);
 }
 
 export function clearAuthToken() {

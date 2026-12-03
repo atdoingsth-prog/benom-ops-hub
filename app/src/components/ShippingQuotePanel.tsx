@@ -136,7 +136,7 @@ function loadQuoteDraft(storageKey: string): ShippingQuoteDraft {
 }
 
 export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props) {
-  const { lang, t } = useI18n();
+  const { lang, t, pName } = useI18n();
   const canEditTariffs = user.role === 'ADMIN' || user.role === 'EDITOR';
   const draftKey = `benom_shipping_quote_draft_v1_${user.id || user.email || 'default'}`;
   const [initialDraft] = useState<ShippingQuoteDraft>(() => loadQuoteDraft(draftKey));
@@ -316,10 +316,11 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
     if (chosenStock <= 0) {
       const alt = (['3001', '9005', '1001'] as const).find(w => Number(p[`stock_${w}`] || 0) > 0);
       if (alt) {
+        const disp = pName(p.barcode, p.name_vn, p.name_en);
         onToast(
           t(
-            `Lưu ý: Kho ${pickupWarehouse} hết "${p.name_vn}" (Kho ${alt} đang còn ${p[`stock_${alt}`]}).`,
-            `Note: WH ${pickupWarehouse} is out of stock for "${p.name_vn}" (WH ${alt} has ${p[`stock_${alt}`]}).`
+            `Lưu ý: Kho ${pickupWarehouse} hết "${disp}" (Kho ${alt} đang còn ${p[`stock_${alt}`]}).`,
+            `Note: WH ${pickupWarehouse} is out of stock for "${disp}" (WH ${alt} has ${p[`stock_${alt}`]}).`
           ),
           'ok'
         );
@@ -557,7 +558,7 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                         <div className="min-w-0">
                           <div className="text-xs font-bold text-[#3B281A] truncate">
                             <span className="font-mono text-[11px] text-[#6e5543] mr-1.5">{p.barcode}</span>
-                            {p.name_vn}
+                            {pName(p.barcode, p.name_vn, p.name_en)}
                           </div>
                           <div className="text-[11px] text-[#6e5543] mt-0.5 flex flex-wrap gap-2">
                             <span>{t('Nặng:', 'Weight:')} <strong>{dims.actual_weight_kg} kg</strong></span>
@@ -635,6 +636,9 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                             onChange={e => updateItem(it.id, { product_name: e.target.value })}
                             className="w-full font-semibold text-[#3B281A] bg-transparent border-b border-transparent focus:border-[#D6BCA5] outline-none"
                           />
+                          {lang === 'en' && it.barcode && pName(it.barcode, it.product_name) !== it.product_name && (
+                            <div className="text-[10px] font-semibold text-[#224B85] truncate">{pName(it.barcode, it.product_name)}</div>
+                          )}
                           <div className="flex items-center gap-2 mt-0.5 text-[10px] text-[#6e5543]">
                             <span className="font-mono">{it.barcode || t('Tùy chỉnh', 'Custom')}</span>
                             {it.barcode && (

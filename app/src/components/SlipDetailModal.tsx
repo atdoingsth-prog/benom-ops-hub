@@ -61,7 +61,7 @@ export default function SlipDetailModal({
   onNavigateOrders,
   onToast,
 }: Props) {
-  const { t, tr: translateStatus } = useI18n();
+  const { t, tr: translateStatus, pName, pSummary } = useI18n();
   const [detail, setDetail] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [pushing, setPushing] = useState(false);
@@ -324,8 +324,8 @@ export default function SlipDetailModal({
                             {Number(ms.install_cust_pay || 0) > 0 ? ` • ${t('Lắp:', 'Inst.:')} ${fmtVnd(ms.install_cust_pay)}` : ''}
                           </div>
                           {(ms.items_summary || ms.note) && (
-                            <div className="text-[10px] text-[#6e5543] mt-0.5 truncate" title={ms.items_summary || ms.note}>
-                              {ms.items_summary || ''}{ms.items_summary && ms.note ? ' | ' : ''}{ms.note ? `Note: ${ms.note}` : ''}
+                            <div className="text-[10px] text-[#6e5543] mt-0.5 truncate" title={pSummary(ms.items_summary) || ms.note}>
+                              {ms.items_summary ? pSummary(ms.items_summary) : ''}{ms.items_summary && ms.note ? ' | ' : ''}{ms.note ? `Note: ${ms.note}` : ''}
                             </div>
                           )}
                         </div>
@@ -567,7 +567,7 @@ export default function SlipDetailModal({
                           <tr key={it.id} className="hover:bg-[#FAF7F2]">
                             <td className="py-2 px-3 font-mono text-[11px] text-[#6e5543] whitespace-nowrap">{it.barcode || '—'}</td>
                             <td className="py-2 px-3 font-medium text-[#3B281A]">
-                              {it.product_name}
+                              {pName(it.barcode, it.product_name)}
                               {it.orig_invoice && it.orig_invoice !== slipNo && (
                                 <span className="ml-1.5 px-1.5 py-0.5 rounded bg-purple-50 border border-purple-200 text-purple-800 font-mono text-[10px]">
                                   Bill {it.orig_invoice}
@@ -593,7 +593,7 @@ export default function SlipDetailModal({
                   </div>
                 ) : (
                   <div className="p-3.5 text-[#3B281A]">
-                    {tr?.items_summary || pos?.items_summary || t('Không có danh sách sản phẩm chi tiết.', 'No itemized products found.')}
+                    {pSummary(tr?.items_summary || pos?.items_summary || '') || t('Không có danh sách sản phẩm chi tiết.', 'No itemized products found.')}
                   </div>
                 )}
               </div>
@@ -694,8 +694,8 @@ export default function SlipDetailModal({
                             </span>
                             <span className="text-[10px] font-semibold text-[#3B281A]">{tk.service_level} • {translateStatus(tk.status)}</span>
                           </div>
-                          <div className="text-[10px] text-[#6e5543] mt-0.5 truncate" title={tk.product_name}>
-                            {tk.product_name}
+                          <div className="text-[10px] text-[#6e5543] mt-0.5 truncate" title={pName(tk.barcode, tk.product_name)}>
+                            {pName(tk.barcode, tk.product_name)}
                           </div>
                         </button>
                       ))}

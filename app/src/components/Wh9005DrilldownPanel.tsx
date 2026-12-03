@@ -27,7 +27,7 @@ export default function Wh9005DrilldownPanel({
   onClose,
   onToast,
 }: Props) {
-  const { t } = useI18n();
+  const { t, pName } = useI18n();
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [productSearch, setProductSearch] = useState('');
@@ -61,7 +61,13 @@ export default function Wh9005DrilldownPanel({
     return items
       .filter((it: any) => {
         if (selectedSupplier !== 'ALL' && it.supplier !== selectedSupplier) return false;
-        if (q && !String(it.barcode || '').toLowerCase().includes(q) && !String(it.product_name || '').toLowerCase().includes(q) && !String(it.supplier || '').toLowerCase().includes(q)) {
+        if (
+          q &&
+          !String(it.barcode || '').toLowerCase().includes(q) &&
+          !String(it.product_name || '').toLowerCase().includes(q) &&
+          !pName(it.barcode, it.product_name).toLowerCase().includes(q) &&
+          !String(it.supplier || '').toLowerCase().includes(q)
+        ) {
           return false;
         }
         return true;
@@ -76,14 +82,17 @@ export default function Wh9005DrilldownPanel({
     if (!showChart) return [];
     const sorted = [...filteredProducts].sort((a, b) => (Number(b[productMetric]) || 0) - (Number(a[productMetric]) || 0));
     const sliced = chartLimit > 0 ? sorted.slice(0, chartLimit) : sorted;
-    return sliced.map((it: any) => ({
-      ...it,
-      label: it.product_name.length > 28 ? it.product_name.slice(0, 28) + '…' : it.product_name,
-      val: productMetric === 'close_cst'
-        ? Number(((it.close_cst || 0) / 1e6).toFixed(2))
-        : Number(it[productMetric] || 0),
-    }));
-  }, [filteredProducts, productMetric, chartLimit, showChart]);
+    return sliced.map((it: any) => {
+      const dispName = pName(it.barcode, it.product_name);
+      return {
+        ...it,
+        label: dispName.length > 28 ? dispName.slice(0, 28) + '…' : dispName,
+        val: productMetric === 'close_cst'
+          ? Number(((it.close_cst || 0) / 1e6).toFixed(2))
+          : Number(it[productMetric] || 0),
+      };
+    });
+  }, [filteredProducts, productMetric, chartLimit, showChart, pName]);
 
   const filteredTotals = useMemo(() => {
     let qty = 0, area = 0, cost = 0, estRent = 0;
@@ -306,7 +315,7 @@ export default function Wh9005DrilldownPanel({
                         className={`cursor-pointer ${isHi ? 'bg-amber-50/90' : 'hover:bg-[#FAF7F2]'}`}
                       >
                         <td className="py-2 px-3 font-mono text-[11px] text-[#6e5543] whitespace-nowrap">{it.barcode}</td>
-                        <td className="py-2 px-3 font-medium text-[#3B281A]">{it.product_name}</td>
+                        <td className="py-2 px-3 font-medium text-[#3B281A]">{pName(it.barcode, it.product_name)}</td>
                         <td className="py-2 px-3">
                           <button
                             onClick={(e) => { e.stopPropagation(); onSelectSupplier(it.supplier); }}

@@ -54,7 +54,7 @@ interface Props {
 }
 
 export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate, navIntent, onConsumeIntent }: Props) {
-  const { t, tr } = useI18n();
+  const { t, tr, pName, pSummary } = useI18n();
   const canManageOrders = user.role === 'ADMIN' || user.role === 'EDITOR';
   const canHandover = user.role === 'ADMIN' || user.role === 'EDITOR' || user.role === 'KTV';
 
@@ -724,7 +724,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                                   {wh}
                                 </span>
                               )}
-                              <span className="truncate">{it.product_name} (x{it.qty})</span>
+                              <span className="truncate">{pName(it.barcode, it.product_name)} (x{it.qty})</span>
                             </div>
                           );
                         })}
@@ -940,8 +940,8 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                             {h.items_count > 0 && ` • ${h.items_count} ${t('món', 'items')}`}
                           </div>
                           {h.items_summary && (
-                            <div className="text-[10px] text-[#6e5543] truncate" title={h.items_summary}>
-                              {h.items_summary}
+                            <div className="text-[10px] text-[#6e5543] truncate" title={pSummary(h.items_summary)}>
+                              {pSummary(h.items_summary)}
                             </div>
                           )}
                         </td>
@@ -1102,7 +1102,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                           className="w-full text-left px-3 py-2 hover:bg-[#F8F4EC] flex justify-between items-center border-b border-[#F0E9DF] cursor-pointer"
                         >
                           <div>
-                            <div className="font-semibold text-[#3B281A]">{p.name_vn}</div>
+                            <div className="font-semibold text-[#3B281A]">{pName(p.barcode, p.name_vn, p.name_en)}</div>
                             <div className="font-mono text-[10px] text-[#6e5543]">
                               {p.barcode} • {t('Tồn:', 'Stock:')} <strong className="text-[#224B85]">9005:{p.stock_9005 ?? 0}</strong> | <strong className="text-[#3B281A]">3001:{p.stock_3001 ?? 0}</strong> | <strong className="text-[#234E36]">1001:{p.stock_1001 ?? 0}</strong>
                             </div>
@@ -1117,7 +1117,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                 {(editingOrder.items || []).map((it: any, idx: number) => (
                   <div key={idx} className="flex flex-wrap items-center justify-between gap-2 bg-white px-2.5 py-2 rounded-lg border border-[#E6DDD1]">
                     <div className="min-w-[160px] flex-1">
-                      <span className="font-semibold text-[#3B281A]">{it.product_name}</span>
+                      <span className="font-semibold text-[#3B281A]">{pName(it.barcode, it.product_name)}</span>
                       {it.orig_invoice && it.orig_invoice !== editingOrder.invoice_no && (
                         <span className="ml-1.5 px-1.5 py-0.5 rounded bg-purple-50 border border-purple-200 text-purple-800 font-mono text-[9px] font-bold">
                           Bill {it.orig_invoice}
@@ -1328,7 +1328,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                             <span className="font-mono font-bold text-[#3B281A]">{p.slip_no}</span>
                             <span className="text-[10px] text-[#224B85] font-semibold">{p.sales_day}</span>
                           </div>
-                          <div className="text-[10px] text-[#6e5543] truncate">{p.items_summary || t('Hóa đơn POS', 'POS Invoice')}</div>
+                          <div className="text-[10px] text-[#6e5543] truncate">{pSummary(p.items_summary) || t('Hóa đơn POS', 'POS Invoice')}</div>
                         </button>
                       ))}
                     </div>
@@ -1366,7 +1366,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
 
               {posHintSummary && (
                 <div className="px-3 py-2 rounded-lg bg-blue-50 border border-blue-200 text-[#224B85] text-[11px]">
-                  <strong>{t('Gợi ý từ hóa đơn POS:', 'From POS Invoice:')}</strong> {posHintSummary}
+                  <strong>{t('Gợi ý từ hóa đơn POS:', 'From POS Invoice:')}</strong> {pSummary(posHintSummary)}
                 </div>
               )}
 
@@ -1390,7 +1390,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                           className="w-full text-left px-3 py-2 hover:bg-[#F8F4EC] flex justify-between items-center border-b border-[#F0E9DF] cursor-pointer"
                         >
                           <div>
-                            <div className="font-semibold text-[#3B281A]">{p.name_vn}</div>
+                            <div className="font-semibold text-[#3B281A]">{pName(p.barcode, p.name_vn, p.name_en)}</div>
                             <div className="font-mono text-[10px] text-[#6e5543]">
                               {p.barcode} • {(p.net_weight_g / 1000).toFixed(1)}kg • {t('Tồn:', 'Stock:')} <strong className="text-[#224B85]">9005:{p.stock_9005 ?? 0}</strong> | <strong className="text-[#3B281A]">3001:{p.stock_3001 ?? 0}</strong> | <strong className="text-[#234E36]">1001:{p.stock_1001 ?? 0}</strong>
                             </div>
@@ -1406,7 +1406,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                     {newOrder.items.map((it: any, i: number) => (
                       <div key={i} className="flex flex-wrap items-center justify-between gap-2 bg-white px-2.5 py-2 rounded-lg border border-[#E6DDD1]">
                         <div className="min-w-[160px] flex-1">
-                          <span className="font-semibold text-[#3B281A]">{it.product_name}</span>
+                          <span className="font-semibold text-[#3B281A]">{pName(it.barcode, it.product_name)}</span>
                           {it.net_weight_g >= 25000 && <span className="ml-1.5 px-1.5 py-0.5 rounded bg-red-100 text-[#9A2B26] text-[10px] font-bold">≥ 25kg</span>}
                         </div>
                         <div className="flex items-center gap-1.5">

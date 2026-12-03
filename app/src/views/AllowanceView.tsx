@@ -10,7 +10,7 @@ interface Props {
 }
 
 export default function AllowanceView({ user, onToast, onNavigate }: Props) {
-  const { t, tr } = useI18n();
+  const { t, tr, pName } = useI18n();
   const canExport = user.role === 'ADMIN' || user.role === 'EDITOR';
   const isAdmin = user.role === 'ADMIN';
   const [month, setMonthState] = useState(() => localStorage.getItem('benom_allow_month') || 'LATEST');
@@ -306,7 +306,7 @@ export default function AllowanceView({ user, onToast, onNavigate }: Props) {
                         </button>
                       </td>
                       <td className="py-2.5 px-3 max-w-[210px]">
-                        <div className="font-medium text-[#3B281A] truncate" title={l.product_name}>{l.product_name}</div>
+                        <div className="font-medium text-[#3B281A] truncate" title={pName(l.barcode, l.product_name)}>{pName(l.barcode, l.product_name)}</div>
                         <div className="font-mono text-[10px] text-[#6e5543]">{l.barcode}</div>
                       </td>
                       <td className="py-2.5 px-2 text-center font-semibold">{l.qty}</td>

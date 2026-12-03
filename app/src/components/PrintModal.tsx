@@ -9,7 +9,7 @@ interface Props {
 }
 
 export default function PrintModal({ doc, onClose }: Props) {
-  const { t, tr } = useI18n();
+  const { t, tr, pName } = useI18n();
   if (!doc) return null;
 
   const benomFooter = t(
@@ -148,7 +148,7 @@ export default function PrintModal({ doc, onClose }: Props) {
                       <td className="border border-[#cbb7a2] p-2 text-center">{i + 1}</td>
                       <td className="border border-[#cbb7a2] p-2 font-mono">{it.barcode}</td>
                       <td className="border border-[#cbb7a2] p-2">
-                        {it.product_name}
+                        {pName(it.barcode, it.product_name)}
                         {it.orig_invoice && it.orig_invoice !== doc.data.invoice_no ? (
                           <span className="text-[10px] text-gray-500 ml-1">[Bill {it.orig_invoice}]</span>
                         ) : null}
@@ -242,7 +242,7 @@ export default function PrintModal({ doc, onClose }: Props) {
                     <tr key={i}>
                       <td className="border border-[#cbb7a2] p-2 text-center">{i + 1}</td>
                       <td className="border border-[#cbb7a2] p-2 font-mono">{it.barcode}</td>
-                      <td className="border border-[#cbb7a2] p-2">{it.product_name}</td>
+                      <td className="border border-[#cbb7a2] p-2">{pName(it.barcode, it.product_name)}</td>
                       <td className="border border-[#cbb7a2] p-2 text-center">{it.unit || t('Thùng', 'Carton')}</td>
                       <td className="border border-[#cbb7a2] p-2 text-center font-semibold">{it.qty}</td>
                       <td className="border border-[#cbb7a2] p-2 text-center">{it.actual_qty ?? ''}</td>
@@ -280,7 +280,7 @@ export default function PrintModal({ doc, onClose }: Props) {
                 <div className="col-span-2"><strong>{t('Địa chỉ:', 'Address:')}</strong> {doc.data.address}</div>
                 <div><strong>{t('Mã hóa đơn:', 'Invoice No.:')}</strong> {doc.data.invoice_no || '—'}</div>
                 <div><strong>{t('Kênh tiếp nhận:', 'Intake Channel:')}</strong> {doc.data.channel}</div>
-                <div><strong>{t('Sản phẩm:', 'Product:')}</strong> {doc.data.product_name}</div>
+                <div><strong>{t('Sản phẩm:', 'Product:')}</strong> {pName(doc.data.barcode, doc.data.product_name)}</div>
                 <div><strong>Barcode:</strong> {doc.data.barcode || '—'}</div>
                 <div><strong>{t('Chế độ:', 'Coverage:')}</strong> {doc.data.is_in_warranty ? t('Trong bảo hành (Miễn phí)', 'In Warranty (Free)') : t('Ngoài bảo hành (Có phí)', 'Out of Warranty (Paid)')}</div>
                 <div><strong>{t('KTV phụ trách:', 'Assigned Tech:')}</strong> {doc.data.ktv_assigned}</div>
@@ -333,7 +333,7 @@ export default function PrintModal({ doc, onClose }: Props) {
 
                 <div className="border border-[#cbb7a2] rounded-lg p-3.5 space-y-1.5 text-xs">
                   <div className="font-bold text-[#3B281A]">{t('II. THÔNG TIN SẢN PHẨM THU HỒI', 'II. RETURNED PRODUCT DETAILS')}</div>
-                  <div><strong>{t('Sản phẩm:', 'Product:')}</strong> {doc.data.product_name} | <strong>Barcode:</strong> <span className="font-mono">{doc.data.barcode || '—'}</span> | <strong>{t('SL:', 'Qty:')}</strong> {doc.data.qty}</div>
+                  <div><strong>{t('Sản phẩm:', 'Product:')}</strong> {pName(doc.data.barcode, doc.data.product_name)} | <strong>Barcode:</strong> <span className="font-mono">{doc.data.barcode || '—'}</span> | <strong>{t('SL:', 'Qty:')}</strong> {doc.data.qty}</div>
                 </div>
 
                 <div className="border border-[#cbb7a2] rounded-lg p-3.5 space-y-1.5 text-xs">
@@ -410,7 +410,7 @@ export default function PrintModal({ doc, onClose }: Props) {
                     {items.map((it, i) => (
                       <tr key={i}>
                         <td className="border border-[#cbb7a2] p-2 text-center">{i + 1}</td>
-                        <td className="border border-[#cbb7a2] p-2 font-medium">{it.product_name}</td>
+                        <td className="border border-[#cbb7a2] p-2 font-medium">{pName(it.barcode, it.product_name)}</td>
                         <td className="border border-[#cbb7a2] p-2 text-center font-bold text-[#9A2B26]">{it.qty_damaged}</td>
                         <td className="border border-[#cbb7a2] p-2">{it.damage_desc}</td>
                       </tr>
@@ -530,7 +530,7 @@ export default function PrintModal({ doc, onClose }: Props) {
                             <span className="text-[9px] text-gray-400">—</span>
                           )}
                         </td>
-                        <td className="border border-[#9d8369] p-1.5 font-medium">{it.product_name}</td>
+                        <td className="border border-[#9d8369] p-1.5 font-medium">{pName(it.barcode, it.product_name)}</td>
                         <td className="border border-[#9d8369] p-1.5 text-center">{it.unit || 'Cái'}</td>
                         <td className="border border-[#9d8369] p-1.5 text-center font-semibold">{it.qty}</td>
                         <td className="border border-[#9d8369] p-1.5 text-right font-mono">{fmtNumPlain(it.unit_price)}</td>

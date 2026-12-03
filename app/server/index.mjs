@@ -914,14 +914,24 @@ app.put('/api/warehouse/max-stack', requireRoles('ADMIN', 'EDITOR'), wrap(async 
     if (!Number.isFinite(ms) || ms < 1 || ms > 99) {
       return res.status(400).json({ error: `Max Stack không hợp lệ cho SKU ${bc} (chỉ cho phép 1–99 tầng).` });
     }
-    normalized.push({ barcode: bc, max_stack: ms });
+    const entry = { barcode: bc, max_stack: ms };
+    for (const dimKey of ['box_w_cm', 'box_d_cm', 'box_h_cm']) {
+      if (it?.[dimKey] !== undefined && it[dimKey] !== null && it[dimKey] !== '') {
+        const v = Number(it[dimKey]);
+        if (!Number.isFinite(v) || v < 0 || v > 500) {
+          return res.status(400).json({ error: `Kích thước hộp (${dimKey}) không hợp lệ cho SKU ${bc} (0–500 cm).` });
+        }
+        entry[dimKey] = Number(v.toFixed(1));
+      }
+    }
+    normalized.push(entry);
   }
   if (normalized.length === 0) {
     return res.status(400).json({ error: 'Không có barcode hợp lệ để cập nhật.' });
   }
 
   const existingRows = await batchQueryByIds(
-    `SELECT barcode, name_vn, max_stack FROM products WHERE barcode IN`,
+    `SELECT barcode, name_vn, max_stack, box_w_cm, box_d_cm, box_h_cm FROM products WHERE barcode IN`,
     normalized.map(x => x.barcode)
   );
   const existingMap = new Map(existingRows.map(r => [r.barcode, r]));
@@ -943,12 +953,25 @@ app.put('/api/warehouse/max-stack', requireRoles('ADMIN', 'EDITOR'), wrap(async 
     const cur = existingMap.get(item.barcode);
     if (!cur) continue;
     const prevVal = Math.max(1, Number(cur.max_stack) || 1);
-    if (prevVal === item.max_stack) continue;
+    const nextW = item.box_w_cm !== undefined ? item.box_w_cm : (Number(cur.box_w_cm) || 0);
+    const nextD = item.box_d_cm !== undefined ? item.box_d_cm : (Number(cur.box_d_cm) || 0);
+    const nextH = item.box_h_cm !== undefined ? item.box_h_cm : (Number(cur.box_h_cm) || 0);
+    const dimChanged =
+      nextW !== (Number(cur.box_w_cm) || 0) ||
+      nextD !== (Number(cur.box_d_cm) || 0) ||
+      nextH !== (Number(cur.box_h_cm) || 0);
+
+    if (prevVal === item.max_stack && !dimChanged) continue;
     stmts.push({
-      sql: `UPDATE products SET max_stack = ? WHERE barcode = ?`,
-      args: [item.max_stack, item.barcode],
+      sql: `UPDATE products SET max_stack = ?, box_w_cm = ?, box_d_cm = ?, box_h_cm = ? WHERE barcode = ?`,
+      args: [item.max_stack, nextW, nextD, nextH, item.barcode],
     });
-    changes.push({ barcode: item.barcode, name_vn: cur.name_vn, before: prevVal, after: item.max_stack });
+    changes.push({
+      barcode: item.barcode,
+      name_vn: cur.name_vn,
+      before: { max_stack: prevVal, box: `${cur.box_w_cm || 0}x${cur.box_d_cm || 0}x${cur.box_h_cm || 0}` },
+      after: { max_stack: item.max_stack, box: `${nextW}x${nextD}x${nextH}` },
+    });
   }
 
   if (stmts.length > 0) {
@@ -958,9 +981,9 @@ app.put('/api/warehouse/max-stack', requireRoles('ADMIN', 'EDITOR'), wrap(async 
       'UPDATE_MAX_STACK',
       'PRODUCT',
       changes.length === 1 ? changes[0].barcode : 'WH9005',
-      `Cập nhật Max Stack Kho 9005 cho ${changes.length} SKU`,
-      changes.map(c => ({ barcode: c.barcode, max_stack: c.before })),
-      changes.map(c => ({ barcode: c.barcode, max_stack: c.after }))
+      `Cập nhật Max Stack / KT hộp Kho 9005 cho ${changes.length} SKU`,
+      changes.map(c => ({ barcode: c.barcode, ...c.before })),
+      changes.map(c => ({ barcode: c.barcode, ...c.after }))
     );
   }
   clearServerCache();
@@ -1005,7 +1028,7 @@ app.post('/api/warehouse/max-stack/calibrate', requireRoles('ADMIN', 'EDITOR'), 
   if (!Number.isFinite(requestedHeight)) {
     // Auto-select stacking height cap closest to 300 m² (with Sofa fixed <= 2)
     let bestDiff = Infinity;
-    for (let h = 240; h >= 80; h -= 5) {
+    for (let h = 240; h >= 60; h -= 5) {
       const { total } = simulateArea(h);
       const diff = Math.abs(300 - total);
       if (diff < bestDiff) {
@@ -1015,7 +1038,43 @@ app.post('/api/warehouse/max-stack/calibrate', requireRoles('ADMIN', 'EDITOR'), 
     }
   }
 
-  const { updates } = simulateArea(chosenHeight);
+  const sim = simulateArea(chosenHeight);
+  let updates = sim.updates;
+  // If best height still slightly exceeds 300.5 m² (e.g. non-sofa items have headroom up to 210cm), greedily step up
+  if (!Number.isFinite(requestedHeight) && sim.total > 300.5) {
+    const curMap = new Map(items.map(it => {
+      let s = it.is_sofa ? SOFA_MAX_STACK : (it.box_h_cm > 0 ? Math.max(1, Math.min(40, Math.floor(chosenHeight / it.box_h_cm))) : it.max_stack);
+      return [it.barcode, { it, ms: s }];
+    }));
+    let tot = sim.total;
+    const candidates = [...curMap.values()].filter(x => !x.it.is_sofa && x.it.box_w_cm > 0 && x.it.box_d_cm > 0 && x.it.box_h_cm > 0);
+    while (tot > 300.5) {
+      let bestPick = null;
+      let bestSaved = 0;
+      for (const c of candidates) {
+        const nextMs = c.ms + 1;
+        if (nextMs > 40 || nextMs * c.it.box_h_cm > 210) continue;
+        const denom = (c.it.qty_per_pcs || 1) * (c.it.qty_per_box || 1);
+        const baseArea = (c.it.box_w_cm * c.it.box_d_cm) / 10000;
+        const curPos = Math.ceil((c.it.close_qty / denom) / c.ms);
+        const nextPos = Math.ceil((c.it.close_qty / denom) / nextMs);
+        const saved = (curPos - nextPos) * baseArea * 1.15;
+        if (saved > bestSaved) {
+          bestSaved = saved;
+          bestPick = c;
+        }
+      }
+      if (!bestPick || bestSaved <= 0) break;
+      bestPick.ms += 1;
+      tot -= bestSaved;
+    }
+    updates = [];
+    for (const c of curMap.values()) {
+      if (c.ms !== c.it.max_stack) {
+        updates.push({ barcode: c.it.barcode, before: c.it.max_stack, after: c.ms });
+      }
+    }
+  }
   if (updates.length > 0) {
     await dbBatch(updates.map(u => ({ sql: `UPDATE products SET max_stack = ? WHERE barcode = ?`, args: [u.after, u.barcode] })));
     await logAudit(
@@ -1568,8 +1627,8 @@ app.get('/api/master/products', wrap(async (req, res) => {
   let where = ` WHERE 1=1`;
   const filterParams = [];
   if (q) {
-    where += ` AND (p.barcode LIKE ? OR p.name_vn LIKE ? OR p.supplier_name LIKE ? OR p.product_family LIKE ?)`;
-    filterParams.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
+    where += ` AND (p.barcode LIKE ? OR p.name_vn LIKE ? OR p.name_en LIKE ? OR p.supplier_name LIKE ? OR p.product_family LIKE ?)`;
+    filterParams.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
   }
   if (type) {
     where += ` AND p.item_type = ?`;
@@ -1577,10 +1636,10 @@ app.get('/api/master/products', wrap(async (req, res) => {
   }
 
   const dimCols = includeDims
-    ? `, p.length_mm, p.width_mm, p.height_mm, p.box_w_cm, p.box_d_cm, p.box_h_cm, p.qty_per_box`
+    ? `, p.length_mm, p.width_mm, p.height_mm, p.qty_per_box`
     : '';
-  const cols = `p.barcode, p.name_vn, p.item_type, p.supplier_name, p.unit, p.retail_price, p.cost_price,
-                p.net_weight_g, p.p_handling, p.install_level, p.p_installation,
+  const cols = `p.barcode, p.name_vn, p.name_en, p.item_type, p.supplier_name, p.unit, p.retail_price, p.cost_price,
+                p.net_weight_g, p.box_w_cm, p.box_d_cm, p.box_h_cm, p.max_stack, p.p_handling, p.install_level, p.p_installation,
                 p.warranty_policy, p.warranty_months, p.min_stock_3001, p.is_top_50${dimCols}`;
   const orderSql = q
     ? `ORDER BY CASE WHEN p.barcode = ? THEN 0 ELSE 1 END, p.is_top_50 DESC, p.net_weight_g DESC, p.name_vn ASC`
@@ -1642,22 +1701,67 @@ app.get('/api/master/products', wrap(async (req, res) => {
   }));
 }));
 
+app.get('/api/master/product-names-en', wrap(async (req, res) => {
+  const cached = getServerCache('master:names-en');
+  if (cached) return res.json(cached);
+  const rows = await dbAll(`
+    SELECT barcode, name_vn, name_en
+    FROM products
+    WHERE COALESCE(TRIM(name_en), '') != ''
+  `);
+  const byBarcode = {};
+  const byVi = {};
+  for (const r of rows) {
+    const en = String(r.name_en || '').trim();
+    if (!en) continue;
+    if (r.barcode) byBarcode[r.barcode] = en;
+    const vnKey = String(r.name_vn || '').trim().toLowerCase();
+    if (vnKey && !byVi[vnKey]) byVi[vnKey] = en;
+  }
+  res.json(setServerCache('master:names-en', { byBarcode, byVi }, 300000));
+}));
+
 app.put('/api/master/products/:barcode', requireRoles('ADMIN'), wrap(async (req, res) => {
   const { barcode } = req.params;
   const b = req.body;
-  const before = await dbGet('SELECT name_vn, retail_price, cost_price, net_weight_g, p_handling, p_installation, min_stock_3001 FROM products WHERE barcode = ?', [barcode]);
+  const before = await dbGet(`
+    SELECT name_vn, name_en, retail_price, cost_price, net_weight_g,
+           length_mm, width_mm, height_mm, box_w_cm, box_d_cm, box_h_cm, max_stack,
+           p_handling, p_installation, min_stock_3001
+    FROM products WHERE barcode = ?
+  `, [barcode]);
+  if (!before) return res.status(404).json({ error: 'Không tìm thấy SKU' });
+
+  const nextNameVn = b.name_vn !== undefined ? String(b.name_vn).trim() : before.name_vn;
+  const nextNameEn = b.name_en !== undefined ? String(b.name_en).trim() : (before.name_en || '');
+  const nextLenMm = b.length_mm !== undefined ? num(b.length_mm) : (before.length_mm || 0);
+  const nextWidMm = b.width_mm !== undefined ? num(b.width_mm) : (before.width_mm || 0);
+  const nextHeiMm = b.height_mm !== undefined ? num(b.height_mm) : (before.height_mm || 0);
+  const nextBoxW = b.box_w_cm !== undefined ? num(b.box_w_cm) : (before.box_w_cm || 0);
+  const nextBoxD = b.box_d_cm !== undefined ? num(b.box_d_cm) : (before.box_d_cm || 0);
+  const nextBoxH = b.box_h_cm !== undefined ? num(b.box_h_cm) : (before.box_h_cm || 0);
+  const nextMaxStack = b.max_stack !== undefined ? Math.max(1, Math.round(num(b.max_stack))) : Math.max(1, Number(before.max_stack) || 1);
+
+  if (isSofaProduct(nextNameVn) && nextMaxStack > SOFA_MAX_STACK) {
+    return res.status(400).json({ error: `Sản phẩm Sofa "${nextNameVn}" chỉ cho phép xếp chồng tối đa ${SOFA_MAX_STACK} tầng.` });
+  }
+
   await dbRun(`
-    UPDATE products SET name_vn=?, item_type=?, retail_price=?, cost_price=?, net_weight_g=?,
+    UPDATE products SET name_vn=?, name_en=?, item_type=?, retail_price=?, cost_price=?, net_weight_g=?,
+      length_mm=?, width_mm=?, height_mm=?, box_w_cm=?, box_d_cm=?, box_h_cm=?, max_stack=?,
       p_handling=?, install_level=?, p_installation=?, warranty_policy=?, warranty_months=?,
       min_stock_3001=?, is_top_50=?
     WHERE barcode=?
   `, [
-    b.name_vn, b.item_type || 'PRODUCT', num(b.retail_price), num(b.cost_price), num(b.net_weight_g),
+    nextNameVn, nextNameEn, b.item_type || 'PRODUCT', num(b.retail_price), num(b.cost_price), num(b.net_weight_g),
+    nextLenMm, nextWidMm, nextHeiMm, nextBoxW, nextBoxD, nextBoxH, nextMaxStack,
     num(b.p_handling), b.install_level || 'No', num(b.p_installation),
     b.warranty_policy || 'Không bảo hành', num(b.warranty_months),
     num(b.min_stock_3001), b.is_top_50 ? 1 : 0, barcode
   ]);
-  await logAudit(req, 'UPDATE_SKU_MASTER', 'PRODUCT', barcode, `Cập nhật định mức SKU ${barcode} (${b.name_vn})`, before, {
+  await logAudit(req, 'UPDATE_SKU_MASTER', 'PRODUCT', barcode, `Cập nhật định mức SKU ${barcode} (${nextNameVn})`, before, {
+    name_en: nextNameEn,
+    box_w_cm: nextBoxW, box_d_cm: nextBoxD, box_h_cm: nextBoxH, max_stack: nextMaxStack,
     p_handling: num(b.p_handling), p_installation: num(b.p_installation), net_weight_g: num(b.net_weight_g), min_stock_3001: num(b.min_stock_3001)
   });
   res.json({ ok: true });

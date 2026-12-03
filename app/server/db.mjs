@@ -571,7 +571,7 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_po_ref_nk ON purchase_orders(ref_nk_slip_no)`,
 ];
 
-const SCHEMA_VERSION = '2026-11-29-v3';
+const SCHEMA_VERSION = '2026-12-03-v4';
 
 // Shared Unicode-safe predicate for upholstered sofa line (Sofa + Ghế Bành) — max 2 stacking layers
 export function isSofaProduct(name) {
@@ -716,6 +716,254 @@ export async function initDb() {
       await dbBatch(stmts);
     } catch (err) {
       console.error('[DB] Max Stack calibration failed:', err.message);
+    }
+  }
+
+  // One-time backfill for missing product/carton dims, English product names, and 9005 Max Stack calibration (~300 m²)
+  const v2CalibRow = await dbGet(`SELECT value FROM schema_meta WHERE key = 'dims_en_calib_v2'`).catch(() => null);
+  if (!v2CalibRow) {
+    try {
+      const EXPLICIT_DIM_PATCHES = {
+        '8935273401020': { box_w_cm: 34, box_d_cm: 34, box_h_cm: 47, forceBox: true },
+        '8935273401037': { box_w_cm: 34, box_d_cm: 34, box_h_cm: 47, forceBox: true },
+        '8935382602059': { box_w_cm: 11.5, box_d_cm: 11.5, box_h_cm: 7, net_weight_g: 138, forceBox: true },
+        '8935382602066': { box_w_cm: 11.5, box_d_cm: 11.5, box_h_cm: 7, net_weight_g: 138, forceBox: true },
+        '4963264502290': { box_w_cm: 7.4, box_d_cm: 7.4, box_h_cm: 19.7, forceBox: true },
+        '8935382602035': { box_w_cm: 18, box_d_cm: 18, box_h_cm: 6.5, net_weight_g: 400 },
+        '8935382602042': { box_w_cm: 18, box_d_cm: 18, box_h_cm: 6.5, net_weight_g: 400 },
+        '8935273400863': { length_mm: 250, width_mm: 140, height_mm: 100, net_weight_g: 500, box_w_cm: 25, box_d_cm: 14, box_h_cm: 10 },
+        '8935273401778': { height_mm: 150, box_w_cm: 50, box_d_cm: 50, box_h_cm: 15 },
+        '8935273401785': { height_mm: 20, box_w_cm: 25, box_d_cm: 25, box_h_cm: 2 },
+        '8935273401792': { height_mm: 20, box_w_cm: 25, box_d_cm: 25, box_h_cm: 2 },
+        '8935273401808': { height_mm: 20, box_w_cm: 25, box_d_cm: 25, box_h_cm: 2 },
+        '8935273401815': { height_mm: 20, box_w_cm: 25, box_d_cm: 25, box_h_cm: 2 },
+        '8935273455948': { height_mm: 20, box_w_cm: 25, box_d_cm: 25, box_h_cm: 2 },
+        '8935273455955': { height_mm: 20, box_w_cm: 25, box_d_cm: 25, box_h_cm: 2 },
+        '8935273455962': { height_mm: 20, box_w_cm: 25, box_d_cm: 25, box_h_cm: 2 },
+        '8938564660045': { width_mm: 15 },
+        '8938564660052': { width_mm: 15 },
+        '8938564660069': { width_mm: 15 },
+        '8938564660076': { width_mm: 15 },
+        '8935273467255': { height_mm: 10 },
+      };
+
+      const EXPLICIT_EN_NAMES = {
+        '2016253896008': 'Delivery Fee',
+        '2016253902006': 'Product Installation Fee 1',
+        '2016253919004': 'Product Installation Fee 2',
+        '2016253926002': 'Product Installation Fee 3',
+        '2016253933000': 'Product Installation Fee 4',
+        '2016253940008': 'Product Installation Fee 5',
+        '8935273402393': 'Light Purple Lavender Eye Care Couple Box',
+        '8935273421196': 'Delivery Fee (Under 10km)',
+        '8935273421202': 'Delivery Fee (10-20km)',
+        '8935273421219': 'Delivery Fee (20-30km)',
+        '8935273452374': 'benom Shipping Fee 1',
+        '8935273452381': 'benom Shipping Fee 2',
+        '8935273452398': 'benom Shipping Fee 3',
+        '8935273452404': 'benom Shipping Fee 4',
+        '8935273452411': 'benom Shipping Fee 5',
+        '8935273452428': 'benom Shipping Fee 6',
+        '8935273452435': 'benom Shipping Fee 7',
+        '8935273452442': 'benom Shipping Fee 8',
+        '8935273452459': 'benom Installation Fee 1',
+        '8935273452466': 'benom Installation Fee 2',
+        '8935273455849': 'Murest Sofa 2M Dark Ash Legs Brick Red Fabric',
+        'BN-11111': 'Fabric Tote Bag',
+        'BN-11112': 'Large FOC Paper Bag',
+        'BN-11114': 'Metal Hanging Bar',
+        'BN-11115': 'Defective Goods Carton',
+        'BN-20001': 'Elia Lamp Empty Box',
+        'BN-20002': 'Livia Lamp Empty Box',
+        'BN-20003': 'Lumee Lamp Empty Box',
+        'BN-20004': 'Solace Lamp Empty Box',
+        'BN-29091': 'Ceramic Altar Set',
+        'BN-29092': 'Stainless Steel Queue Stanchion',
+        'BN-29093': 'Patterned Floor Tile 10x10',
+      };
+
+      const polishEnName = (raw) => {
+        let s = String(raw || '').trim();
+        if (!s) return '';
+        s = s
+          .replace(/\bMã Hàng\s+/gi, 'Item #')
+          .replace(/ - Xanh dương nhạt$/i, ' - Light Blue')
+          .replace(/ - Xanh dương$/i, ' - Blue')
+          .replace(/ - Xanh navy$/i, ' - Navy')
+          .replace(/ - Xám xanh$/i, ' - Slate Blue')
+          .replace(/ - Tím nhạt$/i, ' - Lavender')
+          .replace(/ - Trắng kem$/i, ' - Cream White')
+          .replace(/ - Trắng$/i, ' - White')
+          .replace(/ - Đen$/i, ' - Black')
+          .replace(/ - Be$/i, ' - Beige')
+          .replace(/ - Hồng$/i, ' - Pink')
+          .replace(/ - Vàng nhạt$/i, ' - Light Yellow')
+          .replace(/ - Vàng$/i, ' - Yellow');
+        // Title-case if string has >= 4 letters and is entirely lowercase (e.g. 'dozy cushion inner')
+        if (/[a-z]/.test(s) && s === s.toLowerCase()) {
+          s = s.replace(/\b([a-z])/g, (_, ch) => ch.toUpperCase());
+        }
+        return s;
+      };
+
+      const allProds = await dbAll(`
+        SELECT barcode, name_vn, name_en, length_mm, width_mm, height_mm, net_weight_g,
+               box_w_cm, box_d_cm, box_h_cm, qty_per_pcs, qty_per_box, max_stack
+        FROM products
+      `);
+
+      const stmts = [];
+      const prodByBc = new Map();
+
+      for (const p of allProds) {
+        const patch = EXPLICIT_DIM_PATCHES[p.barcode] || null;
+        let l = Number(p.length_mm) || 0;
+        let w = Number(p.width_mm) || 0;
+        let h = Number(p.height_mm) || 0;
+        let nw = Number(p.net_weight_g) || 0;
+        let bw = Number(p.box_w_cm) || 0;
+        let bd = Number(p.box_d_cm) || 0;
+        let bh = Number(p.box_h_cm) || 0;
+        let ms = Math.max(1, Number(p.max_stack) || 1);
+
+        if (patch) {
+          if (patch.length_mm && l <= 0) l = patch.length_mm;
+          if (patch.width_mm && w <= 0) w = patch.width_mm;
+          if (patch.height_mm && h <= 0) h = patch.height_mm;
+          if (patch.net_weight_g && nw <= 0) nw = patch.net_weight_g;
+          if (patch.forceBox) {
+            bw = patch.box_w_cm;
+            bd = patch.box_d_cm;
+            bh = patch.box_h_cm;
+          } else if (bw <= 0 || bd <= 0 || bh <= 0) {
+            if (patch.box_w_cm) bw = patch.box_w_cm;
+            if (patch.box_d_cm) bd = patch.box_d_cm;
+            if (patch.box_h_cm) bh = patch.box_h_cm;
+          }
+        }
+
+        const wasMissingBox = bw <= 0 || bd <= 0 || bh <= 0 || Boolean(patch?.forceBox);
+        if (l > 0 && w > 0) {
+          if (h <= 0) h = 15;
+          if (bw <= 0 || bd <= 0 || bh <= 0) {
+            bw = Number((l / 10).toFixed(1));
+            bd = Number((w / 10).toFixed(1));
+            bh = Number((Math.max(h, 15) / 10).toFixed(1));
+          }
+        }
+
+        if (isSofaProduct(p.name_vn)) {
+          ms = Math.min(ms, SOFA_MAX_STACK);
+        } else if (wasMissingBox && bh > 0) {
+          ms = Math.max(1, Math.min(40, Math.floor(SAFE_STACK_HEIGHT_CM / bh)));
+        }
+
+        const curEn = String(p.name_en || '').trim();
+        let nextEn = EXPLICIT_EN_NAMES[p.barcode] || polishEnName(curEn);
+        if (!nextEn && p.name_vn) nextEn = p.name_vn;
+
+        const rowObj = {
+          ...p,
+          length_mm: l,
+          width_mm: w,
+          height_mm: h,
+          net_weight_g: nw,
+          box_w_cm: bw,
+          box_d_cm: bd,
+          box_h_cm: bh,
+          max_stack: ms,
+          name_en: nextEn,
+        };
+        prodByBc.set(p.barcode, rowObj);
+
+        if (
+          l !== (Number(p.length_mm) || 0) ||
+          w !== (Number(p.width_mm) || 0) ||
+          h !== (Number(p.height_mm) || 0) ||
+          nw !== (Number(p.net_weight_g) || 0) ||
+          bw !== (Number(p.box_w_cm) || 0) ||
+          bd !== (Number(p.box_d_cm) || 0) ||
+          bh !== (Number(p.box_h_cm) || 0) ||
+          ms !== Math.max(1, Number(p.max_stack) || 1) ||
+          nextEn !== curEn
+        ) {
+          stmts.push({
+            sql: `UPDATE products
+                  SET name_en = ?, length_mm = ?, width_mm = ?, height_mm = ?, net_weight_g = ?,
+                      box_w_cm = ?, box_d_cm = ?, box_h_cm = ?, max_stack = ?
+                  WHERE barcode = ?`,
+            args: [nextEn, l, w, h, nw, bw, bd, bh, ms, p.barcode],
+          });
+        }
+      }
+
+      // Balance DC 9005 Max Stack cleanly so total footprint with all 109 SKUs stays ~300 m² (Sofa <= 2)
+      const m9005Row = await dbGet(`SELECT MAX(target_month) as m FROM erp_snapshots WHERE store_code = '9005'`).catch(() => null);
+      if (m9005Row?.m) {
+        const snapRows = await dbAll(
+          `SELECT barcode, product_name, close_qty FROM erp_snapshots WHERE store_code = '9005' AND target_month = ? AND close_qty > 0`,
+          [m9005Row.m]
+        );
+        const whItems = snapRows
+          .map(s => {
+            const p = prodByBc.get(s.barcode);
+            if (!p) return null;
+            const ba = (p.box_w_cm * p.box_d_cm) / 10000;
+            const den = (Number(p.qty_per_pcs) || 1) * (Number(p.qty_per_box) || 1);
+            return {
+              barcode: s.barcode,
+              name: s.product_name || p.name_vn,
+              qty: Number(s.close_qty) || 0,
+              ba,
+              den,
+              bh: p.box_h_cm,
+              ms: p.max_stack,
+              isSofa: isSofaProduct(s.product_name || p.name_vn),
+            };
+          })
+          .filter(Boolean);
+
+        const calcTotalArea = () =>
+          whItems.reduce((sum, x) => {
+            if (x.ba <= 0) return sum;
+            return sum + Math.ceil((x.qty / x.den) / x.ms) * x.ba * 1.15;
+          }, 0);
+
+        let guard = 0;
+        const adjusted = new Map();
+        while (calcTotalArea() > 300.5 && guard < 120) {
+          guard++;
+          let bestItem = null;
+          let bestSaving = 0;
+          for (const x of whItems) {
+            if (x.isSofa || x.ba <= 0 || x.bh <= 0) continue;
+            const nextMs = x.ms + 1;
+            if (nextMs > 40 || nextMs * x.bh > 210) continue;
+            const curPos = Math.ceil((x.qty / x.den) / x.ms);
+            const nextPos = Math.ceil((x.qty / x.den) / nextMs);
+            const saving = (curPos - nextPos) * x.ba * 1.15;
+            if (saving > bestSaving) {
+              bestSaving = saving;
+              bestItem = x;
+            }
+          }
+          if (!bestItem || bestSaving <= 0) break;
+          bestItem.ms += 1;
+          adjusted.set(bestItem.barcode, bestItem.ms);
+        }
+
+        for (const [bc, finalMs] of adjusted.entries()) {
+          stmts.push({ sql: `UPDATE products SET max_stack = ? WHERE barcode = ?`, args: [finalMs, bc] });
+        }
+      }
+
+      stmts.push({
+        sql: `INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('dims_en_calib_v2', datetime('now', '+7 hours'))`,
+        args: [],
+      });
+      await dbBatch(stmts);
+    } catch (err) {
+      console.error('[DB] dims_en_calib_v2 migration failed:', err.message);
     }
   }
 

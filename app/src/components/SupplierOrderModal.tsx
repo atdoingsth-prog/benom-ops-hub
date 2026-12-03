@@ -31,7 +31,7 @@ export default function SupplierOrderModal({
   onPartnerUpdated,
   onCreatePo,
 }: Props) {
-  const { t } = useI18n();
+  const { t, pName } = useI18n();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
@@ -398,7 +398,7 @@ export default function SupplierOrderModal({
                   </div>
                   <div className="text-xs font-bold text-[#3B281A]">
                     <span className="font-mono text-[#6e5543] mr-2">{focus.barcode}</span>
-                    {focus.product_name}
+                    {pName(focus.barcode, focus.product_name)}
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-1">
                     <div className="bg-white rounded-lg p-2 border border-[#E6DDD1]">
@@ -457,7 +457,7 @@ export default function SupplierOrderModal({
                               />
                             </td>
                             <td className="p-2">
-                              <div className="font-semibold text-[#3B281A]">{it.product_name}</div>
+                              <div className="font-semibold text-[#3B281A]">{pName(it.barcode, it.product_name)}</div>
                               <div className="font-mono text-[10px] text-[#6e5543]">{it.barcode}</div>
                             </td>
                             <td className="p-2 text-right font-semibold text-[#9A2B26]">

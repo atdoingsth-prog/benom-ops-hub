@@ -21,7 +21,7 @@ interface Props {
 const CARRIERS = ['', 'Ahamove', 'Xanh SM', '247 Express', 'Sagawa', 'Toàn Nhất Logistics', 'Nhất Tín Logistics', 'Kỹ thuật Benom', 'Benom staff', 'Lalamove', 'Viettel Post', 'Khác'];
 
 export default function DeliveryTrackingView({ user, onToast, onNavigate, navIntent, onConsumeIntent }: Props) {
-  const { t, tr } = useI18n();
+  const { t, tr, pSummary } = useI18n();
   const canEdit = user.role === 'ADMIN' || user.role === 'EDITOR';
   const [pushingSlip, setPushingSlip] = useState<string | null>(null);
   const [detailSlipNo, setDetailSlipNo] = useState<string | null>(null);
@@ -255,6 +255,7 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
       String(r.slip_no).toLowerCase().includes(q) ||
       String(r.carrier_3pl || '').toLowerCase().includes(q) ||
       String(r.items_summary || '').toLowerCase().includes(q) ||
+      pSummary(r.items_summary || '').toLowerCase().includes(q) ||
       String(r.note || '').toLowerCase().includes(q) ||
       String(r.linked_customer_name || '').toLowerCase().includes(q) ||
       (r.merged_slips || []).some((m: any) => String(m.slip_no).toLowerCase().includes(q))
@@ -545,7 +546,7 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
                             {r.sales_day}
                             {r.linked_customer_name && !/^Khách POS\s/i.test(r.linked_customer_name) ? ` • ${r.linked_customer_name}` : ''}
                           </div>
-                          {r.items_summary && <div className="text-[10px] text-[#6e5543] truncate" title={r.items_summary}>{r.items_summary}</div>}
+                          {r.items_summary && <div className="text-[10px] text-[#6e5543] truncate" title={pSummary(r.items_summary)}>{pSummary(r.items_summary)}</div>}
                         </td>
                         <td className="py-2 px-2 text-right whitespace-nowrap text-[#234E36] font-medium">{fmtVnd(r.delivery_cust_pay)}</td>
                         <td className="py-2 px-2 text-right whitespace-nowrap">{fmtVnd(r.install_cust_pay)}</td>
@@ -730,7 +731,7 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
                       >
                         <div>
                           <div className="font-mono font-bold text-[#3B281A]">{p.slip_no} ({p.sales_day})</div>
-                          <div className="text-[10px] text-[#6e5543] truncate max-w-[260px]">{p.items_summary}</div>
+                          <div className="text-[10px] text-[#6e5543] truncate max-w-[260px]">{pSummary(p.items_summary)}</div>
                         </div>
                         <span className="font-semibold text-[#224B85]">{fmtVnd(p.net_sales_excl_tax)}</span>
                       </button>

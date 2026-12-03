@@ -42,6 +42,7 @@ status: active
 | `Phase 04` | 2026-11-27 | HDLR `.webp` Visual Library, Gộp/Tách Đơn & 3PL, Gia cố \$0 (Streaming + Backup) | `5d0bdef`–`b3d84b5` | [phase-04-merge-visual-guides-hardening.md](./evolution/phase-04-merge-visual-guides-hardening.md) |
 | `Phase 05` | 2026-11-28–29 | Cross-module Deep Links, Báo giá Cước v2.0, Safety Stock & PO, `NumberInput`, VI/EN i18n, GHA Keep-alive | `7aa50a6`–`91a67f7` | [phase-05-deep-links-quote-po-i18n.md](./evolution/phase-05-deep-links-quote-po-i18n.md) |
 | `Phase 06` | 2026-11-29 | Tái cấu trúc Module theo SOD (tách `MerchandiseView`), chuẩn hóa KB & vá Schema Drift | Working Sprint | [phase-06-sod-modularization.md](./evolution/phase-06-sod-modularization.md) |
+| `Phase 07` | 2026-12-03 | Bổ sung 100% KT hộp Max Stack Kho 9005 (~300 m²), sửa KT inline & hiển thị `name_en` toàn app | Working Sprint | [phase-07-max-stack-dims-and-en-names.md](./evolution/phase-07-max-stack-dims-and-en-names.md) |
 
 ---
 

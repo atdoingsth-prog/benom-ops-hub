@@ -22,7 +22,7 @@ interface Props {
 }
 
 export default function DashboardView({ user, onToast, onNavigate }: Props) {
-  const { t } = useI18n();
+  const { t, pName } = useI18n();
   const canEdit = user.role === 'ADMIN' || user.role === 'EDITOR';
   const canUploadErp = user.role === 'ADMIN';
   const [data, setData] = useState<any>(null);
@@ -712,7 +712,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
               {negativeStock.map((it: any) => (
                 <div key={it.barcode} className="py-2.5 flex items-center justify-between gap-2">
                   <div>
-                    <div className="font-semibold text-[#3B281A]">{it.product_name}</div>
+                    <div className="font-semibold text-[#3B281A]">{pName(it.barcode, it.product_name)}</div>
                     <div className="font-mono text-[11px] text-[#6e5543]">{it.barcode}</div>
                   </div>
                   <span className="px-2.5 py-1 rounded-md bg-red-50 text-[#9A2B26] font-bold">{it.close_qty}</span>
@@ -746,7 +746,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
               {replenishAlerts.map((it: any) => (
                 <div key={it.barcode} className="py-2.5 flex items-center justify-between gap-2">
                   <div>
-                    <div className="font-semibold text-[#3B281A]">{it.product_name}</div>
+                    <div className="font-semibold text-[#3B281A]">{pName(it.barcode, it.product_name)}</div>
                     <div className="text-[11px] text-[#6e5543]">
                       Store 3001: <strong className="text-[#9A2B26]">{it.stock_3001}</strong> • {t('Kho 9005:', 'DC 9005:')} <strong className="text-[#234E36]">{it.stock_9005}</strong> • {t('Bán 3T:', 'Sold 3M:')} {it.sold_3m}
                     </div>
@@ -893,7 +893,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                       </span>
                     </td>
                     <td className="py-2 px-3 font-mono text-[11px]">{it.barcode}</td>
-                    <td className="py-2 px-3 font-medium text-[#3B281A]">{it.product_name}</td>
+                    <td className="py-2 px-3 font-medium text-[#3B281A]">{pName(it.barcode, it.product_name)}</td>
                     <td className="py-2 px-3 text-[#6e5543]">{it.supplier}</td>
                     <td className="py-2 px-3 text-right font-bold text-[#234E36]">{fmtNum(it.sold_qty)}</td>
                     <td className="py-2 px-3 text-right font-bold text-[#3B281A] whitespace-nowrap">{fmtVnd(it.sales_amt)}</td>
@@ -989,7 +989,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
               ) : displayedSlow.map((it: any) => (
                 <tr key={it.barcode} className="hover:bg-[#FAF7F2]">
                   <td className="py-2 px-3 font-mono text-[11px]">{it.barcode}</td>
-                  <td className="py-2 px-3 font-medium text-[#3B281A]">{it.product_name}</td>
+                  <td className="py-2 px-3 font-medium text-[#3B281A]">{pName(it.barcode, it.product_name)}</td>
                   <td className="py-2 px-3 text-[#6e5543]">{it.supplier}</td>
                   <td className="py-2 px-3 text-right font-semibold">{fmtNum(it.close_qty)}</td>
                   <td className={`py-2 px-3 text-right font-semibold ${Number(it.stock_9005) > 0 ? 'text-[#224B85]' : 'text-[#a38f7e]'}`}>{fmtNum(it.stock_9005 || 0)}</td>

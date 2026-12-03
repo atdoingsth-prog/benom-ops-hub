@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  AlertTriangle, CheckCircle2, Layers, RotateCcw, Save, Search, Sparkles, Warehouse
+  AlertTriangle, Check, CheckCircle2, Edit3, Layers, RotateCcw, Save, Search, Sparkles, Warehouse
 } from 'lucide-react';
 import { apiGet, apiSend, AuthUser, fmtMonth, fmtNum, fmtVnd } from '../api';
 import { useI18n } from '../i18n';
@@ -41,7 +41,7 @@ const RATE_PER_M2 = 109000;
 const PAGE_STEP = 50;
 
 export default function Wh9005MaxStackPanel({ user, onToast }: Props) {
-  const { t } = useI18n();
+  const { t, pName } = useI18n();
   const canEdit = user.role === 'ADMIN' || user.role === 'EDITOR';
 
   const [data, setData] = useState<any>(null);
@@ -50,6 +50,8 @@ export default function Wh9005MaxStackPanel({ user, onToast }: Props) {
   const [calibrating, setCalibrating] = useState(false);
 
   const [drafts, setDrafts] = useState<Record<string, number>>({});
+  const [boxDrafts, setBoxDrafts] = useState<Record<string, { box_w_cm: number; box_d_cm: number; box_h_cm: number }>>({});
+  const [editingBoxBc, setEditingBoxBc] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'sofa' | 'edited' | 'missing_dims'>('all');
   const [visibleLimit, setVisibleLimit] = useState(PAGE_STEP);
@@ -60,6 +62,8 @@ export default function Wh9005MaxStackPanel({ user, onToast }: Props) {
       const res = await apiGet('/api/warehouse/max-stack', { cacheMs: 25000, force });
       setData(res);
       setDrafts({});
+      setBoxDrafts({});
+      setEditingBoxBc(null);
     } catch (e: any) {
       onToast(e.message, 'err');
     } finally {
@@ -79,6 +83,12 @@ export default function Wh9005MaxStackPanel({ user, onToast }: Props) {
     return Math.max(1, Math.min(cap, Math.round(Number(raw) || 1)));
   };
 
+  const getEffectiveBox = (it: Wh9005Item) => {
+    const ov = boxDrafts[it.barcode];
+    if (!ov) return { box_w_cm: it.box_w_cm, box_d_cm: it.box_d_cm, box_h_cm: it.box_h_cm };
+    return ov;
+  };
+
   // Compute live footprint preview matching server calcWarehouse9005Footprint formula 1:1
   const preview = useMemo(() => {
     let totalArea = 0;
@@ -88,10 +98,15 @@ export default function Wh9005MaxStackPanel({ user, onToast }: Props) {
     const rows = items.map(it => {
       if (it.is_sofa) sofaCount++;
       const effStack = getEffectiveStack(it);
-      const isEdited = drafts[it.barcode] !== undefined && effStack !== it.max_stack;
+      const effBox = getEffectiveBox(it);
+      const isStackEdited = drafts[it.barcode] !== undefined && effStack !== it.max_stack;
+      const isBoxEdited =
+        boxDrafts[it.barcode] !== undefined &&
+        (effBox.box_w_cm !== it.box_w_cm || effBox.box_d_cm !== it.box_d_cm || effBox.box_h_cm !== it.box_h_cm);
+      const isEdited = isStackEdited || isBoxEdited;
       if (isEdited) changedCount++;
 
-      const baseArea = (it.box_w_cm * it.box_d_cm) / 10000;
+      const baseArea = (effBox.box_w_cm * effBox.box_d_cm) / 10000;
       const denom = (it.qty_per_pcs || 1) * (it.qty_per_box || 1);
       const positions = baseArea > 0 ? Math.ceil((it.close_qty / denom) / effStack) : 0;
       const footprint = positions * baseArea * 1.15;
@@ -103,6 +118,12 @@ export default function Wh9005MaxStackPanel({ user, onToast }: Props) {
       return {
         ...it,
         eff_stack: effStack,
+        eff_box_w_cm: effBox.box_w_cm,
+        eff_box_d_cm: effBox.box_d_cm,
+        eff_box_h_cm: effBox.box_h_cm,
+        eff_base_area_m2: baseArea,
+        is_stack_edited: isStackEdited,
+        is_box_edited: isBoxEdited,
         is_edited: isEdited,
         eff_positions: positions,
         eff_footprint_m2: Number(footprint.toFixed(2)),
@@ -123,22 +144,23 @@ export default function Wh9005MaxStackPanel({ user, onToast }: Props) {
       sofaCount,
       changedCount,
     };
-  }, [items, drafts, data?.total_area_m2]);
+  }, [items, drafts, boxDrafts, data?.total_area_m2]);
 
   const filteredRows = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return preview.rows.filter(r => {
       if (filterMode === 'sofa' && !r.is_sofa) return false;
       if (filterMode === 'edited' && !r.is_edited) return false;
-      if (filterMode === 'missing_dims' && r.base_area_m2 > 0) return false;
+      if (filterMode === 'missing_dims' && r.eff_base_area_m2 > 0) return false;
       if (!needle) return true;
       return (
         r.barcode.toLowerCase().includes(needle) ||
         r.product_name.toLowerCase().includes(needle) ||
+        pName(r.barcode, r.product_name).toLowerCase().includes(needle) ||
         r.supplier.toLowerCase().includes(needle)
       );
     });
-  }, [preview.rows, q, filterMode]);
+  }, [preview.rows, q, filterMode, pName]);
 
   const displayedRows = useMemo(
     () => filteredRows.slice(0, visibleLimit),
@@ -159,16 +181,47 @@ export default function Wh9005MaxStackPanel({ user, onToast }: Props) {
     });
   };
 
+  const setBoxDim = (it: Wh9005Item, field: 'box_w_cm' | 'box_d_cm' | 'box_h_cm', val: number) => {
+    const clean = Math.max(0, Math.min(500, Math.round((Number(val) || 0) * 10) / 10));
+    setBoxDrafts(prev => {
+      const cur = prev[it.barcode] || { box_w_cm: it.box_w_cm, box_d_cm: it.box_d_cm, box_h_cm: it.box_h_cm };
+      const nextBox = { ...cur, [field]: clean };
+      if (
+        nextBox.box_w_cm === it.box_w_cm &&
+        nextBox.box_d_cm === it.box_d_cm &&
+        nextBox.box_h_cm === it.box_h_cm
+      ) {
+        if (prev[it.barcode] === undefined) return prev;
+        const copy = { ...prev };
+        delete copy[it.barcode];
+        return copy;
+      }
+      return { ...prev, [it.barcode]: nextBox };
+    });
+  };
+
   const handleSave = async () => {
     const changed = preview.rows.filter(r => r.is_edited);
     if (changed.length === 0) return;
     setSaving(true);
     try {
       const res = await apiSend('/api/warehouse/max-stack', 'PUT', {
-        items: changed.map(c => ({ barcode: c.barcode, max_stack: c.eff_stack })),
+        items: changed.map(c => ({
+          barcode: c.barcode,
+          max_stack: c.eff_stack,
+          ...(c.is_box_edited
+            ? {
+                box_w_cm: c.eff_box_w_cm,
+                box_d_cm: c.eff_box_d_cm,
+                box_h_cm: c.eff_box_h_cm,
+              }
+            : {}),
+        })),
       });
       if (res.warehouse) setData(res.warehouse);
       setDrafts({});
+      setBoxDrafts({});
+      setEditingBoxBc(null);
       onToast(
         t(
           `Đã lưu Max Stack cho ${res.updated || changed.length} SKU — Diện tích Kho 9005: ${res.warehouse?.total_area_m2 ?? preview.totalArea} m²!`,
@@ -198,6 +251,8 @@ export default function Wh9005MaxStackPanel({ user, onToast }: Props) {
       const res = await apiSend('/api/warehouse/max-stack/calibrate', 'POST', {});
       if (res.warehouse) setData(res.warehouse);
       setDrafts({});
+      setBoxDrafts({});
+      setEditingBoxBc(null);
       onToast(
         t(
           `Đã cân bằng ${res.updated || 0} SKU (trần ${res.target_height_cm} cm, Sofa ≤ 2) → ${res.warehouse?.total_area_m2} m²!`,
@@ -344,7 +399,11 @@ export default function Wh9005MaxStackPanel({ user, onToast }: Props) {
             {preview.changedCount > 0 && (
               <button
                 type="button"
-                onClick={() => setDrafts({})}
+                onClick={() => {
+                  setDrafts({});
+                  setBoxDrafts({});
+                  setEditingBoxBc(null);
+                }}
                 disabled={saving}
                 className="px-3 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-[#6e5543] text-xs font-semibold flex items-center gap-1 hover:bg-[#FAF7F2] cursor-pointer"
               >
@@ -397,7 +456,8 @@ export default function Wh9005MaxStackPanel({ user, onToast }: Props) {
               </tr>
             ) : (
               displayedRows.map(r => {
-                const stackHeightCm = r.box_h_cm > 0 ? Math.round(r.box_h_cm * r.eff_stack) : 0;
+                const stackHeightCm = r.eff_box_h_cm > 0 ? Math.round(r.eff_box_h_cm * r.eff_stack) : 0;
+                const isEditingBox = canEdit && editingBoxBc === r.barcode;
                 return (
                   <tr
                     key={r.barcode}
@@ -405,7 +465,7 @@ export default function Wh9005MaxStackPanel({ user, onToast }: Props) {
                   >
                     <td className="py-2 px-3">
                       <div className="font-semibold text-[#3B281A] flex flex-wrap items-center gap-1.5">
-                        <span>{r.product_name}</span>
+                        <span>{pName(r.barcode, r.product_name)}</span>
                         {r.is_sofa && (
                           <span
                             className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold"
@@ -414,9 +474,14 @@ export default function Wh9005MaxStackPanel({ user, onToast }: Props) {
                             Sofa ≤ 2
                           </span>
                         )}
-                        {r.is_edited && (
+                        {r.is_stack_edited && (
                           <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 text-[10px] font-bold">
                             {r.max_stack} → {r.eff_stack}
+                          </span>
+                        )}
+                        {r.is_box_edited && (
+                          <span className="px-1.5 py-0.5 rounded bg-blue-100 text-[#224B85] text-[10px] font-bold">
+                            {t('Sửa KT', 'Box edited')}
                           </span>
                         )}
                       </div>
@@ -429,9 +494,63 @@ export default function Wh9005MaxStackPanel({ user, onToast }: Props) {
                       {fmtNum(r.close_qty)}
                     </td>
                     <td className="py-2 px-2 text-center font-mono text-[11px] text-[#6e5543]">
-                      {r.box_w_cm > 0 ? (
+                      {isEditingBox ? (
+                        <div className="inline-flex items-center gap-1">
+                          <NumberInput
+                            allowDecimal
+                            min={0}
+                            max={500}
+                            format={false}
+                            value={r.eff_box_w_cm}
+                            onChange={v => setBoxDim(r, 'box_w_cm', v)}
+                            className="w-11 px-1 py-0.5 rounded border border-blue-400 bg-white text-center text-[11px] font-bold text-[#3B281A]"
+                          />
+                          <span>×</span>
+                          <NumberInput
+                            allowDecimal
+                            min={0}
+                            max={500}
+                            format={false}
+                            value={r.eff_box_d_cm}
+                            onChange={v => setBoxDim(r, 'box_d_cm', v)}
+                            className="w-11 px-1 py-0.5 rounded border border-blue-400 bg-white text-center text-[11px] font-bold text-[#3B281A]"
+                          />
+                          <span>×</span>
+                          <NumberInput
+                            allowDecimal
+                            min={0}
+                            max={500}
+                            format={false}
+                            value={r.eff_box_h_cm}
+                            onChange={v => setBoxDim(r, 'box_h_cm', v)}
+                            className="w-11 px-1 py-0.5 rounded border border-blue-400 bg-white text-center text-[11px] font-bold text-[#3B281A]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setEditingBoxBc(null)}
+                            className="p-1 rounded bg-[#234E36] text-white hover:bg-[#1a3b29] cursor-pointer"
+                            title={t('Xong', 'Done')}
+                          >
+                            <Check className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ) : r.eff_box_w_cm > 0 && r.eff_box_d_cm > 0 ? (
                         <div>
-                          <span>{r.box_w_cm}×{r.box_d_cm}×{r.box_h_cm}</span>
+                          <div className="inline-flex items-center gap-1">
+                            <span className={r.is_box_edited ? 'text-[#224B85] font-bold' : ''}>
+                              {r.eff_box_w_cm}×{r.eff_box_d_cm}×{r.eff_box_h_cm}
+                            </span>
+                            {canEdit && (
+                              <button
+                                type="button"
+                                onClick={() => setEditingBoxBc(r.barcode)}
+                                className="p-0.5 rounded text-[#8B6F56] hover:text-[#3B281A] hover:bg-[#EFE7DC] cursor-pointer"
+                                title={t('Sửa kích thước hộp W×D×H (cm)', 'Edit carton W×D×H (cm)')}
+                              >
+                                <Edit3 className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
                           {stackHeightCm > 0 && (
                             <div className="text-[10px] text-[#8B6F56]">
                               {t('Cao chồng:', 'Height:')} {stackHeightCm} cm
@@ -439,9 +558,21 @@ export default function Wh9005MaxStackPanel({ user, onToast }: Props) {
                           )}
                         </div>
                       ) : (
-                        <span className="text-amber-700 inline-flex items-center gap-0.5">
-                          <AlertTriangle className="w-3 h-3" /> {t('Thiếu KT', 'No dims')}
-                        </span>
+                        <div className="inline-flex items-center gap-1">
+                          <span className="text-amber-700 inline-flex items-center gap-0.5">
+                            <AlertTriangle className="w-3 h-3" /> {t('Thiếu KT', 'No dims')}
+                          </span>
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => setEditingBoxBc(r.barcode)}
+                              className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 hover:bg-amber-200 text-[10px] font-semibold cursor-pointer"
+                              title={t('Nhập kích thước hộp', 'Enter carton dims')}
+                            >
+                              + {t('Nhập KT', 'Add dims')}
+                            </button>
+                          )}
+                        </div>
                       )}
                     </td>
                     <td className="py-2 px-2 text-center">

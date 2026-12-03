@@ -34,7 +34,7 @@ interface Props {
 type SubTab = 'warranty' | 'bm03' | 'bm04' | 'qc' | 'support';
 
 export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, navIntent, onConsumeIntent }: Props) {
-  const { t, tr } = useI18n();
+  const { t, tr, pName } = useI18n();
   const canCreateOrEditQc = user.role === 'ADMIN' || user.role === 'EDITOR';
   const canUpdateTicketOrLog = user.role === 'ADMIN' || user.role === 'EDITOR' || user.role === 'KTV';
 
@@ -414,7 +414,7 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
                 {lookupRes.slice(0, 8).map((r, i) => (
                   <div key={i} className="py-2 flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <span className="font-bold text-[#3B281A]">{r.customer_name}</span> ({r.customer_phone}) — <strong>{r.product_name}</strong>
+                      <span className="font-bold text-[#3B281A]">{r.customer_name}</span> ({r.customer_phone}) — <strong>{pName(r.barcode, r.product_name)}</strong>
                       <div className="text-[11px] text-[#6e5543]">
                         {r.invoice_no ? (
                           <button
@@ -479,7 +479,7 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
                     </span>
                   )}
                 </div>
-                <div className="text-sm font-bold text-[#3B281A]">{item.product_name}</div>
+                <div className="text-sm font-bold text-[#3B281A]">{pName(item.barcode, item.product_name)}</div>
                 <div className="text-xs text-[#6e5543]">
                   {item.customer_name} • {item.customer_phone} •{' '}
                   {item.invoice_no ? (
@@ -590,7 +590,7 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
                       <span className="px-2 py-0.5 rounded bg-[#3B281A] text-white font-bold text-[10px]">{item.doc_no}</span>
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${item.status === 'Closed' ? 'bg-emerald-50 text-[#234E36]' : 'bg-amber-50 text-amber-800'}`}>{tr(item.status)}</span>
                     </div>
-                    <div className="font-bold text-sm text-[#3B281A]">{item.product_name} (x{item.qty})</div>
+                    <div className="font-bold text-sm text-[#3B281A]">{pName(item.barcode, item.product_name)} (x{item.qty})</div>
                     <div className="text-[#6e5543]">
                       {item.customer_name} • {item.doc_date} • {item.location}
                       {item.invoice_no ? (
@@ -754,7 +754,7 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
                     <tr key={q.id} className="hover:bg-[#FAF7F2]">
                       <td className="py-2.5 px-3 font-semibold text-[#3B281A] whitespace-nowrap">{q.supplier_name}</td>
                       <td className="py-2.5 px-3">
-                        <div className="font-semibold text-[#3B281A]">{q.product_name}</div>
+                        <div className="font-semibold text-[#3B281A]">{pName(q.barcode, q.product_name)}</div>
                         <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
                           {q.defect_category && q.defect_category !== 'Khác' && (
                             <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200 text-[10px] font-semibold">
@@ -971,7 +971,7 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
                     {qcSkuMatches.map(p => (
                       <button type="button" key={p.barcode} onClick={() => pickQcSku(p)} className="w-full text-left px-3 py-2 hover:bg-[#F8F4EC] border-b border-[#F0E9DF] flex justify-between cursor-pointer">
                         <div>
-                          <div className="font-semibold text-[#3B281A]">{p.name_vn}</div>
+                          <div className="font-semibold text-[#3B281A]">{pName(p.barcode, p.name_vn, p.name_en)}</div>
                           <div className="text-[10px] text-[#6e5543]">{p.barcode} • {p.supplier_name || '—'}</div>
                         </div>
                         <span className="text-[10px] font-bold text-[#234E36]">{t('Tồn 9005:', '9005 Stock:')} {p.stock_9005 || 0}</span>

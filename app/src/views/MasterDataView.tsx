@@ -28,7 +28,7 @@ function classifyGuideCategory(g: any): GuideCategory {
 }
 
 export default function MasterDataView({ user, onToast }: Props) {
-  const { t } = useI18n();
+  const { t, pName } = useI18n();
   const canEditMaster = user.role === 'ADMIN';
   const [subTab, setSubTabState] = useState<'products' | 'guides'>(() =>
     (localStorage.getItem('benom_master_subtab') === 'guides' ? 'guides' : 'products')
@@ -100,6 +100,7 @@ export default function MasterDataView({ user, onToast }: Props) {
   const saveEdit = async () => {
     try {
       await apiSend(`/api/master/products/${encodeURIComponent(editing.barcode)}`, 'PUT', editing);
+      window.dispatchEvent(new Event('benom-product-names-dirty'));
       onToast(t(`Đã cập nhật SKU ${editing.barcode}`, `Updated SKU ${editing.barcode}`));
       setEditing(null);
       loadProducts(0, false);
@@ -201,7 +202,7 @@ export default function MasterDataView({ user, onToast }: Props) {
                     <td className="py-2 px-3 font-mono text-[11px]">{p.barcode}</td>
                     <td className="py-2 px-3">
                       <div className="font-medium text-[#3B281A]">
-                        {p.name_vn}
+                        {pName(p.barcode, p.name_vn, p.name_en)}
                         {p.is_top_50 ? <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">Top 50</span> : null}
                         {p.net_weight_g >= 25000 ? <span className="ml-1.5 px-1.5 py-0.5 rounded bg-red-100 text-[#9A2B26] text-[10px] font-bold">≥25kg (2 KTV)</span> : null}
                       </div>
@@ -395,8 +396,12 @@ export default function MasterDataView({ user, onToast }: Props) {
             </div>
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div className="col-span-2">
-                <label className="font-semibold text-[#6e5543]">{t('Tên sản phẩm', 'Product Name')}</label>
-                <input value={editing.name_vn} onChange={e => setEditing({ ...editing, name_vn: e.target.value })} className="w-full mt-1 px-2.5 py-1.5 border border-[#D6BCA5] rounded-lg" />
+                <label className="font-semibold text-[#6e5543]">{t('Tên sản phẩm (VI)', 'Product Name (VI)')}</label>
+                <input value={editing.name_vn || ''} onChange={e => setEditing({ ...editing, name_vn: e.target.value })} className="w-full mt-1 px-2.5 py-1.5 border border-[#D6BCA5] rounded-lg" />
+              </div>
+              <div className="col-span-2">
+                <label className="font-semibold text-[#6e5543]">{t('Tên tiếng Anh (EN)', 'English Name (EN)')}</label>
+                <input value={editing.name_en || ''} onChange={e => setEditing({ ...editing, name_en: e.target.value })} placeholder="English product name..." className="w-full mt-1 px-2.5 py-1.5 border border-[#D6BCA5] rounded-lg" />
               </div>
               <div>
                 <label className="font-semibold text-[#6e5543]">P_Handling (đ)</label>
@@ -413,6 +418,20 @@ export default function MasterDataView({ user, onToast }: Props) {
               <div>
                 <label className="font-semibold text-[#6e5543]">Min Stock 3001</label>
                 <NumberInput min={0} value={editing.min_stock_3001} onChange={v => setEditing({ ...editing, min_stock_3001: v })} className="w-full mt-1 px-2.5 py-1.5 border border-[#D6BCA5] rounded-lg text-right font-semibold" />
+              </div>
+              <div className="col-span-2 grid grid-cols-3 gap-2">
+                <div>
+                  <label className="font-semibold text-[#6e5543]">{t('Hộp Rộng (cm)', 'Box W (cm)')}</label>
+                  <NumberInput allowDecimal min={0} value={editing.box_w_cm || 0} onChange={v => setEditing({ ...editing, box_w_cm: v })} className="w-full mt-1 px-2 py-1.5 border border-[#D6BCA5] rounded-lg text-right font-semibold" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#6e5543]">{t('Hộp Sâu (cm)', 'Box D (cm)')}</label>
+                  <NumberInput allowDecimal min={0} value={editing.box_d_cm || 0} onChange={v => setEditing({ ...editing, box_d_cm: v })} className="w-full mt-1 px-2 py-1.5 border border-[#D6BCA5] rounded-lg text-right font-semibold" />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#6e5543]">{t('Hộp Cao (cm)', 'Box H (cm)')}</label>
+                  <NumberInput allowDecimal min={0} value={editing.box_h_cm || 0} onChange={v => setEditing({ ...editing, box_h_cm: v })} className="w-full mt-1 px-2 py-1.5 border border-[#D6BCA5] rounded-lg text-right font-semibold" />
+                </div>
               </div>
               <label className="col-span-2 flex items-center gap-2 mt-1">
                 <input type="checkbox" checked={Boolean(editing.is_top_50)} onChange={e => setEditing({ ...editing, is_top_50: e.target.checked ? 1 : 0 })} />

@@ -31,7 +31,7 @@ export default function PurchaseOrderPanel({
   onToast,
   refreshKey = 0,
 }: Props) {
-  const { lang, t } = useI18n();
+  const { lang, t, pName } = useI18n();
   const [urgency, setUrgency] = useState<'NEED_ORDER' | 'CRITICAL' | 'ALL'>('NEED_ORDER');
   const [supplier, setSupplier] = useState('ALL');
   const [q, setQ] = useState('');
@@ -253,7 +253,7 @@ export default function PurchaseOrderPanel({
                       }`}>
                         {t('Nhóm', 'Tier')} {it.abc_tier}
                       </span>
-                      <span className="font-semibold text-[#3B281A] line-clamp-1">{it.product_name}</span>
+                      <span className="font-semibold text-[#3B281A] line-clamp-1">{pName(it.barcode, it.product_name)}</span>
                     </div>
                     <div className="font-mono text-[10px] text-[#6e5543] mt-0.5">{it.barcode}</div>
                   </td>

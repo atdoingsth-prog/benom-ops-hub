@@ -64,7 +64,7 @@ export default function KtvFieldBoard({
   onEditOrder,
   onOpenHandover,
 }: KtvFieldProps) {
-  const { t } = useI18n();
+  const { t, pName } = useI18n();
   const todayIso = getVnTodayIso();
   const [onlyMine, setOnlyMine] = useState(false);
   const [ktvFilterMode, setKtvFilterMode] = useState<'pending' | 'all_recent'>('pending');
@@ -160,7 +160,7 @@ export default function KtvFieldBoard({
                     <div className="bg-[#FAF7F2] p-2.5 rounded-xl border border-[#EFE7DC] text-xs space-y-1">
                       {(o.items || []).map((it: any, i: number) => (
                         <div key={i} className="flex justify-between">
-                          <span className="font-medium text-[#3B281A]">• {it.product_name}</span>
+                          <span className="font-medium text-[#3B281A]">• {pName(it.barcode, it.product_name)}</span>
                           <span className="font-bold">x{it.qty}</span>
                         </div>
                       ))}
@@ -317,7 +317,7 @@ export default function KtvFieldBoard({
                             {o.invoice_no} — {o.customer_name} <span className="text-[#224B85]">({extractDistrict(o.address, o.region)})</span>
                           </div>
                           <div className="text-[10px] text-[#6e5543] truncate">
-                            {(o.items || []).map((i: any) => `${i.product_name} (x${i.qty})`).join(', ')}
+                            {(o.items || []).map((i: any) => `${pName(i.barcode, i.product_name)} (x${i.qty})`).join(', ')}
                           </div>
                         </div>
                         {canManageOrders && (
