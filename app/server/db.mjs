@@ -238,6 +238,11 @@ const SCHEMA_STATEMENTS = [
     status TEXT DEFAULT 'Sent',
     cutoff_warning TEXT DEFAULT '',
     notes TEXT DEFAULT '',
+    counted_by TEXT DEFAULT '',
+    counted_at TEXT DEFAULT '',
+    approved_by TEXT DEFAULT '',
+    approved_at TEXT DEFAULT '',
+    approval_note TEXT DEFAULT '',
     created_at TEXT DEFAULT (datetime('now', '+7 hours'))
   )`,
   `CREATE TABLE IF NOT EXISTS warehouse_slip_items (
@@ -249,6 +254,11 @@ const SCHEMA_STATEMENTS = [
     qty REAL DEFAULT 1,
     actual_qty REAL,
     note TEXT DEFAULT '',
+    boxes_per_unit INTEGER DEFAULT 1,
+    units_per_box INTEGER DEFAULT 1,
+    wh_cartons_req REAL DEFAULT 0,
+    wh_cartons_actual REAL,
+    part_counts_json TEXT DEFAULT '',
     FOREIGN KEY (slip_id) REFERENCES warehouse_slips(id) ON DELETE CASCADE
   )`,
   `CREATE TABLE IF NOT EXISTS schema_meta (
@@ -696,7 +706,7 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_po_ref_nk ON purchase_orders(ref_nk_slip_no)`,
 ];
 
-const SCHEMA_VERSION = '2026-12-03-v6';
+const SCHEMA_VERSION = '2026-12-04-v1';
 
 // Shared Unicode-safe predicate for upholstered sofa line (Sofa + Ghế Bành) — max 2 stacking layers
 export function isSofaProduct(name) {
@@ -782,12 +792,42 @@ export async function initDb() {
     `ALTER TABLE stock_aging_items ADD COLUMN qty_4_6 REAL DEFAULT 0`,
     `ALTER TABLE stock_aging_items ADD COLUMN amt_le3 REAL DEFAULT 0`,
     `ALTER TABLE stock_aging_items ADD COLUMN amt_4_6 REAL DEFAULT 0`,
+    `ALTER TABLE products ADD COLUMN boxes_per_unit INTEGER DEFAULT 1`,
+    `ALTER TABLE products ADD COLUMN units_per_box INTEGER DEFAULT 1`,
+    `ALTER TABLE products ADD COLUMN box_components_json TEXT DEFAULT ''`,
+    `ALTER TABLE warehouse_slips ADD COLUMN counted_by TEXT DEFAULT ''`,
+    `ALTER TABLE warehouse_slips ADD COLUMN counted_at TEXT DEFAULT ''`,
+    `ALTER TABLE warehouse_slips ADD COLUMN approved_by TEXT DEFAULT ''`,
+    `ALTER TABLE warehouse_slips ADD COLUMN approved_at TEXT DEFAULT ''`,
+    `ALTER TABLE warehouse_slips ADD COLUMN approval_note TEXT DEFAULT ''`,
+    `ALTER TABLE warehouse_slip_items ADD COLUMN boxes_per_unit INTEGER DEFAULT 1`,
+    `ALTER TABLE warehouse_slip_items ADD COLUMN units_per_box INTEGER DEFAULT 1`,
+    `ALTER TABLE warehouse_slip_items ADD COLUMN wh_cartons_req REAL DEFAULT 0`,
+    `ALTER TABLE warehouse_slip_items ADD COLUMN wh_cartons_actual REAL`,
+    `ALTER TABLE warehouse_slip_items ADD COLUMN part_counts_json TEXT DEFAULT ''`,
   ].map(alterSql => dbRun(alterSql).catch(() => { /* column already exists */ })));
   await Promise.all([
     `CREATE INDEX IF NOT EXISTS idx_product_guides_handle ON product_guides(handle)`,
     `CREATE INDEX IF NOT EXISTS idx_orders_merged ON orders(merged_into_order_id)`,
     `CREATE INDEX IF NOT EXISTS idx_delivery_tracking_merged ON delivery_tracking(merged_into)`,
+    `CREATE INDEX IF NOT EXISTS idx_slips_status ON warehouse_slips(status, slip_date DESC)`,
+    `CREATE INDEX IF NOT EXISTS idx_slips_wh_date ON warehouse_slips(warehouse_code, slip_date DESC)`,
+    `CREATE INDEX IF NOT EXISTS idx_slip_items_barcode ON warehouse_slip_items(barcode)`,
+    `CREATE INDEX IF NOT EXISTS idx_po_items_barcode ON purchase_order_items(barcode)`,
+    `CREATE INDEX IF NOT EXISTS idx_erp_barcode_month ON erp_snapshots(barcode, target_month DESC)`,
   ].map(idxSql => dbRun(idxSql).catch(() => {})));
+
+  // Non-destructive packaging rules for multi-box (Stillie: 1 pcs = 2 boxes) & full-carton CBM (Raima: 2 pcs = 1 carton)
+  await dbBatch([
+    {
+      sql: `UPDATE products SET boxes_per_unit = 2, units_per_box = 1, box_components_json = ? WHERE barcode IN ('8935273401266','8935273401273','8935273401280','8935273401297')`,
+      args: [JSON.stringify(['Kiện 1/2: Mặt bàn + Chân bàn', 'Kiện 2/2: Ngăn lưu trữ (TN: CHÂN)'])],
+    },
+    {
+      sql: `UPDATE products SET boxes_per_unit = 1, units_per_box = 2, box_components_json = ? WHERE barcode IN ('8935273401327','8935273401334')`,
+      args: [JSON.stringify(['Nguyên thùng (2 pcs/thùng — Tính CBM Toàn Nhất)'])],
+    },
+  ]).catch(() => {});
 
   // Non-destructive supplier directory enrichment from Bảng Thông Tin CSV & PurchaseSlip master
   const supplierProfiles = [

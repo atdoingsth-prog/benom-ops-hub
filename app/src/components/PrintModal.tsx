@@ -68,7 +68,7 @@ export default function PrintModal({ doc, onClose }: Props) {
                       : t('PHIẾU YÊU CẦU XUẤT KHO (XK)', 'WAREHOUSE OUTBOUND REQUEST (XK)')}
                   </div>
                   <div>{t('Số phiếu:', 'Slip No.:')} <strong>{doc.data.slip_no}</strong></div>
-                  <div>{t('Kho:', 'Warehouse:')} <strong>{doc.data.warehouse_code} (Toàn Nhất BD02)</strong></div>
+                  <div>{t('Kho:', 'Warehouse:')} <strong>{doc.data.warehouse_code === '3001' ? 'Store 3001 (Parkson Lê Thánh Tôn)' : `${doc.data.warehouse_code || '9005'} (Toàn Nhất BD02)`}</strong></div>
                 </>
               )}
               {doc.type === 'WARRANTY' && (
@@ -229,42 +229,63 @@ export default function PrintModal({ doc, onClose }: Props) {
               <table className="w-full border-collapse border border-[#cbb7a2] text-xs">
                 <thead>
                   <tr className="bg-[#3B281A] text-[#F8F4EC]">
-                    <th className="border border-[#cbb7a2] p-2 text-center w-10">{t('STT', 'No.')}</th>
-                    <th className="border border-[#cbb7a2] p-2 text-left w-36">{t('Mã hàng (ERP)', 'Barcode / SKU')}</th>
-                    <th className="border border-[#cbb7a2] p-2 text-left">{t('Tên sản phẩm', 'Product Name')}</th>
-                    <th className="border border-[#cbb7a2] p-2 text-center w-16">{t('ĐVT', 'Unit')}</th>
-                    <th className="border border-[#cbb7a2] p-2 text-center w-16">{t('SL Yêu cầu', 'Req. Qty')}</th>
-                    <th className="border border-[#cbb7a2] p-2 text-center w-16">{t('SL Thực tế', 'Actual Qty')}</th>
+                    <th className="border border-[#cbb7a2] p-2 text-center w-8">{t('STT', 'No.')}</th>
+                    <th className="border border-[#cbb7a2] p-2 text-left w-32">{t('Mã hàng (ERP)', 'Barcode / SKU')}</th>
+                    <th className="border border-[#cbb7a2] p-2 text-left">{t('Tên sản phẩm & Ghi chú dòng', 'Product Name & Line Note')}</th>
+                    <th className="border border-[#cbb7a2] p-2 text-center w-16">{t('SL ERP (pcs)', 'ERP Qty')}</th>
+                    <th className="border border-[#cbb7a2] p-2 text-center w-24">{t('Kho TN (Kiện/Thùng)', 'WH Cartons (CBM)')}</th>
+                    <th className="border border-[#cbb7a2] p-2 text-center w-16">{t('Thực tế', 'Actual')}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {(doc.data.items || []).map((it: any, i: number) => (
-                    <tr key={i}>
-                      <td className="border border-[#cbb7a2] p-2 text-center">{i + 1}</td>
-                      <td className="border border-[#cbb7a2] p-2 font-mono">{it.barcode}</td>
-                      <td className="border border-[#cbb7a2] p-2">{pName(it.barcode, it.product_name)}</td>
-                      <td className="border border-[#cbb7a2] p-2 text-center">{it.unit || t('Thùng', 'Carton')}</td>
-                      <td className="border border-[#cbb7a2] p-2 text-center font-semibold">{it.qty}</td>
-                      <td className="border border-[#cbb7a2] p-2 text-center">{it.actual_qty ?? ''}</td>
-                    </tr>
-                  ))}
+                  {(doc.data.items || []).map((it: any, i: number) => {
+                    const bpu = Math.max(1, Number(it.boxes_per_unit) || 1);
+                    const upb = Math.max(1, Number(it.units_per_box) || 1);
+                    const reqCartons = Number(it.wh_cartons_req) || (bpu > 1 ? Number(it.qty) * bpu : upb > 1 ? Number(it.qty) / upb : Number(it.qty));
+                    return (
+                      <tr key={i}>
+                        <td className="border border-[#cbb7a2] p-2 text-center">{i + 1}</td>
+                        <td className="border border-[#cbb7a2] p-2 font-mono text-[11px]">{it.barcode}</td>
+                        <td className="border border-[#cbb7a2] p-2">
+                          <div className="font-semibold">{pName(it.barcode, it.product_name)}</div>
+                          {it.note && <div className="text-[10px] text-[#6e5543] mt-0.5 italic">{it.note}</div>}
+                        </td>
+                        <td className="border border-[#cbb7a2] p-2 text-center font-semibold">{it.qty} {it.unit || ''}</td>
+                        <td className="border border-[#cbb7a2] p-2 text-center font-semibold">
+                          {reqCartons} {bpu > 1 ? t('Kiện', 'Boxes') : t('Thùng', 'Cartons')}
+                          {bpu > 1 && <div className="text-[9px] text-gray-600 font-normal">({bpu} kiện/bộ)</div>}
+                          {upb > 1 && <div className="text-[9px] text-gray-600 font-normal">({upb} pcs/thùng CBM)</div>}
+                        </td>
+                        <td className="border border-[#cbb7a2] p-2 text-center font-semibold">{it.actual_qty ?? ''}</td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
 
-              <div className="grid grid-cols-3 gap-6 pt-6 text-center text-xs">
+              <div className="grid grid-cols-4 gap-4 pt-6 text-center text-xs">
                 <div>
-                  <div className="font-bold">{t('NGƯỜI LẬP PHIẾU (BENOM)', 'PREPARED BY (BENOM)')}</div>
-                  <div className="text-gray-500 mb-16">{t('(Ký, ghi rõ họ tên)', '(Signature & Full Name)')}</div>
+                  <div className="font-bold">{t('CĐ 1: NGƯỜI LẬP PHIẾU', 'S1: PREPARED BY')}</div>
+                  <div className="text-gray-500 mb-14">{t('(Ký, ghi rõ họ tên)', '(Signature)')}</div>
                   <div className="font-semibold">{doc.data.created_by || 'Trần Anh Tuyến'}</div>
                 </div>
                 <div>
-                  <div className="font-bold">{t('THỦ KHO TOÀN NHẤT (BD02)', 'WAREHOUSE KEEPER (BD02)')}</div>
-                  <div className="text-gray-500 mb-16">{t('(Ký, ghi rõ họ tên)', '(Signature & Full Name)')}</div>
-                  <div>___________________</div>
+                  <div className="font-bold">{t('CĐ 2: KIỂM ĐẾM THỰC TẾ', 'S2: COUNTED BY')}</div>
+                  <div className="text-gray-500 mb-14">{doc.data.counted_at || t('(Ký, ghi rõ họ tên)', '(Signature)')}</div>
+                  <div className="font-semibold">{doc.data.counted_by || '___________________'}</div>
                 </div>
                 <div>
-                  <div className="font-bold">{t('TÀI XẾ / NGƯỜI NHẬN', 'DRIVER / RECEIVER')}</div>
-                  <div className="text-gray-500 mb-16">{t('(Ký, biển số xe)', '(Signature & Plate No.)')}</div>
+                  <div className="font-bold">{t('CĐ 3: XÁC NHẬN CUỐI', 'S3: APPROVED BY')}</div>
+                  <div className="text-gray-500 mb-14">{doc.data.approved_at || t('(Người có quyết định)', '(Decision-Maker)')}</div>
+                  <div className="font-semibold">{doc.data.approved_by || '___________________'}</div>
+                </div>
+                <div>
+                  <div className="font-bold">
+                    {doc.data.warehouse_code === '3001'
+                      ? t('CỬA HÀNG 3001 / NCC GIAO HÀNG', 'STORE 3001 / SUPPLIER')
+                      : t('THỦ KHO TOÀN NHẤT (BD02)', 'TOÀN NHẤT WH (BD02)')}
+                  </div>
+                  <div className="text-gray-500 mb-14">{t('(Ký, đóng dấu)', '(Signature & Stamp)')}</div>
                   <div>___________________</div>
                 </div>
               </div>

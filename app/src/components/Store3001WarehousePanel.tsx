@@ -1,15 +1,17 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import {
-  ArrowRightLeft, CheckCircle2, Clock, PackagePlus, ShieldAlert, Store
+  ArrowRightLeft, CheckCircle2, ClipboardCheck, Clock, PackagePlus, ShieldAlert, Store
 } from 'lucide-react';
-import { apiGet, apiSend, AuthUser, fmtMonth, fmtNum, fmtVnd, NavIntent } from '../api';
+import { apiGet, apiSend, AuthUser, fmtMonth, fmtNum, fmtVnd, NavIntent, PrintDoc } from '../api';
 import { useI18n } from '../i18n';
 
 const Store3001DrilldownPanel = lazy(() => import('./Store3001DrilldownPanel'));
+const WarehouseSlipsPanel = lazy(() => import('./WarehouseSlipsPanel'));
 
 interface Props {
   user: AuthUser;
   onToast: (msg: string, tone?: 'ok' | 'err') => void;
+  onPrint: (doc: PrintDoc) => void;
   onNavigate?: (tab: string, intent?: NavIntent) => void;
   onOpenAging3001: () => void;
   onOpenTransferSlips: (slipId?: number) => void;
@@ -18,6 +20,7 @@ interface Props {
 export default function Store3001WarehousePanel({
   user,
   onToast,
+  onPrint,
   onNavigate,
   onOpenAging3001,
   onOpenTransferSlips,
@@ -26,7 +29,7 @@ export default function Store3001WarehousePanel({
   const canEdit = user.role === 'ADMIN' || user.role === 'EDITOR';
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [subMode, setSubMode] = useState<'stock' | 'alerts'>('stock');
+  const [subMode, setSubMode] = useState<'slips' | 'stock' | 'alerts'>('slips');
   const [selectedSupplier, setSelectedSupplier] = useState('ALL');
 
   const load = async () => {
@@ -119,7 +122,14 @@ export default function Store3001WarehousePanel({
 
       {/* Sub-mode switcher */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex rounded-lg border border-[#D6BCA5] bg-white p-1 text-xs">
+        <div className="inline-flex flex-wrap rounded-lg border border-[#D6BCA5] bg-white p-1 text-xs gap-0.5">
+          <button
+            type="button"
+            onClick={() => setSubMode('slips')}
+            className={`px-3 py-1.5 rounded-md font-semibold cursor-pointer inline-flex items-center gap-1 ${subMode === 'slips' ? 'bg-[#234E36] text-white' : 'text-[#3B281A]'}`}
+          >
+            <ClipboardCheck className="w-3.5 h-3.5" /> {t('Phiếu NK / XK 3001', '3001 In/Out Slips')}
+          </button>
           <button
             type="button"
             onClick={() => setSubMode('stock')}
@@ -146,7 +156,17 @@ export default function Store3001WarehousePanel({
         )}
       </div>
 
-      {subMode === 'stock' ? (
+      {subMode === 'slips' ? (
+        <Suspense fallback={<div className="bg-white rounded-xl p-6 border border-[#E6DDD1] text-center text-xs text-[#6e5543]">{t('Đang tải Phiếu NK / XK Store 3001...', 'Loading Store 3001 slips...')}</div>}>
+          <WarehouseSlipsPanel
+            user={user}
+            warehouseCode="3001"
+            onToast={onToast}
+            onPrint={onPrint}
+            onNavigate={onNavigate}
+          />
+        </Suspense>
+      ) : subMode === 'stock' ? (
         <Suspense fallback={<div className="bg-white rounded-xl p-6 border border-[#E6DDD1] text-center text-xs text-[#6e5543]">{t('Đang tải bảng tồn kho Store 3001...', 'Loading Store 3001 table...')}</div>}>
           <Store3001DrilldownPanel
             targetMonth={wh3001.target_month}

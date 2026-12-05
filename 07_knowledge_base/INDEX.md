@@ -44,8 +44,9 @@ status: active
 | `Phase 05` | 2026-11-28–29 | Cross-module Deep Links, Báo giá Cước v2.0, Safety Stock & PO, `NumberInput`, VI/EN i18n, GHA Keep-alive | `7aa50a6`–`91a67f7` | [phase-05-deep-links-quote-po-i18n.md](./evolution/phase-05-deep-links-quote-po-i18n.md) |
 | `Phase 06` | 2026-11-29 | Tái cấu trúc Module theo SOD (tách `MerchandiseView`), chuẩn hóa KB & vá Schema Drift | `435a857` | [phase-06-sod-modularization.md](./evolution/phase-06-sod-modularization.md) |
 | `Phase 07` | 2026-12-03 | Bổ sung 100% KT hộp Max Stack Kho 9005 (~300 m²), sửa KT inline & hiển thị `name_en` toàn app | `0284c01` | [phase-07-max-stack-dims-and-en-names.md](./evolution/phase-07-max-stack-dims-and-en-names.md) |
-| `Phase 08` | 2026-12-03 | Aging Stock (3001 & 9005), Tái cấu trúc Kho Vận & ERP, Biểu đồ tồn chồng 3001+9005, 3PL 3M/6M/1Y, EN Dashboard & Hồ sơ NCC | Current Sprint | [PHASE-08-AGING-WAREHOUSE-3PL-SUPPLIERS.md](./evolution/PHASE-08-AGING-WAREHOUSE-3PL-SUPPLIERS.md) |
-| `Phase 09` | 2026-12-03 | Tối ưu Pipeline Đọc/Trích xuất, Ẩn dữ liệu khi chưa truy xuất (`include_items=0`, `summary=1`, Dashboard thu gọn), Sơ đồ KB & Vá 4 lỗi | Current Sprint | [phase-09-data-retrieval-optimization-and-audit.md](./evolution/phase-09-data-retrieval-optimization-and-audit.md) |
+| `Phase 08` | 2026-12-03 | Aging Stock (3001 & 9005), Tái cấu trúc Kho Vận & ERP, Biểu đồ tồn chồng 3001+9005, 3PL 3M/6M/1Y, EN Dashboard & Hồ sơ NCC | `e8eb1d7` | [PHASE-08-AGING-WAREHOUSE-3PL-SUPPLIERS.md](./evolution/PHASE-08-AGING-WAREHOUSE-3PL-SUPPLIERS.md) |
+| `Phase 09` | 2026-12-03 | Tối ưu Pipeline Đọc/Trích xuất, Ẩn dữ liệu khi chưa truy xuất (`include_items=0`, `summary=1`, Dashboard thu gọn), Sơ đồ KB & Vá 4 lỗi | `e8eb1d7` | [phase-09-data-retrieval-optimization-and-audit.md](./evolution/phase-09-data-retrieval-optimization-and-audit.md) |
+| `Phase 10` | 2026-12-04 | Phiếu Kho 3 Công Đoạn (Tạo + ghi chú dòng → Kiểm đếm → Admin chốt khóa) & Quy cách đóng gói Stillie (2 kiện) / Raima (nguyên thùng CBM) | Current Sprint | [PHASE-10-SLIPS-3STAGE-PACKAGING-RECONCILE.md](./evolution/PHASE-10-SLIPS-3STAGE-PACKAGING-RECONCILE.md) |
 
 ---
 

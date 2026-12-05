@@ -1,12 +1,14 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, BarChart3, ChevronDown, ChevronUp, Clock, Coffee, Download, Layers, Package, Search, Store, UploadCloud, Warehouse, X
+  AlertTriangle, BarChart3, ChevronDown, ChevronUp, Clock, Download, Layers, Package, Search, Store, UploadCloud, Warehouse, X
 } from 'lucide-react';
 import {
   Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis
 } from 'recharts';
 import { apiDownload, apiGet, apiUpload, AuthUser, fmtMonth, fmtNum, fmtVnd } from '../api';
 import { useI18n } from '../i18n';
+
+const AgingPoHistoryModal = lazy(() => import('./AgingPoHistoryModal'));
 
 interface Props {
   user: AuthUser;
@@ -16,16 +18,17 @@ interface Props {
 
 type ViewMode = 'summary' | 'layer1' | 'category' | 'barcode';
 type MetricMode = 'amt' | 'qty';
-type SegmentFilter = 'ALL' | 'TRAFFIC_SHORT' | 'TRAFFIC_ALERT' | 'FURNITURE';
+type SegmentFilter = 'ALL' | 'FURNITURE';
+type BucketKey = 'ALL' | 'le3' | '4_6' | '7_12' | '13_24' | '25_36' | 'gt36';
 
 const BUCKET_META = [
-  { key: 'le3', label: '≤ 3M', color: '#15803D', bg: 'bg-emerald-50 border-emerald-200 text-emerald-900', textCls: 'text-[#15803D]' },
-  { key: '4_6', label: '4–6M', color: '#0F766E', bg: 'bg-teal-50 border-teal-200 text-teal-900', textCls: 'text-[#0F766E]' },
-  { key: '7_12', label: '7–12M', color: '#D97706', bg: 'bg-amber-50 border-amber-200 text-amber-800', textCls: 'text-amber-800' },
-  { key: '13_24', label: '13–24M', color: '#EA580C', bg: 'bg-orange-50 border-orange-200 text-orange-800', textCls: 'text-orange-800' },
-  { key: '25_36', label: '25–36M', color: '#B91C1C', bg: 'bg-red-50 border-red-200 text-[#9A2B26]', textCls: 'text-[#9A2B26]' },
-  { key: 'gt36', label: '> 36M', color: '#7F1D1D', bg: 'bg-rose-100 border-rose-300 text-rose-900', textCls: 'text-rose-900' },
-];
+  { key: 'le3', label: '≤ 3M', color: '#15803D', bg: 'bg-emerald-50 border-emerald-200 text-emerald-900', activeBg: 'ring-2 ring-[#15803D] bg-emerald-100/80 border-[#15803D] text-emerald-950', textCls: 'text-[#15803D]' },
+  { key: '4_6', label: '4–6M', color: '#0F766E', bg: 'bg-teal-50 border-teal-200 text-teal-900', activeBg: 'ring-2 ring-[#0F766E] bg-teal-100/80 border-[#0F766E] text-teal-950', textCls: 'text-[#0F766E]' },
+  { key: '7_12', label: '7–12M', color: '#D97706', bg: 'bg-amber-50 border-amber-200 text-amber-800', activeBg: 'ring-2 ring-[#D97706] bg-amber-100/80 border-[#D97706] text-amber-950', textCls: 'text-amber-800' },
+  { key: '13_24', label: '13–24M', color: '#EA580C', bg: 'bg-orange-50 border-orange-200 text-orange-800', activeBg: 'ring-2 ring-[#EA580C] bg-orange-100/80 border-[#EA580C] text-orange-950', textCls: 'text-orange-800' },
+  { key: '25_36', label: '25–36M', color: '#B91C1C', bg: 'bg-red-50 border-red-200 text-[#9A2B26]', activeBg: 'ring-2 ring-[#B91C1C] bg-red-100/80 border-[#B91C1C] text-[#7F1D1D]', textCls: 'text-[#9A2B26]' },
+  { key: 'gt36', label: '> 36M', color: '#7F1D1D', bg: 'bg-rose-100 border-rose-300 text-rose-900', activeBg: 'ring-2 ring-[#7F1D1D] bg-rose-200/80 border-[#7F1D1D] text-rose-950', textCls: 'text-rose-900' },
+] as const;
 
 function fmtShortYm(ym: string) {
   if (!ym || ym.length !== 6) return ym || '';
@@ -42,8 +45,10 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast }:
   const [metric, setMetric] = useState<MetricMode>('amt');
   const [selectedLayer1, setSelectedLayer1] = useState<string>('ALL');
   const [segmentFilter, setSegmentFilter] = useState<SegmentFilter>('ALL');
+  const [selectedBucket, setSelectedBucket] = useState<BucketKey>('ALL');
   const [searchQ, setSearchQ] = useState('');
   const [visibleLimit, setVisibleLimit] = useState(50);
+  const tableSectionRef = useRef<HTMLDivElement | null>(null);
 
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -54,6 +59,7 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast }:
   const [importing, setImporting] = useState(false);
   const [importingPo, setImportingPo] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [selectedHistoryItem, setSelectedHistoryItem] = useState<any>(null);
 
   useEffect(() => {
     setStoreFilter(initialStore);
@@ -206,11 +212,14 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast }:
       viewMode === 'category' ? (data.by_category || []) :
       (data.items || []);
 
-    return list.filter((r: any) => {
+    const out = list.filter((r: any) => {
       if (selectedLayer1 !== 'ALL' && String(r.layer1 || '') !== selectedLayer1 && viewMode !== 'summary') return false;
+      if (selectedBucket !== 'ALL' && viewMode !== 'summary') {
+        const bQty = Number(r[`qty_${selectedBucket}`] || 0);
+        const bAmt = Number(r[`amt_${selectedBucket}`] || 0);
+        if (bQty <= 0 && bAmt <= 0) return false;
+      }
       if (viewMode === 'barcode') {
-        if (segmentFilter === 'TRAFFIC_SHORT' && r.aging_segment !== 'TRAFFIC_SHORT') return false;
-        if (segmentFilter === 'TRAFFIC_ALERT' && !r.short_shelf_alert) return false;
         if (segmentFilter === 'FURNITURE' && r.aging_segment !== 'FURNITURE') return false;
       }
       if (!q) return true;
@@ -224,7 +233,40 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast }:
         String(r.latest_po_no || '').toLowerCase().includes(q)
       );
     });
-  }, [data, viewMode, selectedLayer1, segmentFilter, searchQ, pName]);
+
+    if (selectedBucket !== 'ALL' && viewMode !== 'summary') {
+      return [...out].sort((a: any, b: any) =>
+        (Number(b[`amt_${selectedBucket}`] || 0) - Number(a[`amt_${selectedBucket}`] || 0)) ||
+        (Number(b[`qty_${selectedBucket}`] || 0) - Number(a[`qty_${selectedBucket}`] || 0))
+      );
+    }
+    return out;
+  }, [data, viewMode, selectedLayer1, selectedBucket, segmentFilter, searchQ, pName]);
+
+  const bucketFilteredSummary = useMemo(() => {
+    if (selectedBucket === 'ALL') return null;
+    let qty = 0, amt = 0;
+    for (const r of filteredTableRows) {
+      qty += Number(r[`qty_${selectedBucket}`] || 0);
+      amt += Number(r[`amt_${selectedBucket}`] || 0);
+    }
+    return {
+      count: filteredTableRows.length,
+      qty: Math.round(qty),
+      amtM: Number((amt / 1e6).toFixed(1)),
+    };
+  }, [filteredTableRows, selectedBucket]);
+
+  const selectBucketTab = (bucket: BucketKey, scrollToTable = false) => {
+    setSelectedBucket(bucket);
+    setVisibleLimit(50);
+    if (bucket !== 'ALL') {
+      setViewMode('barcode');
+    }
+    if (scrollToTable) {
+      setTimeout(() => tableSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+    }
+  };
 
   const shownRows = useMemo(
     () => (viewMode === 'barcode' || viewMode === 'category') ? filteredTableRows.slice(0, visibleLimit) : filteredTableRows,
@@ -233,7 +275,6 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast }:
 
   const ageOver12CostM = Number(((gt.amt_13_24_m || 0) + (gt.amt_25_36_m || 0) + (gt.amt_gt36_m || 0)).toFixed(1));
   const ageOver12Pct = Number(((gt.pct_13_24 || 0) + (gt.pct_25_36 || 0) + (gt.pct_gt36 || 0)).toFixed(1));
-  const ts = data?.traffic_summary;
 
   return (
     <div className="space-y-4">
@@ -256,8 +297,8 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast }:
             </div>
             <p className="text-xs text-[#6e5543] mt-0.5">
               {t(
-                'Phân nhóm tuổi tồn kho FIFO từng đợt nhập (≤3T, 4–6T, 7–12T, 13–24T, 25–36T, >36T) kèm kiểm soát HSD Traffic Builder & ngày phiếu nhập PO.',
-                'Per-batch FIFO aging across 6 buckets (≤3M, 4–6M, 7–12M, 13–24M, 25–36M, >36M) with Traffic Builder shelf-life alerts & PO receipt traceability.'
+                'Phân nhóm tuổi tồn kho FIFO từng đợt nhập (≤3T, 4–6T, 7–12T, 13–24T, 25–36T, >36T) kèm truy vết ngày phiếu nhập & lịch sử PO.',
+                'Per-batch FIFO aging across 6 buckets (≤3M, 4–6M, 7–12M, 13–24M, 25–36M, >36M) with PO receipt traceability.'
               )}
             </p>
           </div>
@@ -327,9 +368,13 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast }:
         </div>
       ) : (
         <>
-          {/* KPI Bucket Strip (Total + 6 Buckets) */}
+          {/* KPI Bucket Strip (Total + 6 Clickable Stage Cards) */}
           <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2.5">
-            <div className="bg-white rounded-xl p-3.5 border border-[#D6BCA5]">
+            <button
+              type="button"
+              onClick={() => selectBucketTab('ALL', false)}
+              className={`text-left bg-white rounded-xl p-3.5 border cursor-pointer transition-all ${selectedBucket === 'ALL' ? 'ring-2 ring-[#3B281A] border-[#3B281A]' : 'border-[#D6BCA5] hover:bg-[#FAF7F2]'}`}
+            >
               <div className="text-[11px] font-medium text-[#6e5543]">
                 {t('Tổng Tồn Cuối Kỳ', 'Total Closing Stock')}
               </div>
@@ -337,66 +382,34 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast }:
               <div className="text-[11px] text-[#6e5543] mt-0.5">
                 <strong>{fmtNum(gt.close_qty)}</strong> {t('sp', 'pcs')} • &gt;12M: <strong className="text-[#9A2B26]">{ageOver12Pct}%</strong> ({ageOver12CostM}M)
               </div>
-            </div>
+            </button>
 
             {BUCKET_META.map(b => {
               const q = Number(gt[`qty_${b.key}`] || 0);
               const amtM = Number(gt[`amt_${b.key}_m`] || 0);
               const pct = Number(gt[`pct_${b.key}`] || 0);
+              const active = selectedBucket === b.key;
               return (
-                <div key={b.key} className={`rounded-xl p-3.5 border ${b.bg}`}>
+                <button
+                  key={b.key}
+                  type="button"
+                  onClick={() => selectBucketTab(active ? 'ALL' : b.key, !active)}
+                  title={t(`Nhấn để xem danh sách hàng tồn ở giai đoạn ${b.label}`, `Click to view stock list in ${b.label}`)}
+                  className={`text-left rounded-xl p-3.5 border cursor-pointer transition-all ${active ? b.activeBg : `${b.bg} hover:opacity-90`}`}
+                >
                   <div className="flex items-center justify-between text-[11px] font-bold">
                     <span>{b.label}</span>
                     <span>{pct}%</span>
                   </div>
                   <div className="text-lg font-bold mt-1">{amtM} M</div>
-                  <div className="text-[11px] opacity-85 mt-0.5">{fmtNum(q)} {t('sp', 'pcs')}</div>
-                </div>
+                  <div className="text-[11px] opacity-85 mt-0.5 flex items-center justify-between">
+                    <span>{fmtNum(q)} {t('sp', 'pcs')}</span>
+                    <span className="text-[10px] underline">{active ? t('Đang lọc', 'Active') : t('Xem DS →', 'List →')}</span>
+                  </div>
+                </button>
               );
             })}
           </div>
-
-          {/* Traffic Builder / Short Shelf-Life Highlight Strip */}
-          {ts && ts.sku_count > 0 && (
-            <div className="bg-[#FAF7F2] border border-[#D6BCA5] rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex flex-wrap items-center gap-2 text-[#3B281A]">
-                <Coffee className="w-4 h-4 text-[#0F766E] shrink-0" />
-                <span>
-                  <strong>{t('Traffic Builder & Hàng HSD Ngắn', 'Traffic Builder & Short Shelf-Life')}:</strong>{' '}
-                  {t(
-                    `${ts.sku_count} SKU (${fmtNum(ts.total_qty)} sp · ${ts.total_cst_m}M) — trong đó ${ts.le3_cst_m}M còn mới ≤3 tháng`,
-                    `${ts.sku_count} SKUs (${fmtNum(ts.total_qty)} pcs · ${ts.total_cst_m}M) — ${ts.le3_cst_m}M within ≤3 months`
-                  )}
-                </span>
-                {ts.over3m_sku_count > 0 && (
-                  <span className="px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 font-semibold">
-                    {t(
-                      `${ts.over3m_sku_count} SKU có tồn >3 tháng (${fmtNum(ts.over3m_qty)} sp · ${ts.over3m_cst_m}M)`,
-                      `${ts.over3m_sku_count} SKUs >3M (${fmtNum(ts.over3m_qty)} pcs · ${ts.over3m_cst_m}M)`
-                    )}
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => { setViewMode('barcode'); setSegmentFilter('TRAFFIC_SHORT'); setVisibleLimit(50); }}
-                  className="px-2.5 py-1 rounded-lg bg-[#0F766E] text-white font-semibold hover:bg-[#0d625b] cursor-pointer"
-                >
-                  {t('Xem Traffic Builder', 'View Traffic Builders')}
-                </button>
-                {ts.over3m_sku_count > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => { setViewMode('barcode'); setSegmentFilter('TRAFFIC_ALERT'); setVisibleLimit(50); }}
-                    className="px-2.5 py-1 rounded-lg bg-[#D97706] text-white font-semibold hover:bg-[#b45309] cursor-pointer"
-                  >
-                    {t('Lọc Hàng >3T', 'Filter >3M Alert')}
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
 
           {/* Chart */}
           {chartData.length > 0 && (
@@ -458,8 +471,59 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast }:
             </div>
           )}
 
-          {/* View Mode & Search Controls */}
-          <div className="bg-white rounded-xl p-4 border border-[#E6DDD1] space-y-3">
+          {/* View Mode, Age-Stage Tabs & Search Controls */}
+          <div ref={tableSectionRef} className="bg-white rounded-xl p-4 border border-[#E6DDD1] space-y-3">
+            {/* Interactive Aging Stage Tabs (ALL, ≤ 3M, 4–6M, 7–12M, 13–24M, 25–36M, > 36M) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#EFE7DC]">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="text-[11px] font-bold text-[#6e5543] mr-1">
+                  {t('Giai đoạn tuổi tồn:', 'Aging Stage Tabs:')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => selectBucketTab('ALL', false)}
+                  className={`px-3 py-1.5 rounded-lg border font-semibold cursor-pointer transition-colors ${
+                    selectedBucket === 'ALL'
+                      ? 'bg-[#3B281A] text-white border-[#3B281A]'
+                      : 'bg-[#FAF7F2] text-[#3B281A] border-[#D6BCA5] hover:bg-[#EFE7DC]'
+                  }`}
+                >
+                  {t('Tất cả mốc', 'All Buckets')}
+                </button>
+                {BUCKET_META.map(b => {
+                  const q = Number(gt[`qty_${b.key}`] || 0);
+                  const active = selectedBucket === b.key;
+                  return (
+                    <button
+                      key={b.key}
+                      type="button"
+                      onClick={() => selectBucketTab(active ? 'ALL' : b.key, false)}
+                      className={`px-3 py-1.5 rounded-lg border font-semibold cursor-pointer inline-flex items-center gap-1.5 transition-all ${
+                        active
+                          ? 'text-white border-transparent shadow-sm'
+                          : 'bg-white text-[#3B281A] border-[#D6BCA5] hover:bg-[#FAF7F2]'
+                      }`}
+                      style={active ? { backgroundColor: b.color } : undefined}
+                    >
+                      <span>{b.label}</span>
+                      <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${active ? 'bg-white/20 text-white' : 'bg-[#F8F4EC] text-[#6e5543]'}`}>
+                        {fmtNum(q)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {bucketFilteredSummary && (
+                <div className="text-[11px] px-2.5 py-1 rounded-lg bg-[#F8F4EC] border border-[#D6BCA5] text-[#3B281A]">
+                  {t('Mốc', 'Bucket')} <strong>{BUCKET_META.find(x => x.key === selectedBucket)?.label}</strong>:{' '}
+                  <strong>{fmtNum(bucketFilteredSummary.count)}</strong> {viewMode === 'barcode' ? 'SKU' : t('nhóm', 'groups')} •{' '}
+                  <strong>{fmtNum(bucketFilteredSummary.qty)}</strong> {t('sp', 'pcs')} •{' '}
+                  <strong>{bucketFilteredSummary.amtM}M</strong>
+                </div>
+              )}
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap bg-[#EFE7DC] p-1 rounded-lg gap-0.5 text-xs">
                 {([
@@ -514,8 +578,6 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast }:
               <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                 {([
                   ['ALL', t('Tất cả SKU', 'All SKUs')],
-                  ['TRAFFIC_SHORT', t('Traffic Builder & HSD Ngắn (Cà phê, Trà, Mật ong, Nến, Tinh dầu)', 'Traffic Builder & Short Shelf-Life')],
-                  ['TRAFFIC_ALERT', t('Traffic > 3 tháng (Check HSD)', 'Traffic > 3M Alert')],
                   ['FURNITURE', t('Nội thất & Hàng lớn (DC 9005 / L18)', 'Furniture & Large Items')],
                 ] as const).map(([seg, lbl]) => (
                   <button
@@ -563,7 +625,17 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast }:
                       <th className="py-2.5 px-2 text-right">{t('Tồn', 'Qty')}</th>
                       <th className="py-2.5 px-2 text-right">{t('Vốn (M)', 'Cost (M)')}</th>
                       {BUCKET_META.map(b => (
-                        <th key={b.key} className={`py-2.5 px-2 text-right ${b.textCls}`}>{b.label}</th>
+                        <th
+                          key={b.key}
+                          onClick={() => {
+                            setSelectedBucket(selectedBucket === b.key ? 'ALL' : b.key);
+                            setVisibleLimit(50);
+                          }}
+                          className={`py-2.5 px-2 text-right cursor-pointer select-none ${b.textCls} ${selectedBucket === b.key ? 'bg-[#EFE7DC] underline' : 'hover:bg-[#EFE7DC]/50'}`}
+                          title={t('Nhấn để lọc/bỏ lọc theo mốc này', 'Click to filter by this bucket')}
+                        >
+                          {b.label}
+                        </th>
                       ))}
                     </tr>
                   </thead>
@@ -591,9 +663,12 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast }:
                             if (viewMode === 'layer1' && r.layer1) {
                               setSelectedLayer1(String(r.layer1));
                               setViewMode('barcode');
+                            } else if (viewMode === 'barcode') {
+                              setSelectedHistoryItem(r);
                             }
                           }}
-                          className={`${viewMode === 'layer1' ? 'cursor-pointer' : ''} hover:bg-[#FAF7F2]`}
+                          title={viewMode === 'barcode' ? t('Nhấp để xem chi tiết & lịch sử PO', 'Click to view PO details & history') : undefined}
+                          className={`${viewMode === 'layer1' || viewMode === 'barcode' ? 'cursor-pointer hover:bg-[#F3ECE0]' : 'hover:bg-[#FAF7F2]'} transition-colors`}
                         >
                           <td className="py-2 px-2.5">
                             <span className={`px-1.5 py-0.5 rounded font-bold text-[10px] ${r.store_code === '9005' ? 'bg-blue-50 text-[#224B85]' : 'bg-emerald-50 text-[#234E36]'}`}>
@@ -627,12 +702,17 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast }:
                                     <span className="text-[10px] text-[#6e5543]">+{(r.fifo_batches || []).length - 3}</span>
                                   )}
                                 </div>
-                                {r.latest_receipt_date && (
-                                  <div className="text-[10px] text-[#224B85] font-medium mt-0.5">
-                                    {t('Nhập', 'Rcvd')}: {r.latest_receipt_date}
-                                    {r.latest_po_no ? ` · PO ${r.latest_po_no}` : ''}
-                                  </div>
-                                )}
+                                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px]">
+                                  {r.latest_receipt_date && (
+                                    <span className="text-[#224B85] font-medium">
+                                      {t('Nhập', 'Rcvd')}: {r.latest_receipt_date}
+                                      {r.latest_po_no ? ` · PO ${r.latest_po_no}` : ''}
+                                    </span>
+                                  )}
+                                  <span className="text-[#8B5E3C] font-semibold underline decoration-dotted">
+                                    {t('Lịch sử PO →', 'PO History →')}
+                                  </span>
+                                </div>
                               </td>
                             </>
                           )}
@@ -655,7 +735,9 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast }:
                           <td className="py-2 px-2 text-right font-bold text-[#3B281A]">{fmtNum(r.close_qty)}</td>
                           <td className="py-2 px-2 text-right font-bold text-[#3B281A] whitespace-nowrap">{r.close_cst_m}M</td>
                           {BUCKET_META.map(b => (
-                            <td key={b.key} className={`py-2 px-2 text-right ${b.textCls}`}>{renderBucket(b.key)}</td>
+                            <td key={b.key} className={`py-2 px-2 text-right ${b.textCls} ${selectedBucket === b.key ? 'bg-[#F8F4EC] font-bold' : ''}`}>
+                              {renderBucket(b.key)}
+                            </td>
                           ))}
                         </tr>
                       );
@@ -694,6 +776,17 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast }:
             </div>
           </div>
         </>
+      )}
+
+      {selectedHistoryItem && (
+        <Suspense fallback={null}>
+          <AgingPoHistoryModal
+            item={selectedHistoryItem}
+            reportMonth={data?.report_month || month}
+            onClose={() => setSelectedHistoryItem(null)}
+            onToast={onToast}
+          />
+        </Suspense>
       )}
     </div>
   );

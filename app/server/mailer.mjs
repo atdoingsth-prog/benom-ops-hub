@@ -58,6 +58,123 @@ function buildInviteHtml({ fullName, email, password, role, appUrl, invitedBy, i
   </div>`;
 }
 
+function parseEmailList(raw) {
+  return Array.from(
+    new Set(
+      String(raw || '')
+        .split(/[,;\n]+/)
+        .map(s => s.trim())
+        .filter(s => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s))
+    )
+  );
+}
+
+export async function sendTransactionalEmail({ to, cc = '', subject, html, senderName = 'Kohnan Vietnam · Benom' }) {
+  const toList = parseEmailList(to);
+  const ccList = parseEmailList(cc).filter(e => !toList.includes(e));
+  if (toList.length === 0) {
+    return { sent: false, configured: isMailerConfigured(), error: 'Danh sách người nhận (To) không có email hợp lệ.' };
+  }
+
+  // Option 1: Brevo HTTPS API
+  if (process.env.BREVO_API_KEY) {
+    const senderEmail = process.env.SMTP_USER || process.env.MAIL_FROM_EMAIL || 'at.doing.sth@gmail.com';
+    const payload = {
+      sender: { name: senderName, email: senderEmail },
+      to: toList.map(email => ({ email })),
+      subject,
+      htmlContent: html,
+    };
+    if (ccList.length > 0) payload.cc = ccList.map(email => ({ email }));
+    const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'api-key': process.env.BREVO_API_KEY,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const errText = await res.text();
+      return { sent: false, configured: true, error: `Brevo lỗi (${res.status}): ${errText}` };
+    }
+    return { sent: true, configured: true, provider: 'brevo', to_count: toList.length, cc_count: ccList.length };
+  }
+
+  // Option 2: Google Apps Script Gmail Bridge
+  if (process.env.GAS_MAIL_WEBHOOK_URL) {
+    const res = await fetch(process.env.GAS_MAIL_WEBHOOK_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        to: toList.join(','),
+        cc: ccList.join(','),
+        subject,
+        html,
+        name: senderName,
+        secret: process.env.GAS_MAIL_SECRET || 'benom2026',
+      }),
+      redirect: 'follow',
+    });
+    if (!res.ok) {
+      return { sent: false, configured: true, error: `Gmail Webhook lỗi (${res.status})` };
+    }
+    return { sent: true, configured: true, provider: 'gmail-apps-script', to_count: toList.length, cc_count: ccList.length };
+  }
+
+  // Option 3: Resend HTTPS API
+  if (process.env.RESEND_API_KEY) {
+    const from = process.env.MAIL_FROM || `${senderName} <onboarding@resend.dev>`;
+    const payload = { from, to: toList, subject, html };
+    if (ccList.length > 0) payload.cc = ccList;
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const errText = await res.text();
+      return { sent: false, configured: true, error: `Resend lỗi (${res.status}): ${errText}` };
+    }
+    return { sent: true, configured: true, provider: 'resend', to_count: toList.length, cc_count: ccList.length };
+  }
+
+  // Option 4: Direct SMTP
+  if (process.env.SMTP_USER && process.env.SMTP_PASS) {
+    const transporter = nodemailer.createTransport({
+      host: process.env.SMTP_HOST || 'smtp.gmail.com',
+      port: Number(process.env.SMTP_PORT || 465),
+      secure: String(process.env.SMTP_SECURE || 'true') === 'true',
+      connectionTimeout: 8000,
+      greetingTimeout: 8000,
+      socketTimeout: 10000,
+      auth: {
+        user: process.env.SMTP_USER,
+        pass: process.env.SMTP_PASS,
+      },
+    });
+    const from = process.env.MAIL_FROM || `${senderName} <${process.env.SMTP_USER}>`;
+    await transporter.sendMail({
+      from,
+      to: toList.join(', '),
+      ...(ccList.length ? { cc: ccList.join(', ') } : {}),
+      subject,
+      html,
+    });
+    return { sent: true, configured: true, provider: 'smtp', to_count: toList.length, cc_count: ccList.length };
+  }
+
+  return {
+    sent: false,
+    configured: false,
+    error: 'Chưa cấu hình dịch vụ gửi email (BREVO_API_KEY / GAS_MAIL_WEBHOOK_URL / SMTP) trên môi trường hiện tại.',
+  };
+}
+
 export async function sendInviteEmail({ to, fullName, password, role, appUrl, invitedBy, isReset = false }) {
   const subject = isReset
     ? '[benom Operations Hub] Cập nhật mật khẩu đăng nhập'
