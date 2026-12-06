@@ -12,6 +12,7 @@ import {
   DEFAULT_SHIPPING_CONFIG,
   DELIVERY_ZONE_META,
   EvaluatedShippingOption,
+  evaluateOrderValuePolicy,
   evaluateShippingOptions,
   extractProductShippingDims,
   formatCustomerQuoteText,
@@ -20,6 +21,7 @@ import {
   PICKUP_WAREHOUSES,
   PROVINCE_ZONES,
   QuoteItemInput,
+  resolveCustomerProductFee,
   RoundingMode,
   ShippingConfig,
 } from '../utils/shippingCalculator';
@@ -65,6 +67,7 @@ interface ShippingQuoteDraft {
   includeLoadingHelper: boolean;
   includeInstallFee: boolean;
   installFeeManual: number | null;
+  orderValueManual: number | null;
   rounding: RoundingMode;
   carrierFilter: CarrierFilterId;
   selectedOptionId: string | null;
@@ -81,6 +84,7 @@ const DEFAULT_QUOTE_DRAFT: ShippingQuoteDraft = {
   includeLoadingHelper: false,
   includeInstallFee: false,
   installFeeManual: null,
+  orderValueManual: null,
   rounding: 'ROUND_1000',
   carrierFilter: 'ALL',
   selectedOptionId: null,
@@ -96,23 +100,33 @@ function loadQuoteDraft(storageKey: string): ShippingQuoteDraft {
     const items: QuoteItemInput[] = Array.isArray(parsed.items)
       ? parsed.items
           .filter((it: any) => it && typeof it === 'object')
-          .map((it: any, idx: number) => ({
-            id: String(it.id || `restored-${idx}-${Date.now()}`),
-            barcode: String(it.barcode || ''),
-            product_name: String(it.product_name || ''),
-            unit: String(it.unit || 'Cái'),
-            qty: Math.max(1, Number(it.qty) || 1),
-            actual_weight_kg: Math.max(0, Number(it.actual_weight_kg) || 0),
-            w_cm: Math.max(0, Number(it.w_cm) || 0),
-            d_cm: Math.max(0, Number(it.d_cm) || 0),
-            h_cm: Math.max(0, Number(it.h_cm) || 0),
-            retail_price: Number(it.retail_price) || 0,
-            install_fee_unit: Number(it.install_fee_unit) || 0,
-            stock_3001: it.stock_3001 !== undefined ? Number(it.stock_3001) || 0 : undefined,
-            stock_9005: it.stock_9005 !== undefined ? Number(it.stock_9005) || 0 : undefined,
-            stock_1001: it.stock_1001 !== undefined ? Number(it.stock_1001) || 0 : undefined,
-          }))
+          .map((it: any, idx: number) => {
+            const name = String(it.product_name || '');
+            const resolved = !it.matched_fee_rule && name ? resolveCustomerProductFee(name) : null;
+            return {
+              id: String(it.id || `restored-${idx}-${Date.now()}`),
+              barcode: String(it.barcode || ''),
+              product_name: name,
+              unit: String(it.unit || 'Cái'),
+              qty: Math.max(1, Number(it.qty) || 1),
+              actual_weight_kg: Math.max(0, Number(it.actual_weight_kg) || 0),
+              w_cm: Math.max(0, Number(it.w_cm) || 0),
+              d_cm: Math.max(0, Number(it.d_cm) || 0),
+              h_cm: Math.max(0, Number(it.h_cm) || 0),
+              retail_price: Number(it.retail_price) || 0,
+              install_fee_unit: resolved ? resolved.installFee : (Number(it.install_fee_unit) || 0),
+              customer_ship_fee_unit: resolved ? resolved.shipFee : (Number(it.customer_ship_fee_unit) || 0),
+              customer_ship_scope: resolved ? resolved.scope : (it.customer_ship_scope === 'PER_ORDER' ? 'PER_ORDER' : 'PER_ITEM'),
+              matched_fee_rule: resolved ? resolved.label : String(it.matched_fee_rule || ''),
+              stock_3001: it.stock_3001 !== undefined ? Number(it.stock_3001) || 0 : undefined,
+              stock_9005: it.stock_9005 !== undefined ? Number(it.stock_9005) || 0 : undefined,
+              stock_1001: it.stock_1001 !== undefined ? Number(it.stock_1001) || 0 : undefined,
+            };
+          })
       : [];
+    const selOpt = typeof parsed.selectedOptionId === 'string' && parsed.selectedOptionId && parsed.selectedOptionId !== 'aha_bagac'
+      ? parsed.selectedOptionId
+      : null;
     return {
       items,
       pickupWarehouse: VALID_WAREHOUSES.has(parsed.pickupWarehouse) ? parsed.pickupWarehouse : '3001',
@@ -125,9 +139,12 @@ function loadQuoteDraft(storageKey: string): ShippingQuoteDraft {
       installFeeManual: parsed.installFeeManual === null || parsed.installFeeManual === undefined || !Number.isFinite(Number(parsed.installFeeManual))
         ? null
         : Number(parsed.installFeeManual),
+      orderValueManual: parsed.orderValueManual === null || parsed.orderValueManual === undefined || !Number.isFinite(Number(parsed.orderValueManual))
+        ? null
+        : Number(parsed.orderValueManual),
       rounding: VALID_ROUNDINGS.has(parsed.rounding) ? parsed.rounding : 'ROUND_1000',
       carrierFilter: VALID_CARRIERS.has(parsed.carrierFilter) ? parsed.carrierFilter : 'ALL',
-      selectedOptionId: typeof parsed.selectedOptionId === 'string' && parsed.selectedOptionId ? parsed.selectedOptionId : null,
+      selectedOptionId: selOpt,
       showIneligible: Boolean(parsed.showIneligible),
     };
   } catch {
@@ -164,6 +181,7 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
   const [includeLoadingHelper, setIncludeLoadingHelper] = useState(initialDraft.includeLoadingHelper);
   const [includeInstallFee, setIncludeInstallFee] = useState(initialDraft.includeInstallFee);
   const [installFeeManual, setInstallFeeManual] = useState<number | null>(initialDraft.installFeeManual);
+  const [orderValueManual, setOrderValueManual] = useState<number | null>(initialDraft.orderValueManual);
   const [rounding, setRounding] = useState<RoundingMode>(initialDraft.rounding);
   const [carrierFilter, setCarrierFilter] = useState<CarrierFilterId>(initialDraft.carrierFilter);
   const [selectedOptionId, setSelectedOptionId] = useState<string | null>(initialDraft.selectedOptionId);
@@ -182,6 +200,7 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
         includeLoadingHelper,
         includeInstallFee,
         installFeeManual,
+        orderValueManual,
         rounding,
         carrierFilter,
         selectedOptionId,
@@ -194,7 +213,7 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
   }, [
     draftKey, items, pickupWarehouse, province, address, distanceKm,
     rushHourRestricted, includeLoadingHelper, includeInstallFee,
-    installFeeManual, rounding, carrierFilter, selectedOptionId, showIneligible,
+    installFeeManual, orderValueManual, rounding, carrierFilter, selectedOptionId, showIneligible,
   ]);
 
   const hasDraft = useMemo(
@@ -208,13 +227,14 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
       includeLoadingHelper ||
       includeInstallFee ||
       installFeeManual !== null ||
+      orderValueManual !== null ||
       rounding !== 'ROUND_1000' ||
       carrierFilter !== 'ALL' ||
       selectedOptionId !== null,
     [
       items.length, address, province, pickupWarehouse, distanceKm,
       rushHourRestricted, includeLoadingHelper, includeInstallFee,
-      installFeeManual, rounding, carrierFilter, selectedOptionId,
+      installFeeManual, orderValueManual, rounding, carrierFilter, selectedOptionId,
     ]
   );
 
@@ -229,6 +249,7 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
     setIncludeLoadingHelper(false);
     setIncludeInstallFee(false);
     setInstallFeeManual(null);
+    setOrderValueManual(null);
     setRounding('ROUND_1000');
     setCarrierFilter('ALL');
     setSelectedOptionId(null);
@@ -282,6 +303,7 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
 
   const addProductToQuote = (p: any) => {
     const dims = extractProductShippingDims(p);
+    const feeRule = resolveCustomerProductFee(p.name_vn, p.name_en, tariffConfig);
     setItems(prev => {
       const idx = prev.findIndex(it => it.barcode && it.barcode === p.barcode);
       if (idx >= 0) {
@@ -300,7 +322,10 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
           d_cm: dims.d_cm,
           h_cm: dims.h_cm,
           retail_price: Number(p.retail_price) || 0,
-          install_fee_unit: Number(p.p_installation) || 0,
+          install_fee_unit: feeRule ? feeRule.installFee : 0,
+          customer_ship_fee_unit: feeRule ? feeRule.shipFee : 0,
+          customer_ship_scope: feeRule ? feeRule.scope : 'PER_ITEM',
+          matched_fee_rule: feeRule ? feeRule.label : '',
           stock_3001: Number(p.stock_3001) || 0,
           stock_9005: Number(p.stock_9005) || 0,
           stock_1001: Number(p.stock_1001) || 0,
@@ -378,6 +403,22 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
 
   const effectiveInstallFee =
     installFeeManual !== null ? installFeeManual : evaluation.summary.totalInstallFee;
+
+  const effectiveOrderValue =
+    orderValueManual !== null ? orderValueManual : evaluation.summary.totalGoodsValue;
+
+  const orderValuePolicyEval = useMemo(
+    () =>
+      evaluateOrderValuePolicy(
+        evaluation.zone,
+        effectiveOrderValue,
+        evaluation.summary.totalCustomerShipFee,
+        effectiveInstallFee,
+        tariffConfig.orderValuePolicy,
+        lang
+      ),
+    [evaluation.zone, effectiveOrderValue, evaluation.summary.totalCustomerShipFee, effectiveInstallFee, tariffConfig.orderValuePolicy, lang]
+  );
 
   const activeOption: EvaluatedShippingOption | null = useMemo(() => {
     if (selectedOptionId) {
@@ -548,6 +589,7 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                 <div className="absolute left-0 right-0 mt-1 bg-white border border-[#D6BCA5] rounded-xl shadow-xl z-30 max-h-72 overflow-y-auto divide-y divide-[#F0E8DE]">
                   {skuResults.map(p => {
                     const dims = extractProductShippingDims(p);
+                    const feeRule = resolveCustomerProductFee(p.name_vn, p.name_en, tariffConfig);
                     return (
                       <button
                         key={p.barcode}
@@ -563,8 +605,13 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                           <div className="text-[11px] text-[#6e5543] mt-0.5 flex flex-wrap gap-2">
                             <span>{t('Nặng:', 'Weight:')} <strong>{dims.actual_weight_kg} kg</strong></span>
                             <span>{t('Hộp:', 'Box:')} <strong>{dims.w_cm}×{dims.d_cm}×{dims.h_cm} cm</strong></span>
-                            {Number(p.p_installation) > 0 && (
-                              <span className="text-purple-700">{t('Lắp đặt:', 'Install:')} {fmtVnd(p.p_installation)}</span>
+                            {feeRule && feeRule.shipFee > 0 && (
+                              <span className="text-[#224B85]">
+                                {t('Ship biểu phí:', 'Std Ship:')} {fmtVnd(feeRule.shipFee)}{feeRule.scope === 'PER_ORDER' ? t('/đơn', '/order') : '/SP'}
+                              </span>
+                            )}
+                            {feeRule && feeRule.installFee > 0 && (
+                              <span className="text-purple-700 font-medium">{t('Lắp đặt SP:', 'Install/ea:')} {fmtVnd(feeRule.installFee)}</span>
                             )}
                           </div>
                         </div>
@@ -623,6 +670,7 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                       <th className="p-2 w-16 text-center">{t('SL', 'Qty')}</th>
                       <th className="p-2 w-20 text-right">{t('Nặng (kg)', 'Weight (kg)')}</th>
                       <th className="p-2 text-center">{t('Kích thước hộp W×D×H (cm)', 'Carton W×D×H (cm)')}</th>
+                      <th className="p-2 w-24 text-right">{t('Lắp đặt/SP', 'Install/ea')}</th>
                       <th className="p-2 text-right">{t('Tính cước (kg)', 'Chargeable (kg)')}</th>
                       <th className="p-2 w-9"></th>
                     </tr>
@@ -639,7 +687,7 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                           {lang === 'en' && it.barcode && pName(it.barcode, it.product_name) !== it.product_name && (
                             <div className="text-[10px] font-semibold text-[#224B85] truncate">{pName(it.barcode, it.product_name)}</div>
                           )}
-                          <div className="flex items-center gap-2 mt-0.5 text-[10px] text-[#6e5543]">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5 text-[10px] text-[#6e5543]">
                             <span className="font-mono">{it.barcode || t('Tùy chỉnh', 'Custom')}</span>
                             {it.barcode && (
                               <span>
@@ -647,6 +695,11 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                                 <strong className={Number((it as any)[`stock_${pickupWarehouse}`] || 0) > 0 ? 'text-emerald-700' : 'text-red-700'}>
                                   {Number((it as any)[`stock_${pickupWarehouse}`] || 0)}
                                 </strong>
+                              </span>
+                            )}
+                            {Number(it.customer_ship_fee_unit || 0) > 0 && (
+                              <span className="text-[#224B85] font-medium">
+                                • {t('Ship chuẩn:', 'Std Ship:')} {fmtVnd(it.customer_ship_fee_unit || 0)}{it.customer_ship_scope === 'PER_ORDER' ? t('/đơn', '/order') : '/SP'}
                               </span>
                             )}
                           </div>
@@ -700,6 +753,23 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                           </div>
                           {(it.w_cm === 0 || it.d_cm === 0 || it.h_cm === 0) && (
                             <div className="text-[10px] text-amber-700 text-center mt-0.5">{t('Chưa đủ 3 chiều — hãy nhập cm', 'Incomplete dimensions — enter cm')}</div>
+                          )}
+                        </td>
+                        <td className="p-2 text-right">
+                          <NumberInput
+                            min={0}
+                            value={it.install_fee_unit || 0}
+                            onChange={v => {
+                              setInstallFeeManual(null);
+                              updateItem(it.id, { install_fee_unit: Math.max(0, v) });
+                            }}
+                            className="w-24 px-1.5 py-1 rounded border border-[#D6BCA5] text-right font-semibold text-purple-800"
+                            title={t('Chi phí lắp đặt theo sản phẩm (VNĐ)', 'Customer installation fee per unit (VND)')}
+                          />
+                          {(it.install_fee_unit || 0) > 0 && it.qty > 1 && (
+                            <div className="text-[10px] text-purple-700 mt-0.5">
+                              = {fmtVnd((it.install_fee_unit || 0) * it.qty)}
+                            </div>
                           )}
                         </td>
                         <td className="p-2 text-right">
@@ -922,29 +992,49 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                 </div>
               </label>
 
-              <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#FAF7F2] border border-[#E6DDD1]">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={includeInstallFee}
-                    onChange={e => setIncludeInstallFee(e.target.checked)}
-                    className="accent-[#3B281A]"
-                  />
-                  <span className="font-semibold text-[#3B281A] flex items-center gap-1">
-                    <Wrench className="w-3.5 h-3.5" /> {t('Kèm phí lắp đặt KTV', 'Include Tech Install Fee')}
-                  </span>
-                </label>
-                {includeInstallFee && (
-                  <NumberInput
-                    min={0}
-                    value={effectiveInstallFee}
-                    onChange={v => setInstallFeeManual(Math.max(0, v))}
-                    className="w-28 px-2 py-1 rounded border border-[#D6BCA5] bg-white text-right font-bold text-[#3B281A]"
-                  />
-                )}
+              <div className="flex flex-col gap-1.5 p-2.5 rounded-xl bg-[#FAF7F2] border border-[#E6DDD1]">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={includeInstallFee}
+                      onChange={e => setIncludeInstallFee(e.target.checked)}
+                      className="accent-[#3B281A]"
+                    />
+                    <span className="font-semibold text-[#3B281A] flex items-center gap-1">
+                      <Wrench className="w-3.5 h-3.5 text-purple-700" /> {t('Kèm phí lắp đặt theo sản phẩm', 'Include Product Install Fee')}
+                    </span>
+                  </label>
+                  {includeInstallFee && (
+                    <NumberInput
+                      min={0}
+                      value={effectiveInstallFee}
+                      onChange={v => setInstallFeeManual(Math.max(0, v))}
+                      className="w-28 px-2 py-1 rounded border border-[#D6BCA5] bg-white text-right font-bold text-[#3B281A]"
+                    />
+                  )}
+                </div>
+                <div className={`text-[10px] ${evaluation.zone !== 'HCM' ? 'text-amber-800 font-semibold' : 'text-[#6e5543]'}`}>
+                  {evaluation.zone !== 'HCM'
+                    ? t('Lưu ý: Theo biểu phí, khu vực ngoài TP.HCM không hỗ trợ lắp đặt.', 'Note: Installation is not supported outside HCMC per tariff policy.')
+                    : t('Tính theo Biểu phí lắp đặt từng sản phẩm (50k / 100k — thay thế phụ cấp KTV).', 'Calculated from per-product customer installation tariff (replaces KTV allowance).')}
+                </div>
               </div>
 
               <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#FAF7F2] border border-[#E6DDD1]">
+                <div>
+                  <div className="font-semibold text-[#3B281A]">{t('Giá trị đơn hàng (VNĐ):', 'Order Value (VND):')}</div>
+                  <div className="text-[10px] text-[#6e5543]">{t('Check mức 20tr / 30tr / ≥50tr tại HCM', 'Check 20M / 30M / ≥50M HCMC tiers')}</div>
+                </div>
+                <NumberInput
+                  min={0}
+                  value={effectiveOrderValue}
+                  onChange={v => setOrderValueManual(Math.max(0, v))}
+                  className="w-32 px-2 py-1 rounded border border-[#D6BCA5] bg-white text-right font-bold text-[#3B281A]"
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#FAF7F2] border border-[#E6DDD1] sm:col-span-2">
                 <span className="font-semibold text-[#3B281A]">{t('Làm tròn báo giá:', 'Quote Rounding:')}</span>
                 <select
                   value={rounding}
@@ -990,9 +1080,9 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                     {fmtVnd(activeOption.shippingCost + (includeInstallFee ? effectiveInstallFee : 0))}
                   </div>
                   <div className="text-[11px] text-[#D6BCA5] mt-1">
-                    {t('Phí ship:', 'Shipping:')} <strong>{fmtVnd(activeOption.shippingCost)}</strong>
+                    {t('Phí ship 3PL:', '3PL Shipping:')} <strong>{fmtVnd(activeOption.shippingCost)}</strong>
                     {includeInstallFee && effectiveInstallFee > 0 && (
-                      <> + {t('Lắp đặt:', 'Install:')} <strong>{fmtVnd(effectiveInstallFee)}</strong></>
+                      <> + {t('Lắp đặt theo SP:', 'Product Install:')} <strong>{fmtVnd(effectiveInstallFee)}</strong></>
                     )}
                     {' • '}
                     {activeOption.breakdownText}
@@ -1035,6 +1125,61 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
               </>
             )}
           </div>
+
+          {/* Customer Tariff Summary Card (Biểu phí cơ bản & theo Giá trị ĐH) */}
+          {evaluation.summary.items.length > 0 && (
+            <div className="bg-white rounded-2xl border border-[#E6DDD1] p-4 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="font-bold text-[#3B281A] flex items-center gap-1.5">
+                  <Wrench className="w-4 h-4 text-purple-700" />
+                  {t('Biểu phí Khách hàng theo SP & Giá trị ĐH', 'Customer Product & Order-Value Tariff')}
+                </h4>
+                <span className="px-2 py-0.5 rounded-full bg-[#F8F4EC] border border-[#D6BCA5] text-[10px] font-semibold text-[#6e5543]">
+                  {tariffConfig.orderValuePolicy?.updatedLabel || 'Update 5/8/2026'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div className="p-2.5 rounded-xl bg-[#FAF7F2] border border-[#E6DDD1]">
+                  <div className="text-[10px] text-[#6e5543]">{t('Phí ship Biểu phí cơ bản', 'Basic Tariff Ship Fee')}</div>
+                  <div className="text-sm font-extrabold text-[#224B85] mt-0.5">
+                    {evaluation.summary.totalCustomerShipFee > 0 ? fmtVnd(evaluation.summary.totalCustomerShipFee) : t('Chưa định giá SP', 'Not mapped')}
+                  </div>
+                  {evaluation.summary.hasPerOrderShipRule && (
+                    <div className="text-[10px] text-[#6e5543]">{t('Đã gộp phụ kiện/gối tính theo đơn', 'Includes per-order accessories rate')}</div>
+                  )}
+                </div>
+
+                <div className="p-2.5 rounded-xl bg-[#FAF7F2] border border-[#E6DDD1]">
+                  <div className="text-[10px] text-[#6e5543]">{t('Phí lắp đặt theo SP', 'Product Install Fee')}</div>
+                  <div className={`text-sm font-extrabold mt-0.5 ${evaluation.zone !== 'HCM' ? 'text-amber-800' : 'text-purple-800'}`}>
+                    {evaluation.zone !== 'HCM'
+                      ? t('Không hỗ trợ', 'Not supported')
+                      : fmtVnd(effectiveInstallFee)}
+                  </div>
+                  <div className="text-[10px] text-[#6e5543]">
+                    {evaluation.zone === 'HCM'
+                      ? t('Thay thế mục phụ cấp KTV cũ', 'Replaces old KTV allowance')
+                      : t('Khu vực ngoài TP.HCM', 'Outside HCMC')}
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-2.5 rounded-xl bg-blue-50/70 border border-blue-200 space-y-1">
+                <div className="font-bold text-[#224B85]">{orderValuePolicyEval.tierLabel}</div>
+                <div className="flex flex-wrap justify-between gap-1 text-[11px]">
+                  <span className="text-[#6e5543]">{t('Vận chuyển:', 'Shipping:')}</span>
+                  <strong className="text-[#3B281A] text-right">{orderValuePolicyEval.shipPolicyText}</strong>
+                </div>
+                <div className="flex flex-wrap justify-between gap-1 text-[11px]">
+                  <span className="text-[#6e5543]">{t('Lắp đặt:', 'Installation:')}</span>
+                  <strong className={`text-right ${orderValuePolicyEval.installSupported ? 'text-purple-800' : 'text-amber-800'}`}>
+                    {orderValuePolicyEval.installPolicyText}
+                  </strong>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* All Eligible Options Ranked */}
           <div className="bg-white rounded-2xl border border-[#E6DDD1] p-4 space-y-3">

@@ -159,6 +159,27 @@ export function buildGoogleMapsDirectionsUrl(warehouseCode: string, destinationA
   return `https://www.google.com/maps/dir/?${params.toString()}`;
 }
 
+export type CustomerFeeScope = 'PER_ITEM' | 'PER_ORDER';
+
+export interface CustomerProductFeeRule {
+  id: string;
+  category: string;
+  label: string;
+  matchPatterns: string[];
+  excludePatterns?: string[];
+  shipFee: number;
+  installFee: number;
+  scope: CustomerFeeScope;
+  note?: string;
+}
+
+export interface OrderValueFeePolicy {
+  hcmFreeMinVnd: number;
+  hcmTier30To50FeeVnd: number;
+  hcmTier20To30FeeVnd: number;
+  updatedLabel: string;
+}
+
 export interface QuoteItemInput {
   id: string;
   barcode: string;
@@ -171,6 +192,9 @@ export interface QuoteItemInput {
   h_cm: number;
   retail_price?: number;
   install_fee_unit?: number;
+  customer_ship_fee_unit?: number;
+  customer_ship_scope?: CustomerFeeScope;
+  matched_fee_rule?: string;
   stock_3001?: number;
   stock_9005?: number;
   stock_1001?: number;
@@ -223,6 +247,8 @@ export interface CartMetricsSummary {
   requiresTwoKtv: boolean;
   totalGoodsValue: number;
   totalInstallFee: number;
+  totalCustomerShipFee: number;
+  hasPerOrderShipRule: boolean;
   highValueSagawaNotice: boolean;
 }
 
@@ -238,6 +264,9 @@ export function computeCartMetrics(rawItems: QuoteItemInput[]): CartMetricsSumma
   let hasHeavySingleItem = false;
   let totalGoodsValue = 0;
   let totalInstallFee = 0;
+  let perItemCustomerShipTotal = 0;
+  let perOrderCustomerShipMax = 0;
+  let hasPerOrderShipRule = false;
 
   const items: QuoteItemMetrics[] = rawItems.map(it => {
     const qty = Math.max(1, Number(it.qty) || 1);
@@ -268,6 +297,15 @@ export function computeCartMetrics(rawItems: QuoteItemInput[]): CartMetricsSumma
     if (actual >= 25) hasHeavySingleItem = true;
     totalGoodsValue += (Number(it.retail_price) || 0) * qty;
     totalInstallFee += (Number(it.install_fee_unit) || 0) * qty;
+    const custShipUnit = Math.max(0, Number(it.customer_ship_fee_unit) || 0);
+    if (custShipUnit > 0) {
+      if (it.customer_ship_scope === 'PER_ORDER') {
+        hasPerOrderShipRule = true;
+        if (custShipUnit > perOrderCustomerShipMax) perOrderCustomerShipMax = custShipUnit;
+      } else {
+        perItemCustomerShipTotal += custShipUnit * qty;
+      }
+    }
 
     return {
       ...it,
@@ -302,6 +340,8 @@ export function computeCartMetrics(rawItems: QuoteItemInput[]): CartMetricsSumma
     requiresTwoKtv: hasHeavySingleItem || totalActualWeightKg >= 25,
     totalGoodsValue,
     totalInstallFee,
+    totalCustomerShipFee: perItemCustomerShipTotal + perOrderCustomerShipMax,
+    hasPerOrderShipRule,
     highValueSagawaNotice: totalGoodsValue > 20_000_000,
   };
 }
@@ -312,7 +352,7 @@ export interface KmTier {
   perKm?: number; // rate per additional km inside this band
 }
 
-export type VehicleCategory = 'BIKE' | 'TRICYCLE' | 'VAN' | 'TRUCK';
+export type VehicleCategory = 'BIKE' | 'VAN' | 'TRUCK';
 export type CarrierBrand = 'Ahamove' | 'Xanh SM' | 'Sagawa' | '247 Express' | 'Toàn Nhất Logistics';
 
 export interface VehicleTariff {
@@ -361,7 +401,81 @@ export interface ShippingConfig {
     SUB_REGIONAL: FreightZoneTariff;
     CROSS_REGIONAL: FreightZoneTariff;
   };
+  customerProductFees: CustomerProductFeeRule[];
+  orderValuePolicy: OrderValueFeePolicy;
 }
+
+export const DEFAULT_CUSTOMER_PRODUCT_FEES: CustomerProductFeeRule[] = [
+  // Chair
+  { id: 'chair_raima', category: 'Chair', label: 'RAIMA CHAIR', matchPatterns: ['raima'], shipFee: 100000, installFee: 50000, scope: 'PER_ITEM' },
+  { id: 'chair_sunim', category: 'Chair', label: 'SUNIM CHAIR', matchPatterns: ['sunim'], shipFee: 100000, installFee: 50000, scope: 'PER_ITEM' },
+  { id: 'chair_welin', category: 'Chair', label: 'WELIN CHAIR', matchPatterns: ['welin chair', 'ghế welin'], shipFee: 100000, installFee: 50000, scope: 'PER_ITEM' },
+  { id: 'chair_noma', category: 'Chair', label: 'NOMA CHAIR', matchPatterns: ['noma chair', 'ghế noma'], shipFee: 100000, installFee: 50000, scope: 'PER_ITEM', note: 'Update 5/8/2026' },
+  // Dining table
+  { id: 'table_stillie', category: 'Dining table', label: 'STILLIE TABLE', matchPatterns: ['stillie'], shipFee: 250000, installFee: 100000, scope: 'PER_ITEM' },
+  { id: 'table_welin', category: 'Dining table', label: 'WELIN TABLE', matchPatterns: ['welin table', 'bàn welin'], shipFee: 250000, installFee: 100000, scope: 'PER_ITEM' },
+  { id: 'table_noma_dining', category: 'Dining table', label: 'NOMA LAZY SUSAN DINING TABLE', matchPatterns: ['noma lazy susan', 'bàn ăn tròn xoay noma'], shipFee: 250000, installFee: 100000, scope: 'PER_ITEM', note: 'Update 5/8/2026' },
+  // Desk
+  { id: 'desk_jomo', category: 'Desk', label: 'JOMO DESK', matchPatterns: ['jomo'], shipFee: 150000, installFee: 100000, scope: 'PER_ITEM', note: 'Update 5/8/2026' },
+  { id: 'desk_orini', category: 'Desk', label: 'ORINI DESK', matchPatterns: ['orini'], shipFee: 150000, installFee: 100000, scope: 'PER_ITEM', note: 'Update 5/8/2026' },
+  // Shelves
+  { id: 'shelf_keepsake_2', category: 'Shelves', label: 'KEEPSAKE SHELVE 2', matchPatterns: ['keepsake shelf 2', 'keepsake shelve 2', 'kệ keepsake 2'], shipFee: 150000, installFee: 100000, scope: 'PER_ITEM' },
+  { id: 'shelf_keepsake_3', category: 'Shelves', label: 'KEEPSAKE SHELVE 3', matchPatterns: ['keepsake shelf 3', 'keepsake shelve 3', 'kệ keepsake 3'], shipFee: 150000, installFee: 100000, scope: 'PER_ITEM' },
+  { id: 'shelf_keepsake_5', category: 'Shelves', label: 'KEEPSAKE SHELVE 5', matchPatterns: ['keepsake shelf 5', 'keepsake shelve 5', 'kệ keepsake 5'], shipFee: 200000, installFee: 100000, scope: 'PER_ITEM' },
+  { id: 'shelf_welin_3', category: 'Shelves', label: 'WELIN SHELVE 3', matchPatterns: ['welin shelf 3', 'welin shelve 3', 'kệ welin 3'], shipFee: 150000, installFee: 100000, scope: 'PER_ITEM' },
+  { id: 'shelf_welin_5', category: 'Shelves', label: 'WELIN SHELVE 5', matchPatterns: ['welin shelf 5', 'welin shelve 5', 'kệ welin 5'], shipFee: 200000, installFee: 100000, scope: 'PER_ITEM' },
+  { id: 'shelf_claro', category: 'Shelves', label: 'CLARO SHELF', matchPatterns: ['claro'], shipFee: 150000, installFee: 100000, scope: 'PER_ITEM', note: 'Update 5/8/2026' },
+  { id: 'shelf_stelo', category: 'Shelves', label: 'STELO SIDE TABLE / SHELF', matchPatterns: ['stelo'], shipFee: 150000, installFee: 100000, scope: 'PER_ITEM', note: 'Update 5/8/2026' },
+  // Sofa seats
+  { id: 'sofa_lilow', category: 'Sofa seats', label: 'LILOW SOFA', matchPatterns: ['lilow sofa', 'sofa lilow'], shipFee: 500000, installFee: 100000, scope: 'PER_ITEM' },
+  { id: 'sofa_murest', category: 'Sofa seats', label: 'MUREST SOFA', matchPatterns: ['murest sofa', 'sofa murest'], shipFee: 500000, installFee: 100000, scope: 'PER_ITEM' },
+  { id: 'sofa_nelia', category: 'Sofa seats', label: 'NELIA SOFA', matchPatterns: ['nelia sofa', 'sofa nelia', 'sofanelia'], shipFee: 500000, installFee: 100000, scope: 'PER_ITEM' },
+  // Sofa table
+  { id: 'table_cherish', category: 'Sofa table', label: 'CHERISH TABLE', matchPatterns: ['cherish'], shipFee: 150000, installFee: 100000, scope: 'PER_ITEM' },
+  { id: 'table_pourin', category: 'Sofa table', label: 'POURIN TABLE', matchPatterns: ['pourin round table', 'pourin table', 'bàn tròn pourin'], shipFee: 150000, installFee: 100000, scope: 'PER_ITEM' },
+  // Stool
+  { id: 'stool_pourin', category: 'Stool', label: 'POURIN STOOL', matchPatterns: ['pourin stool', 'đôn pourin'], shipFee: 100000, installFee: 50000, scope: 'PER_ITEM' },
+  // Wall shelf
+  { id: 'wall_nolyn', category: 'Wall shelf', label: 'KỆ TREO NOLYN', matchPatterns: ['nolyn'], shipFee: 35000, installFee: 50000, scope: 'PER_ITEM' },
+  { id: 'wall_keepsake_1', category: 'Wall shelf', label: 'KEEPSAKE SHELVE 1', matchPatterns: ['keepsake shelf 1', 'keepsake shelve 1', 'kệ keepsake 1'], shipFee: 100000, installFee: 50000, scope: 'PER_ITEM' },
+  // Ottoman
+  { id: 'ottoman_brezee', category: 'Ottoman', label: 'BREZEE OTTOMAN', matchPatterns: ['brezee'], shipFee: 100000, installFee: 0, scope: 'PER_ITEM' },
+  { id: 'ottoman_lilow', category: 'Ottoman', label: 'LILOW OTTOMAN', matchPatterns: ['lilow ottoman', 'đôn lilow'], shipFee: 100000, installFee: 50000, scope: 'PER_ITEM' },
+  { id: 'ottoman_murest', category: 'Ottoman', label: 'MUREST OTTOMAN', matchPatterns: ['murest ottoman', 'đôn murest'], shipFee: 100000, installFee: 50000, scope: 'PER_ITEM' },
+  // Armchair
+  { id: 'armchair_lilow', category: 'Armchair', label: 'LILOW ARMCHAIR', matchPatterns: ['lilow armchair', 'ghế bành lilow'], shipFee: 300000, installFee: 100000, scope: 'PER_ITEM' },
+  { id: 'armchair_murest', category: 'Armchair', label: 'MUREST ARMCHAIR', matchPatterns: ['murest armchair', 'ghế bành murest'], shipFee: 300000, installFee: 100000, scope: 'PER_ITEM' },
+  // Mirrors
+  { id: 'mirror_bethere', category: 'Full Body Mirror', label: 'BE THERE MIRROR', matchPatterns: ['be-there', 'be there'], shipFee: 100000, installFee: 100000, scope: 'PER_ITEM' },
+  { id: 'mirror_cherin', category: 'Half Body Mirror', label: 'CHERIN MIRROR', matchPatterns: ['cherin'], shipFee: 100000, installFee: 100000, scope: 'PER_ITEM' },
+  { id: 'mirror_deary', category: 'Half Body Mirror', label: 'DEARY MIRROR', matchPatterns: ['deary mirror', 'gương deary'], excludePatterns: ['card', 'thiệp'], shipFee: 100000, installFee: 100000, scope: 'PER_ITEM' },
+  { id: 'mirror_whassup', category: 'Half Body Mirror', label: 'WHASSUP MIRROR', matchPatterns: ['whassup'], shipFee: 100000, installFee: 100000, scope: 'PER_ITEM' },
+  { id: 'mirror_wonder', category: 'Half Body Mirror', label: 'WONDER MIRROR', matchPatterns: ['wonder mirror', 'gương wonder'], shipFee: 100000, installFee: 100000, scope: 'PER_ITEM' },
+  // Utility Items (Per Order)
+  { id: 'util_always_on', category: 'Utility Items', label: 'ALWAYS-ON TISSUE BOX', matchPatterns: ['always-on', 'always on'], shipFee: 40000, installFee: 0, scope: 'PER_ORDER' },
+  { id: 'util_five_day', category: 'Utility Items', label: 'FIVE-DAY WALL HOOK', matchPatterns: ['five-day'], shipFee: 40000, installFee: 0, scope: 'PER_ORDER' },
+  { id: 'util_little_wish', category: 'Utility Items', label: 'HŨ TĂM LITTLE-WISH', matchPatterns: ['little-wish', 'hũ tăm'], shipFee: 40000, installFee: 0, scope: 'PER_ORDER' },
+  { id: 'util_in_reach', category: 'Utility Items', label: 'IN-REACH TRAY', matchPatterns: ['in-reach'], shipFee: 40000, installFee: 0, scope: 'PER_ORDER' },
+  { id: 'util_maybe_one', category: 'Utility Items', label: 'MAYBE-ONE WALL TRAY', matchPatterns: ['maybe-one'], shipFee: 40000, installFee: 0, scope: 'PER_ORDER' },
+  { id: 'util_one_day', category: 'Utility Items', label: 'ONE-DAY WALL HOOK', matchPatterns: ['one-day'], shipFee: 40000, installFee: 0, scope: 'PER_ORDER' },
+  // Home Textile (Per Order)
+  { id: 'textile_cushion_inner', category: 'Home Textile', label: 'CUSHION INNER', matchPatterns: ['cushion inner', 'ruột gối'], shipFee: 40000, installFee: 0, scope: 'PER_ORDER' },
+  { id: 'textile_dozy_cover', category: 'Home Textile', label: 'DOZY CUSHION COVER', matchPatterns: ['dozy cushion', 'vỏ gối trang trí dozy'], shipFee: 40000, installFee: 0, scope: 'PER_ORDER' },
+  { id: 'textile_allin', category: 'Home Textile', label: 'ALLIN MULTI-PURPOSE BAG', matchPatterns: ['allin'], shipFee: 20000, installFee: 0, scope: 'PER_ORDER', note: 'Update 5/8/2026' },
+  { id: 'textile_nuggi', category: 'Home Textile', label: 'NUGGI FLOOR CUSHION', matchPatterns: ['nuggi'], shipFee: 30000, installFee: 0, scope: 'PER_ORDER', note: 'Update 5/8/2026' },
+  // Lighting
+  { id: 'lamp_elia', category: 'Floor Lamp', label: 'ELIA LAMP', matchPatterns: ['elia lamp', 'đèn elia'], excludePatterns: ['empty box', 'hộp đèn', 'nelia'], shipFee: 200000, installFee: 0, scope: 'PER_ITEM' },
+  { id: 'lamp_livia', category: 'Floor Lamp', label: 'LIVIA LAMP', matchPatterns: ['livia lamp', 'đèn livia'], excludePatterns: ['empty box', 'hộp đèn'], shipFee: 200000, installFee: 0, scope: 'PER_ITEM' },
+  { id: 'lamp_solace', category: 'Floor Lamp', label: 'SOLACE LAMP', matchPatterns: ['solace lamp', 'đèn solace'], excludePatterns: ['empty box', 'hộp đèn'], shipFee: 200000, installFee: 0, scope: 'PER_ITEM' },
+  { id: 'lamp_lumee', category: 'Table Lamp', label: 'LUMEE LAMP', matchPatterns: ['lumee lamp', 'đèn lumee'], excludePatterns: ['empty box', 'hộp đèn'], shipFee: 150000, installFee: 0, scope: 'PER_ITEM' },
+];
+
+export const DEFAULT_ORDER_VALUE_POLICY: OrderValueFeePolicy = {
+  hcmFreeMinVnd: 50_000_000,
+  hcmTier30To50FeeVnd: 800_000,
+  hcmTier20To30FeeVnd: 500_000,
+  updatedLabel: 'Update 5/8/2026',
+};
 
 export const DEFAULT_SHIPPING_CONFIG: ShippingConfig = {
   vehicles: [
@@ -461,24 +575,6 @@ export const DEFAULT_SHIPPING_CONFIG: ShippingConfig = {
         { upToKm: null, perKm: 5400 },
       ],
       bulkyBikeSurchargeMode: 'AHAMOVE_EXCEL',
-    },
-    {
-      id: 'aha_bagac',
-      carrier: 'Ahamove',
-      name: 'Ahamove Xe Ba Gác',
-      category: 'TRICYCLE',
-      maxWeightKg: 300,
-      maxCbm: 2.0,
-      bayDimsCm: [150, 120, 120],
-      rushHourBanned: false,
-      allowMultiVehicle: true,
-      loadingHelperFee: 70000,
-      note: 'Rẻ cho đồ dài ≤ 150 cm; lưu ý một số tuyến đường Q.1 / trung tâm cấm xe ba gác.',
-      kmTiers: [
-        { upToKm: 2, flat: 90000 },
-        { upToKm: 10, perKm: 11000 },
-        { upToKm: null, perKm: 9000 },
-      ],
     },
     {
       id: 'xsm_van',
@@ -635,6 +731,8 @@ export const DEFAULT_SHIPPING_CONFIG: ShippingConfig = {
     SUB_REGIONAL: { perCbm: 650000, pickupFlat: 550000, minCbm: 1.0 },
     CROSS_REGIONAL: { perCbm: 800000, pickupFlat: 550000, minCbm: 1.0 },
   },
+  customerProductFees: DEFAULT_CUSTOMER_PRODUCT_FEES,
+  orderValuePolicy: DEFAULT_ORDER_VALUE_POLICY,
 };
 
 export function mergeShippingConfig(override?: Partial<ShippingConfig> | null): ShippingConfig {
@@ -643,6 +741,12 @@ export function mergeShippingConfig(override?: Partial<ShippingConfig> | null): 
   if (Array.isArray(override.vehicles)) {
     for (const v of override.vehicles) {
       if (v && v.id) overrideMap.set(v.id, v);
+    }
+  }
+  const feeOverrideMap = new Map<string, Partial<CustomerProductFeeRule>>();
+  if (Array.isArray(override.customerProductFees)) {
+    for (const r of override.customerProductFees) {
+      if (r && r.id) feeOverrideMap.set(r.id, r);
     }
   }
   return {
@@ -673,6 +777,116 @@ export function mergeShippingConfig(override?: Partial<ShippingConfig> | null): 
       SUB_REGIONAL: { ...DEFAULT_SHIPPING_CONFIG.freightRates.SUB_REGIONAL, ...(override.freightRates?.SUB_REGIONAL || {}) },
       CROSS_REGIONAL: { ...DEFAULT_SHIPPING_CONFIG.freightRates.CROSS_REGIONAL, ...(override.freightRates?.CROSS_REGIONAL || {}) },
     },
+    customerProductFees: DEFAULT_CUSTOMER_PRODUCT_FEES.map(base => {
+      const ov = feeOverrideMap.get(base.id);
+      if (!ov) return base;
+      return {
+        ...base,
+        shipFee: ov.shipFee !== undefined ? Math.max(0, Number(ov.shipFee) || 0) : base.shipFee,
+        installFee: ov.installFee !== undefined ? Math.max(0, Number(ov.installFee) || 0) : base.installFee,
+        scope: ov.scope === 'PER_ORDER' || ov.scope === 'PER_ITEM' ? ov.scope : base.scope,
+      };
+    }),
+    orderValuePolicy: {
+      ...DEFAULT_ORDER_VALUE_POLICY,
+      ...(override.orderValuePolicy || {}),
+    },
+  };
+}
+
+export function resolveCustomerProductFee(
+  nameVn?: string,
+  nameEn?: string,
+  config: ShippingConfig = DEFAULT_SHIPPING_CONFIG
+): CustomerProductFeeRule | null {
+  const haystack = `${nameVn || ''} ${nameEn || ''}`.toLowerCase().replace(/\s+/g, ' ').trim();
+  if (!haystack) return null;
+  const rules = config.customerProductFees || DEFAULT_CUSTOMER_PRODUCT_FEES;
+  for (const rule of rules) {
+    if (rule.excludePatterns?.some(ex => haystack.includes(ex.toLowerCase()))) continue;
+    if (rule.matchPatterns.some(pat => haystack.includes(pat.toLowerCase()))) {
+      return rule;
+    }
+  }
+  return null;
+}
+
+export interface OrderValuePolicyEvaluation {
+  isHcm: boolean;
+  tierLabel: string;
+  shipPolicyText: string;
+  installPolicyText: string;
+  installSupported: boolean;
+  recommendedCustomerShipFee: number | null;
+}
+
+export function evaluateOrderValuePolicy(
+  zone: DeliveryZone,
+  orderValueVnd: number,
+  basicCustomerShipFee: number,
+  totalInstallFee: number,
+  policy: OrderValueFeePolicy = DEFAULT_ORDER_VALUE_POLICY,
+  lang: 'vi' | 'en' = 'vi'
+): OrderValuePolicyEvaluation {
+  const isEn = lang === 'en';
+  const val = Math.max(0, Number(orderValueVnd) || 0);
+  if (zone !== 'HCM') {
+    return {
+      isHcm: false,
+      tierLabel: isEn ? 'Other Regions (Outside HCMC)' : 'Khu vực khác',
+      shipPolicyText: isEn ? 'Staff contacts customer to quote shipping fee' : 'Nhân viên liên hệ báo phí',
+      installPolicyText: isEn ? 'Installation not supported' : 'Không hỗ trợ lắp đặt',
+      installSupported: false,
+      recommendedCustomerShipFee: null,
+    };
+  }
+  const installText = totalInstallFee > 0
+    ? (isEn
+        ? `Per product rate: ${Math.round(totalInstallFee).toLocaleString('en-US')} VND (staff confirms)`
+        : `Theo biểu phí cơ bản: ${Math.round(totalInstallFee).toLocaleString('vi-VN')} đ (NV liên hệ báo phí)`)
+    : (isEn ? 'Per basic tariff, staff confirms fee' : 'Theo biểu phí cơ bản, nhân viên liên hệ báo phí');
+
+  if (val >= policy.hcmFreeMinVnd) {
+    return {
+      isHcm: true,
+      tierLabel: isEn ? 'HCMC (Old) · Order ≥ 50M' : 'Hồ Chí Minh (cũ) · Đơn từ 50 tr',
+      shipPolicyText: isEn ? 'Free Shipping (0 VND)' : 'Miễn phí (0 đ)',
+      installPolicyText: installText,
+      installSupported: true,
+      recommendedCustomerShipFee: 0,
+    };
+  }
+  if (val >= 30_000_000) {
+    return {
+      isHcm: true,
+      tierLabel: isEn ? 'HCMC (Old) · 30M – <50M' : 'Hồ Chí Minh (cũ) · Từ 30 tr – dưới 50 tr',
+      shipPolicyText: isEn ? `${policy.hcmTier30To50FeeVnd.toLocaleString('en-US')} VND` : `${policy.hcmTier30To50FeeVnd.toLocaleString('vi-VN')} đ`,
+      installPolicyText: installText,
+      installSupported: true,
+      recommendedCustomerShipFee: policy.hcmTier30To50FeeVnd,
+    };
+  }
+  if (val >= 20_000_000) {
+    return {
+      isHcm: true,
+      tierLabel: isEn ? 'HCMC (Old) · 20M – <30M' : 'Hồ Chí Minh (cũ) · Từ 20 tr – dưới 30 tr',
+      shipPolicyText: isEn ? `${policy.hcmTier20To30FeeVnd.toLocaleString('en-US')} VND` : `${policy.hcmTier20To30FeeVnd.toLocaleString('vi-VN')} đ`,
+      installPolicyText: installText,
+      installSupported: true,
+      recommendedCustomerShipFee: policy.hcmTier20To30FeeVnd,
+    };
+  }
+  return {
+    isHcm: true,
+    tierLabel: isEn ? 'HCMC (Old) · Under 20M' : 'Hồ Chí Minh (cũ) · Dưới 20 tr',
+    shipPolicyText: basicCustomerShipFee > 0
+      ? (isEn
+          ? `Per basic tariff: ${Math.round(basicCustomerShipFee).toLocaleString('en-US')} VND (staff confirms)`
+          : `Theo biểu phí cơ bản: ${Math.round(basicCustomerShipFee).toLocaleString('vi-VN')} đ (NV liên hệ báo phí)`)
+      : (isEn ? 'Per basic tariff, staff confirms fee' : 'Theo biểu phí cơ bản, nhân viên liên hệ báo phí'),
+    installPolicyText: installText,
+    installSupported: true,
+    recommendedCustomerShipFee: basicCustomerShipFee > 0 ? basicCustomerShipFee : null,
   };
 }
 
@@ -717,7 +931,7 @@ export function applyRounding(amount: number, mode: RoundingMode): number {
 export interface EvaluatedShippingOption {
   id: string;
   carrier: CarrierBrand;
-  serviceType: 'BIKE' | 'TRICYCLE' | 'VAN' | 'TRUCK' | 'SAGAWA' | 'EXPRESS' | 'FREIGHT';
+  serviceType: 'BIKE' | 'VAN' | 'TRUCK' | 'SAGAWA' | 'EXPRESS' | 'FREIGHT';
   name: string;
   dispatchCarrierValue: string; // maps to benom Orders CARRIER_OPTIONS
   eligible: boolean;
@@ -1192,7 +1406,7 @@ export function formatCustomerQuoteText(params: {
 
   const installCost = params.includeInstallFee ? Math.max(0, Number(params.installFeeOverride) || 0) : 0;
   if (installCost > 0) {
-    lines.push(isEn ? `Estimated installation fee: ${fmt(installCost)}` : `Phí lắp đặt dự kiến: ${fmt(installCost)}`);
+    lines.push(isEn ? `Product installation fee: ${fmt(installCost)}` : `Phí lắp đặt theo sản phẩm: ${fmt(installCost)}`);
     lines.push(isEn ? `Total: ${fmt(params.option.shippingCost + installCost)}` : `Tổng cộng: ${fmt(params.option.shippingCost + installCost)}`);
   }
   return lines.join('\n');

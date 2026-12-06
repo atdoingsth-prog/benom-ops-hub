@@ -76,6 +76,28 @@ export default function TariffSettingsModal({ config, onSaved, onClose, onToast 
     }));
   };
 
+  const updateProductFee = (ruleId: string, field: 'shipFee' | 'installFee', val: number) => {
+    setDraft(prev => ({
+      ...prev,
+      customerProductFees: (prev.customerProductFees || []).map(r =>
+        r.id === ruleId ? { ...r, [field]: Math.max(0, val) } : r
+      ),
+    }));
+  };
+
+  const updateOrderPolicy = (
+    field: 'hcmFreeMinVnd' | 'hcmTier30To50FeeVnd' | 'hcmTier20To30FeeVnd',
+    val: number
+  ) => {
+    setDraft(prev => ({
+      ...prev,
+      orderValuePolicy: {
+        ...prev.orderValuePolicy,
+        [field]: Math.max(0, val),
+      },
+    }));
+  };
+
   const handleSave = async () => {
     setSaving(true);
     try {
@@ -277,6 +299,85 @@ export default function TariffSettingsModal({ config, onSaved, onClose, onToast 
                   </label>
                 </div>
               ))}
+            </div>
+          </div>
+
+          {/* Customer Product Basic Fee & Order-Value Policy (Update 5/8/2026) */}
+          <div className="space-y-3">
+            <h4 className="font-bold text-[#3B281A]">
+              {t('5. Biểu phí Khách hàng theo Sản phẩm & Giá trị Đơn hàng (Update 5/8/2026)', '5. Customer Product & Order-Value Fee Schedule (Update 5/8/2026)')}
+            </h4>
+
+            <div className="grid sm:grid-cols-3 gap-3">
+              <label className="border border-[#E6DDD1] rounded-xl p-3 bg-[#FAF7F2] block">
+                <span className="text-[10px] text-[#6e5543]">{t('TP.HCM: Miễn phí ship từ giá trị ĐH (VNĐ)', 'HCMC: Free Ship threshold (VND)')}</span>
+                <NumberInput
+                  min={0}
+                  value={draft.orderValuePolicy?.hcmFreeMinVnd ?? 50000000}
+                  onChange={v => updateOrderPolicy('hcmFreeMinVnd', v)}
+                  className="w-full mt-1 px-2 py-1 rounded border border-[#D6BCA5] bg-white text-right font-semibold text-[#3B281A]"
+                />
+              </label>
+              <label className="border border-[#E6DDD1] rounded-xl p-3 bg-[#FAF7F2] block">
+                <span className="text-[10px] text-[#6e5543]">{t('TP.HCM: ĐH 30 tr – < 50 tr (Phí ship)', 'HCMC: 30M – <50M Ship Fee')}</span>
+                <NumberInput
+                  min={0}
+                  value={draft.orderValuePolicy?.hcmTier30To50FeeVnd ?? 800000}
+                  onChange={v => updateOrderPolicy('hcmTier30To50FeeVnd', v)}
+                  className="w-full mt-1 px-2 py-1 rounded border border-[#D6BCA5] bg-white text-right font-semibold text-[#3B281A]"
+                />
+              </label>
+              <label className="border border-[#E6DDD1] rounded-xl p-3 bg-[#FAF7F2] block">
+                <span className="text-[10px] text-[#6e5543]">{t('TP.HCM: ĐH 20 tr – < 30 tr (Phí ship)', 'HCMC: 20M – <30M Ship Fee')}</span>
+                <NumberInput
+                  min={0}
+                  value={draft.orderValuePolicy?.hcmTier20To30FeeVnd ?? 500000}
+                  onChange={v => updateOrderPolicy('hcmTier20To30FeeVnd', v)}
+                  className="w-full mt-1 px-2 py-1 rounded border border-[#D6BCA5] bg-white text-right font-semibold text-[#3B281A]"
+                />
+              </label>
+            </div>
+
+            <div className="overflow-x-auto max-h-72 border border-[#E6DDD1] rounded-xl">
+              <table className="w-full text-left">
+                <thead className="bg-[#EFE7DC] text-[11px] text-[#3B281A] sticky top-0">
+                  <tr>
+                    <th className="p-2">{t('Nhóm', 'Group')}</th>
+                    <th className="p-2">{t('Sản phẩm', 'Product')}</th>
+                    <th className="p-2 text-right">{t('Chi phí vận chuyển', 'Shipping Fee')}</th>
+                    <th className="p-2 text-right">{t('Chi phí lắp đặt', 'Install Fee')}</th>
+                    <th className="p-2">{t('Đơn vị tính', 'Unit Scope')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EFE7DC]">
+                  {(draft.customerProductFees || []).map(rule => (
+                    <tr key={rule.id} className="hover:bg-[#FAF7F2]">
+                      <td className="p-2 text-[11px] text-[#6e5543]">{rule.category}</td>
+                      <td className="p-2 font-semibold text-[#3B281A]">{rule.label}</td>
+                      <td className="p-1.5 text-right">
+                        <NumberInput
+                          min={0}
+                          value={rule.shipFee}
+                          onChange={v => updateProductFee(rule.id, 'shipFee', v)}
+                          className="w-28 px-2 py-1 rounded border border-[#D6BCA5] text-right font-semibold text-[#224B85]"
+                        />
+                      </td>
+                      <td className="p-1.5 text-right">
+                        <NumberInput
+                          min={0}
+                          value={rule.installFee}
+                          onChange={v => updateProductFee(rule.id, 'installFee', v)}
+                          className="w-28 px-2 py-1 rounded border border-[#D6BCA5] text-right font-semibold text-purple-800"
+                        />
+                      </td>
+                      <td className="p-2 text-[11px] text-[#6e5543]">
+                        {rule.scope === 'PER_ORDER' ? t('Trên 1 đơn hàng', 'Per Order') : t('Trên 1 sản phẩm', 'Per Item')}
+                        {rule.note ? ` · ${rule.note}` : ''}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
         </div>
