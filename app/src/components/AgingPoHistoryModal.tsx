@@ -11,6 +11,7 @@ interface Props {
   reportMonth: string;
   onClose: () => void;
   onToast?: (msg: string, tone?: 'ok' | 'err') => void;
+  onOpenMaster?: (barcode: string) => void;
 }
 
 type HistoryTab = 'all' | 'receipts' | 'internal_pos' | 'erp_monthly' | 'slips';
@@ -29,7 +30,7 @@ function fmtShortYm(ym: string) {
   return `T${ym.slice(4, 6)}/${ym.slice(2, 4)}`;
 }
 
-export default function AgingPoHistoryModal({ item, reportMonth, onClose }: Props) {
+export default function AgingPoHistoryModal({ item, reportMonth, onClose, onOpenMaster }: Props) {
   const { t, pName } = useI18n();
   const [scopeStore, setScopeStore] = useState<'ITEM' | 'ALL'>('ALL');
   const [activeTab, setActiveTab] = useState<HistoryTab>('all');
@@ -164,6 +165,18 @@ export default function AgingPoHistoryModal({ item, reportMonth, onClose }: Prop
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {onOpenMaster && item?.barcode && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenMaster(item.barcode);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-[#F8F4EC] text-[#3B281A] hover:bg-white text-[11px] font-bold cursor-pointer"
+              >
+                {t('Mở Master Data →', 'Master Data →')}
+              </button>
+            )}
             {(item?.store_code === '3001' || item?.store_code === '9005') && (
               <div className="inline-flex bg-[#2a1c12] p-0.5 rounded-lg border border-[#D6BCA5]/30 text-[11px]">
                 <button

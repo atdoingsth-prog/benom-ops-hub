@@ -706,7 +706,7 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_po_ref_nk ON purchase_orders(ref_nk_slip_no)`,
 ];
 
-const SCHEMA_VERSION = '2026-12-04-v1';
+const SCHEMA_VERSION = '2026-12-06-v1';
 
 // Shared Unicode-safe predicate for upholstered sofa line (Sofa + Ghế Bành) — max 2 stacking layers
 export function isSofaProduct(name) {
@@ -805,6 +805,36 @@ export async function initDb() {
     `ALTER TABLE warehouse_slip_items ADD COLUMN wh_cartons_req REAL DEFAULT 0`,
     `ALTER TABLE warehouse_slip_items ADD COLUMN wh_cartons_actual REAL`,
     `ALTER TABLE warehouse_slip_items ADD COLUMN part_counts_json TEXT DEFAULT ''`,
+    `ALTER TABLE products ADD COLUMN product_id TEXT DEFAULT ''`,
+    `ALTER TABLE products ADD COLUMN image_url TEXT DEFAULT ''`,
+    `ALTER TABLE products ADD COLUMN barcode_owner TEXT DEFAULT ''`,
+    `ALTER TABLE products ADD COLUMN version_en TEXT DEFAULT ''`,
+    `ALTER TABLE products ADD COLUMN version_vn TEXT DEFAULT ''`,
+    `ALTER TABLE products ADD COLUMN launching_time TEXT DEFAULT ''`,
+    `ALTER TABLE products ADD COLUMN sub_family TEXT DEFAULT ''`,
+    `ALTER TABLE products ADD COLUMN material TEXT DEFAULT ''`,
+    `ALTER TABLE products ADD COLUMN color TEXT DEFAULT ''`,
+    `ALTER TABLE products ADD COLUMN volume_ml REAL DEFAULT 0`,
+    `ALTER TABLE products ADD COLUMN description TEXT DEFAULT ''`,
+    `ALTER TABLE products ADD COLUMN moq REAL DEFAULT 0`,
+    `ALTER TABLE products ADD COLUMN packing_qty REAL DEFAULT 0`,
+    `ALTER TABLE products ADD COLUMN number_of_ctn REAL DEFAULT 0`,
+    `ALTER TABLE products ADD COLUMN gross_weight_g REAL DEFAULT 0`,
+    `ALTER TABLE products ADD COLUMN box_type TEXT DEFAULT ''`,
+    `ALTER TABLE products ADD COLUMN carton_artwork TEXT DEFAULT ''`,
+    `ALTER TABLE products ADD COLUMN has_label INTEGER DEFAULT 0`,
+    `ALTER TABLE products ADD COLUMN has_hangtag INTEGER DEFAULT 0`,
+    `ALTER TABLE products ADD COLUMN test_qc_report TEXT DEFAULT ''`,
+    `ALTER TABLE products ADD COLUMN compliance_notes TEXT DEFAULT ''`,
+    `ALTER TABLE products ADD COLUMN product_brief TEXT DEFAULT ''`,
+    `ALTER TABLE products ADD COLUMN product_photo_link TEXT DEFAULT ''`,
+    `ALTER TABLE products ADD COLUMN lifecycle_status TEXT DEFAULT ''`,
+    `ALTER TABLE products ADD COLUMN dev_progress_pct REAL DEFAULT 0`,
+    `ALTER TABLE products ADD COLUMN shelf_life TEXT DEFAULT ''`,
+    `ALTER TABLE products ADD COLUMN country TEXT DEFAULT ''`,
+    `ALTER TABLE products ADD COLUMN cbm_m3 REAL DEFAULT 0`,
+    `ALTER TABLE products ADD COLUMN product_type TEXT DEFAULT ''`,
+    `ALTER TABLE products ADD COLUMN pos_status TEXT DEFAULT ''`,
   ].map(alterSql => dbRun(alterSql).catch(() => { /* column already exists */ })));
   await Promise.all([
     `CREATE INDEX IF NOT EXISTS idx_product_guides_handle ON product_guides(handle)`,
@@ -815,6 +845,10 @@ export async function initDb() {
     `CREATE INDEX IF NOT EXISTS idx_slip_items_barcode ON warehouse_slip_items(barcode)`,
     `CREATE INDEX IF NOT EXISTS idx_po_items_barcode ON purchase_order_items(barcode)`,
     `CREATE INDEX IF NOT EXISTS idx_erp_barcode_month ON erp_snapshots(barcode, target_month DESC)`,
+    `CREATE INDEX IF NOT EXISTS idx_products_category ON products(category)`,
+    `CREATE INDEX IF NOT EXISTS idx_products_family ON products(product_family)`,
+    `CREATE INDEX IF NOT EXISTS idx_products_type ON products(product_type)`,
+    `CREATE INDEX IF NOT EXISTS idx_products_pos_status ON products(pos_status)`,
   ].map(idxSql => dbRun(idxSql).catch(() => {})));
 
   // Non-destructive packaging rules for multi-box (Stillie: 1 pcs = 2 boxes) & full-carton CBM (Raima: 2 pcs = 1 carton)

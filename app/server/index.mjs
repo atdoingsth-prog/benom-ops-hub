@@ -17,6 +17,7 @@ import {
   setAuthUserLoader, invalidateAuthCache
 } from './auth.mjs';
 import { isMailerConfigured, sendInviteEmail, sendTransactionalEmail } from './mailer.mjs';
+import { importMasterCsvRows } from './scripts/import_master_data_csv.mjs';
 
 setAuthUserLoader(id =>
   dbGet('SELECT id, email, full_name, role, department, active, password_hash FROM users WHERE id = ?', [id])
@@ -1624,9 +1625,129 @@ async function getGuideBarcodeMap() {
 }
 
 // ─── 2. MASTER DATA & GUIDES (PAGINATED + LEAN PROJECTION) ─────
+const MASTER_DROPDOWN_TAXONOMY = {
+  categories: [
+    'FURNITURE - Nội thất',
+    'LIGHTING - Đèn',
+    'HOME ACCESSORIES - Phụ kiện nhà ở',
+    'STATIONERY - Văn phòng phẩm',
+    'HOME TEXTILES - Sản phẩm vải',
+    'Khac',
+  ],
+  sub_families: [
+    'Sofas - Sofa',
+    'Armchairs - Ghế bành',
+    'Ottomans - Đôn',
+    'Sofa Tables - Bàn sofa',
+    'Shelves - Kệ',
+    'Cabinets - Tủ',
+    'Tables - Bàn',
+    'Chairs - Ghế',
+    'Fabric baskets - Túi vải',
+  ],
+  product_families: [
+    'LIVING ROOM FURNITURE - Nội thất phòng khách',
+    'STORAGE FURNITURE - Nội thất lưu trữ',
+    'TABLES & CHAIRS - Bàn & Ghế',
+    'FLOOR LAMPS - Đèn sàn',
+    'TABLE LAMPS - Đèn bàn',
+    'DECORATIONS - Đồ trang trí',
+    'MIRRORS - Gương',
+    'UTILITIES - Đồ gia dụng',
+    'ALTAR ITEMS - Đồ thờ cúng',
+    'CARDS - Thiệp',
+    'SEASONAL STATIONERY - Văn phòng phẩm theo mùa',
+    'CUSHIONS - Gối & Vỏ gối',
+    'STORAGE - Lưu trữ bằng vải',
+    'FUROSHIKI - Khăn gói quà Furoshiki',
+    'TABLEWARE - Gốm sứ & ly cốc',
+    'FRAGRANCE - Hương thơm',
+    'COFFEE - Cà phê',
+    'PLANTS - Cây xanh',
+    'WELLNESS - Chăm sóc & thư giãn',
+    'UMBRELLAS & TOWELS - Ô & khăn',
+    'FOOD - Thực phẩm',
+  ],
+  statuses: ['Active', 'Discontinued', 'Development', 'On Hold', 'Pending Approval'],
+  barcode_owners: ['Benom', 'Chua xac dinh'],
+  countries: ['Viet Nam', 'Trung Quoc', 'Thai Lan', 'Malaysia', 'An Do', 'Khac'],
+  units: ['Cai', 'Bo', 'Hop', 'Chai', 'Tui', 'Cuon', 'Doi', 'Kg'],
+  product_types: ['Hàng sản xuất', 'Traffic Builder'],
+  pos_statuses: ['Đang bán', 'Ngưng kinh doanh', 'Chưa kích hoạt', 'Không có trên POS 3001'],
+};
+
+app.get('/api/master/products/summary', wrap(async (_req, res) => {
+  const cached = getServerCache('master:products:summary');
+  if (cached) return res.json(cached);
+
+  const [totalsRow, byCatRows, byFamRows, byTypeFamRows] = await Promise.all([
+    dbGet(`
+      SELECT
+        COUNT(*) AS total_skus,
+        SUM(CASE WHEN item_type = 'PRODUCT' THEN 1 ELSE 0 END) AS product_skus,
+        SUM(CASE WHEN product_type = 'Traffic Builder' THEN 1 ELSE 0 END) AS traffic_builder,
+        SUM(CASE WHEN product_type = 'Hàng sản xuất' THEN 1 ELSE 0 END) AS manufactured,
+        SUM(CASE WHEN pos_status = 'Đang bán' THEN 1 ELSE 0 END) AS active_pos,
+        SUM(CASE WHEN pos_status = 'Ngưng kinh doanh' THEN 1 ELSE 0 END) AS discontinued_pos,
+        SUM(CASE WHEN pos_status = 'Chưa kích hoạt' THEN 1 ELSE 0 END) AS inactive_pos,
+        SUM(CASE WHEN pos_status = 'Không có trên POS 3001' THEN 1 ELSE 0 END) AS not_on_pos
+      FROM products
+    `),
+    dbAll(`
+      SELECT
+        COALESCE(NULLIF(TRIM(category), ''), 'Chưa phân loại') AS category,
+        COUNT(*) AS total,
+        SUM(CASE WHEN pos_status = 'Đang bán' THEN 1 ELSE 0 END) AS selling
+      FROM products
+      WHERE item_type = 'PRODUCT'
+      GROUP BY COALESCE(NULLIF(TRIM(category), ''), 'Chưa phân loại')
+      ORDER BY total DESC
+    `),
+    dbAll(`
+      SELECT
+        COALESCE(NULLIF(TRIM(category), ''), 'Chưa phân loại') AS category,
+        COALESCE(NULLIF(TRIM(product_family), ''), 'Chưa phân loại') AS product_family,
+        COUNT(*) AS total,
+        SUM(CASE WHEN pos_status = 'Đang bán' THEN 1 ELSE 0 END) AS selling
+      FROM products
+      WHERE item_type = 'PRODUCT'
+      GROUP BY COALESCE(NULLIF(TRIM(category), ''), 'Chưa phân loại'), COALESCE(NULLIF(TRIM(product_family), ''), 'Chưa phân loại')
+      ORDER BY total DESC
+    `),
+    dbAll(`
+      SELECT
+        COALESCE(NULLIF(TRIM(product_type), ''), 'Khác') AS product_type,
+        COALESCE(NULLIF(TRIM(product_family), ''), 'Chưa phân loại') AS product_family,
+        COUNT(*) AS total,
+        SUM(CASE WHEN pos_status = 'Đang bán' THEN 1 ELSE 0 END) AS selling,
+        SUM(CASE WHEN pos_status = 'Ngưng kinh doanh' THEN 1 ELSE 0 END) AS discontinued,
+        SUM(CASE WHEN pos_status = 'Chưa kích hoạt' THEN 1 ELSE 0 END) AS inactive,
+        SUM(CASE WHEN pos_status = 'Không có trên POS 3001' THEN 1 ELSE 0 END) AS not_on_pos
+      FROM products
+      WHERE product_type != ''
+      GROUP BY COALESCE(NULLIF(TRIM(product_type), ''), 'Khác'), COALESCE(NULLIF(TRIM(product_family), ''), 'Chưa phân loại')
+      ORDER BY product_type ASC, total DESC
+    `),
+  ]);
+
+  res.json(setServerCache('master:products:summary', {
+    totals: totalsRow || {},
+    by_category: byCatRows || [],
+    by_family: byFamRows || [],
+    by_type_family: byTypeFamRows || [],
+    dropdowns: MASTER_DROPDOWN_TAXONOMY,
+  }, 60000));
+}));
+
 app.get('/api/master/products', wrap(async (req, res) => {
   const q = (req.query.q || '').trim();
   const type = (req.query.type || '').trim();
+  const category = (req.query.category || '').trim();
+  const productFamily = (req.query.product_family || '').trim();
+  const subFamily = (req.query.sub_family || '').trim();
+  const productType = (req.query.product_type || '').trim();
+  const posStatus = (req.query.pos_status || '').trim();
+  const status = (req.query.status || '').trim();
   const includeStock = req.query.include_stock_9005 === '1';
   const includeStock3001 = req.query.include_stock_3001 === '1';
   const includeAllStock = req.query.include_all_stock === '1';
@@ -1644,24 +1765,65 @@ app.get('/api/master/products', wrap(async (req, res) => {
   let where = ` WHERE 1=1`;
   const filterParams = [];
   if (q) {
-    where += ` AND (p.barcode LIKE ? OR p.name_vn LIKE ? OR p.name_en LIKE ? OR p.supplier_name LIKE ? OR p.product_family LIKE ?)`;
-    filterParams.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
+    where += ` AND (p.barcode LIKE ? OR p.sku LIKE ? OR p.name_vn LIKE ? OR p.name_en LIKE ? OR p.version_vn LIKE ? OR p.version_en LIKE ? OR p.supplier_name LIKE ? OR p.category LIKE ? OR p.product_family LIKE ?)`;
+    filterParams.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
   }
   if (type) {
     where += ` AND p.item_type = ?`;
     filterParams.push(type);
   }
+  if (category) {
+    if (category === 'Chưa phân loại') where += ` AND COALESCE(TRIM(p.category), '') = ''`;
+    else {
+      where += ` AND p.category = ?`;
+      filterParams.push(category);
+    }
+  }
+  if (productFamily) {
+    if (productFamily === 'Chưa phân loại') where += ` AND COALESCE(TRIM(p.product_family), '') = ''`;
+    else {
+      where += ` AND p.product_family = ?`;
+      filterParams.push(productFamily);
+    }
+  }
+  if (subFamily) {
+    where += ` AND p.sub_family = ?`;
+    filterParams.push(subFamily);
+  }
+  if (productType) {
+    where += ` AND p.product_type = ?`;
+    filterParams.push(productType);
+  }
+  if (posStatus) {
+    where += ` AND p.pos_status = ?`;
+    filterParams.push(posStatus);
+  }
+  if (status) {
+    where += ` AND p.status = ?`;
+    filterParams.push(status);
+  }
 
   const dimCols = includeDims
-    ? `, p.length_mm, p.width_mm, p.height_mm, p.qty_per_box`
+    ? `, p.qty_per_box`
     : '';
-  const cols = `p.barcode, p.name_vn, p.name_en, p.item_type, p.supplier_name, p.unit, p.retail_price, p.cost_price,
-                p.net_weight_g, p.box_w_cm, p.box_d_cm, p.box_h_cm, p.max_stack, p.p_handling, p.install_level, p.p_installation,
-                p.warranty_policy, p.warranty_months, p.min_stock_3001, p.is_top_50,
+  const cols = `p.barcode, p.sku, p.product_id, p.image_url, p.barcode_owner,
+                p.name_vn, p.name_en, p.version_vn, p.version_en,
+                p.category, p.product_family, p.sub_family, p.product_type, p.pos_status, p.status,
+                p.launching_time, p.item_type, p.supplier_code, p.supplier_name, p.unit,
+                p.retail_price, p.cost_price, p.material, p.color, p.volume_ml, p.description,
+                p.length_mm, p.width_mm, p.height_mm, p.net_weight_g, p.gross_weight_g,
+                p.box_w_cm, p.box_d_cm, p.box_h_cm, p.box_type, p.cbm_m3,
+                p.moq, p.packing_qty, p.number_of_ctn, p.max_stack,
+                p.p_handling, p.install_level, p.p_installation,
+                p.warranty_policy, p.warranty_months, p.shelf_life, p.country,
+                p.has_label, p.has_hdlr, p.has_hdbq, p.has_hangtag,
+                p.carton_artwork, p.test_qc_report, p.compliance_notes,
+                p.product_brief, p.product_photo_link, p.lifecycle_status, p.dev_progress_pct,
+                p.min_stock_3001, p.is_top_50,
                 COALESCE(p.boxes_per_unit, 1) as boxes_per_unit, COALESCE(p.units_per_box, 1) as units_per_box, COALESCE(p.box_components_json, '') as box_components_json${dimCols}`;
   const orderSql = q
     ? `ORDER BY CASE WHEN p.barcode = ? THEN 0 ELSE 1 END, p.is_top_50 DESC, p.net_weight_g DESC, p.name_vn ASC`
-    : `ORDER BY p.is_top_50 DESC, p.net_weight_g DESC, p.name_vn ASC`;
+    : `ORDER BY p.is_top_50 DESC, CASE WHEN COALESCE(p.product_type, '') != '' THEN 0 ELSE 1 END, p.net_weight_g DESC, p.name_vn ASC`;
   const selectSql = targetStockWh
     ? `SELECT ${cols}, COALESCE(e.close_qty, 0) as stock_${targetStockWh}
        FROM products p
@@ -1739,25 +1901,72 @@ app.get('/api/master/product-names-en', wrap(async (req, res) => {
   res.json(setServerCache('master:names-en', { byBarcode, byVi }, 300000));
 }));
 
-app.put('/api/master/products/:barcode', requireRoles('ADMIN'), wrap(async (req, res) => {
+app.post('/api/master/products', requireRoles('ADMIN', 'EDITOR'), wrap(async (req, res) => {
+  const b = req.body || {};
+  const barcode = String(b.barcode || '').trim();
+  const nameVn = String(b.name_vn || b.version_vn || '').trim();
+  if (!barcode || !nameVn) {
+    return res.status(400).json({ error: 'Vui lòng nhập đầy đủ Barcode và Tên sản phẩm (VI).' });
+  }
+  const existing = await dbGet(`SELECT barcode FROM products WHERE barcode = ?`, [barcode]);
+  if (existing) {
+    return res.status(409).json({ error: `Barcode "${barcode}" đã tồn tại trong Master Data.` });
+  }
+  const maxStack = Math.max(1, Math.round(num(b.max_stack) || 1));
+  if (isSofaProduct(nameVn) && maxStack > SOFA_MAX_STACK) {
+    return res.status(400).json({ error: `Sản phẩm Sofa "${nameVn}" chỉ cho phép xếp chồng tối đa ${SOFA_MAX_STACK} tầng.` });
+  }
+
+  await dbRun(`
+    INSERT INTO products (
+      barcode, sku, product_id, image_url, barcode_owner,
+      name_vn, name_en, version_vn, version_en,
+      category, product_family, sub_family, product_type, pos_status, status, launching_time,
+      item_type, supplier_code, supplier_name, unit,
+      retail_price, cost_price, material, color, volume_ml, description,
+      length_mm, width_mm, height_mm, net_weight_g, gross_weight_g,
+      box_w_cm, box_d_cm, box_h_cm, box_type, cbm_m3,
+      moq, packing_qty, number_of_ctn, max_stack,
+      p_handling, install_level, p_installation,
+      warranty_policy, warranty_months, shelf_life, country,
+      has_label, has_hdlr, has_hdbq, has_hangtag,
+      carton_artwork, test_qc_report, compliance_notes,
+      product_brief, product_photo_link, lifecycle_status, dev_progress_pct,
+      min_stock_3001, is_top_50
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+  `, [
+    barcode, String(b.sku || '').trim(), String(b.product_id || '').trim(), String(b.image_url || '').trim(), String(b.barcode_owner || 'Benom').trim(),
+    nameVn, String(b.name_en || b.version_en || '').trim(), String(b.version_vn || '').trim(), String(b.version_en || '').trim(),
+    String(b.category || '').trim(), String(b.product_family || '').trim(), String(b.sub_family || '').trim(),
+    String(b.product_type || 'Hàng sản xuất').trim(), String(b.pos_status || 'Chưa kích hoạt').trim(), String(b.status || 'Active').trim(), String(b.launching_time || '').trim(),
+    String(b.item_type || 'PRODUCT').trim(), String(b.supplier_code || '').trim(), String(b.supplier_name || '').trim(), String(b.unit || 'Cai').trim(),
+    num(b.retail_price), num(b.cost_price), String(b.material || '').trim(), String(b.color || '').trim(), num(b.volume_ml), String(b.description || '').trim(),
+    num(b.length_mm), num(b.width_mm), num(b.height_mm), num(b.net_weight_g), num(b.gross_weight_g),
+    num(b.box_w_cm), num(b.box_d_cm), num(b.box_h_cm), String(b.box_type || '').trim(), num(b.cbm_m3),
+    num(b.moq), num(b.packing_qty), num(b.number_of_ctn), maxStack,
+    b.p_handling !== undefined ? num(b.p_handling) : 15000, b.install_level || 'No', b.p_installation !== undefined ? num(b.p_installation) : 0,
+    String(b.warranty_policy || 'Không bảo hành').trim(), num(b.warranty_months), String(b.shelf_life || '').trim(), String(b.country || 'Viet Nam').trim(),
+    b.has_label ? 1 : 0, b.has_hdlr ? 1 : 0, b.has_hdbq ? 1 : 0, b.has_hangtag ? 1 : 0,
+    String(b.carton_artwork || '').trim(), String(b.test_qc_report || '').trim(), String(b.compliance_notes || '').trim(),
+    String(b.product_brief || '').trim(), String(b.product_photo_link || '').trim(), String(b.lifecycle_status || '').trim(), num(b.dev_progress_pct),
+    num(b.min_stock_3001), b.is_top_50 ? 1 : 0,
+  ]);
+  clearServerCache();
+  await logAudit(req, 'CREATE_SKU_MASTER', 'PRODUCT', barcode, `Thêm mới SKU ${barcode} (${nameVn})`, null, { barcode, name_vn: nameVn, category: b.category || '', product_type: b.product_type || '' });
+  res.status(201).json({ ok: true, barcode });
+}));
+
+app.put('/api/master/products/:barcode', requireRoles('ADMIN', 'EDITOR'), wrap(async (req, res) => {
   const { barcode } = req.params;
-  const b = req.body;
-  const before = await dbGet(`
-    SELECT name_vn, name_en, retail_price, cost_price, net_weight_g,
-           length_mm, width_mm, height_mm, box_w_cm, box_d_cm, box_h_cm, max_stack,
-           p_handling, p_installation, min_stock_3001
-    FROM products WHERE barcode = ?
-  `, [barcode]);
+  const b = req.body || {};
+  const before = await dbGet(`SELECT * FROM products WHERE barcode = ?`, [barcode]);
   if (!before) return res.status(404).json({ error: 'Không tìm thấy SKU' });
 
-  const nextNameVn = b.name_vn !== undefined ? String(b.name_vn).trim() : before.name_vn;
-  const nextNameEn = b.name_en !== undefined ? String(b.name_en).trim() : (before.name_en || '');
-  const nextLenMm = b.length_mm !== undefined ? num(b.length_mm) : (before.length_mm || 0);
-  const nextWidMm = b.width_mm !== undefined ? num(b.width_mm) : (before.width_mm || 0);
-  const nextHeiMm = b.height_mm !== undefined ? num(b.height_mm) : (before.height_mm || 0);
-  const nextBoxW = b.box_w_cm !== undefined ? num(b.box_w_cm) : (before.box_w_cm || 0);
-  const nextBoxD = b.box_d_cm !== undefined ? num(b.box_d_cm) : (before.box_d_cm || 0);
-  const nextBoxH = b.box_h_cm !== undefined ? num(b.box_h_cm) : (before.box_h_cm || 0);
+  const pickStr = (k, def = '') => (b[k] !== undefined ? String(b[k] ?? '').trim() : (before[k] ?? def));
+  const pickNum = (k, def = 0) => (b[k] !== undefined ? num(b[k]) : (Number(before[k]) || def));
+  const pickBool = (k) => (b[k] !== undefined ? (b[k] ? 1 : 0) : (before[k] ? 1 : 0));
+
+  const nextNameVn = pickStr('name_vn', before.name_vn);
   const nextMaxStack = b.max_stack !== undefined ? Math.max(1, Math.round(num(b.max_stack))) : Math.max(1, Number(before.max_stack) || 1);
 
   if (isSofaProduct(nextNameVn) && nextMaxStack > SOFA_MAX_STACK) {
@@ -1765,24 +1974,66 @@ app.put('/api/master/products/:barcode', requireRoles('ADMIN'), wrap(async (req,
   }
 
   await dbRun(`
-    UPDATE products SET name_vn=?, name_en=?, item_type=?, retail_price=?, cost_price=?, net_weight_g=?,
-      length_mm=?, width_mm=?, height_mm=?, box_w_cm=?, box_d_cm=?, box_h_cm=?, max_stack=?,
-      p_handling=?, install_level=?, p_installation=?, warranty_policy=?, warranty_months=?,
+    UPDATE products SET
+      sku=?, product_id=?, image_url=?, barcode_owner=?,
+      name_vn=?, name_en=?, version_vn=?, version_en=?,
+      category=?, product_family=?, sub_family=?, product_type=?, pos_status=?, status=?, launching_time=?,
+      item_type=?, supplier_code=?, supplier_name=?, unit=?,
+      retail_price=?, cost_price=?, material=?, color=?, volume_ml=?, description=?,
+      length_mm=?, width_mm=?, height_mm=?, net_weight_g=?, gross_weight_g=?,
+      box_w_cm=?, box_d_cm=?, box_h_cm=?, box_type=?, cbm_m3=?,
+      moq=?, packing_qty=?, number_of_ctn=?, max_stack=?,
+      p_handling=?, install_level=?, p_installation=?,
+      warranty_policy=?, warranty_months=?, shelf_life=?, country=?,
+      has_label=?, has_hdlr=?, has_hdbq=?, has_hangtag=?,
+      carton_artwork=?, test_qc_report=?, compliance_notes=?,
+      product_brief=?, product_photo_link=?, lifecycle_status=?, dev_progress_pct=?,
       min_stock_3001=?, is_top_50=?
     WHERE barcode=?
   `, [
-    nextNameVn, nextNameEn, b.item_type || 'PRODUCT', num(b.retail_price), num(b.cost_price), num(b.net_weight_g),
-    nextLenMm, nextWidMm, nextHeiMm, nextBoxW, nextBoxD, nextBoxH, nextMaxStack,
-    num(b.p_handling), b.install_level || 'No', num(b.p_installation),
-    b.warranty_policy || 'Không bảo hành', num(b.warranty_months),
-    num(b.min_stock_3001), b.is_top_50 ? 1 : 0, barcode
+    pickStr('sku'), pickStr('product_id'), pickStr('image_url'), pickStr('barcode_owner'),
+    nextNameVn, pickStr('name_en'), pickStr('version_vn'), pickStr('version_en'),
+    pickStr('category'), pickStr('product_family'), pickStr('sub_family'), pickStr('product_type'), pickStr('pos_status'), pickStr('status', 'Active'), pickStr('launching_time'),
+    pickStr('item_type', 'PRODUCT'), pickStr('supplier_code'), pickStr('supplier_name'), pickStr('unit', 'Cai'),
+    pickNum('retail_price'), pickNum('cost_price'), pickStr('material'), pickStr('color'), pickNum('volume_ml'), pickStr('description'),
+    pickNum('length_mm'), pickNum('width_mm'), pickNum('height_mm'), pickNum('net_weight_g'), pickNum('gross_weight_g'),
+    pickNum('box_w_cm'), pickNum('box_d_cm'), pickNum('box_h_cm'), pickStr('box_type'), pickNum('cbm_m3'),
+    pickNum('moq'), pickNum('packing_qty'), pickNum('number_of_ctn'), nextMaxStack,
+    b.p_handling !== undefined ? num(b.p_handling) : (Number(before.p_handling) ?? 15000),
+    b.install_level !== undefined ? String(b.install_level || 'No') : (before.install_level || 'No'),
+    b.p_installation !== undefined ? num(b.p_installation) : (Number(before.p_installation) || 0),
+    pickStr('warranty_policy', 'Không bảo hành'), pickNum('warranty_months'), pickStr('shelf_life'), pickStr('country'),
+    pickBool('has_label'), pickBool('has_hdlr'), pickBool('has_hdbq'), pickBool('has_hangtag'),
+    pickStr('carton_artwork'), pickStr('test_qc_report'), pickStr('compliance_notes'),
+    pickStr('product_brief'), pickStr('product_photo_link'), pickStr('lifecycle_status'), pickNum('dev_progress_pct'),
+    pickNum('min_stock_3001'), pickBool('is_top_50'), barcode,
   ]);
-  await logAudit(req, 'UPDATE_SKU_MASTER', 'PRODUCT', barcode, `Cập nhật định mức SKU ${barcode} (${nextNameVn})`, before, {
-    name_en: nextNameEn,
-    box_w_cm: nextBoxW, box_d_cm: nextBoxD, box_h_cm: nextBoxH, max_stack: nextMaxStack,
-    p_handling: num(b.p_handling), p_installation: num(b.p_installation), net_weight_g: num(b.net_weight_g), min_stock_3001: num(b.min_stock_3001)
+  clearServerCache();
+  await logAudit(req, 'UPDATE_SKU_MASTER', 'PRODUCT', barcode, `Cập nhật Master Data SKU ${barcode} (${nextNameVn})`, {
+    name_vn: before.name_vn, category: before.category, product_family: before.product_family, retail_price: before.retail_price, pos_status: before.pos_status,
+  }, {
+    name_vn: nextNameVn, category: pickStr('category'), product_family: pickStr('product_family'), retail_price: pickNum('retail_price'), pos_status: pickStr('pos_status'),
   });
   res.json({ ok: true });
+}));
+
+app.delete('/api/master/products/:barcode', requireRoles('ADMIN', 'EDITOR'), wrap(async (req, res) => {
+  const { barcode } = req.params;
+  const before = await dbGet(`SELECT barcode, name_vn, category, product_family FROM products WHERE barcode = ?`, [barcode]);
+  if (!before) return res.status(404).json({ error: 'Không tìm thấy SKU để xóa.' });
+  await dbRun(`DELETE FROM products WHERE barcode = ?`, [barcode]);
+  clearServerCache();
+  await logAudit(req, 'DELETE_SKU_MASTER', 'PRODUCT', barcode, `Xóa SKU ${barcode} (${before.name_vn}) khỏi Master Data`, before, null);
+  res.json({ ok: true, deleted: barcode });
+}));
+
+app.post('/api/master/products/import-csv', requireRoles('ADMIN', 'EDITOR'), upload.single('file'), wrap(async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'Chưa chọn file CSV Master Data.' });
+  const text = req.file.buffer.toString('utf8');
+  const result = await importMasterCsvRows(text);
+  clearServerCache();
+  await logAudit(req, 'IMPORT_MASTER_CSV', 'PRODUCT', 'batch', `Nạp Master Data CSV (${result.total_processed} SKU: +${result.inserted} mới, ${result.updated} cập nhật)`, null, result);
+  res.json({ ok: true, ...result });
 }));
 
 app.get('/api/master/lookups', wrap(async (req, res) => {
@@ -3201,6 +3452,76 @@ app.get('/api/allowance/export', requireRoles('ADMIN', 'EDITOR'), wrap(async (re
   res.setHeader('Content-Disposition', `attachment; filename="Benom_Phu_Cap_KTV_${data.month || 'ALL'}.xlsx"`);
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.send(buf);
+}));
+
+app.get('/api/allowance/rates', wrap(async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  const category = String(req.query.category || '').trim();
+  const installLevel = String(req.query.install_level || '').trim();
+  const onlyInstall = req.query.only_install === '1';
+  const limit = Math.max(1, Math.min(300, Number(req.query.limit) || 100));
+  const offset = Math.max(0, Number(req.query.offset) || 0);
+
+  let where = ` WHERE item_type = 'PRODUCT'`;
+  const params = [];
+  if (q) {
+    where += ` AND (barcode LIKE ? OR sku LIKE ? OR name_vn LIKE ? OR name_en LIKE ? OR category LIKE ? OR product_family LIKE ?)`;
+    params.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
+  }
+  if (category) {
+    where += ` AND category = ?`;
+    params.push(category);
+  }
+  if (installLevel) {
+    where += ` AND install_level = ?`;
+    params.push(installLevel);
+  }
+  if (onlyInstall) {
+    where += ` AND p_installation > 0`;
+  }
+
+  const [countRow, sumRow, rows, catRows] = await Promise.all([
+    dbGet(`SELECT COUNT(*) AS c FROM products ${where}`, params),
+    dbGet(`SELECT COUNT(*) AS total_skus, SUM(CASE WHEN p_installation > 0 THEN 1 ELSE 0 END) AS with_install, SUM(CASE WHEN net_weight_g >= 25000 THEN 1 ELSE 0 END) AS heavy_25kg FROM products WHERE item_type = 'PRODUCT'`),
+    dbAll(
+      `SELECT barcode, sku, name_vn, name_en, category, product_family, supplier_name,
+              net_weight_g, p_handling, install_level, p_installation, item_type, status
+       FROM products ${where}
+       ORDER BY CASE WHEN p_installation > 0 THEN 0 ELSE 1 END, p_installation DESC, net_weight_g DESC, name_vn ASC
+       LIMIT ? OFFSET ?`,
+      [...params, limit, offset]
+    ),
+    dbAll(`SELECT DISTINCT category FROM products WHERE item_type = 'PRODUCT' AND TRIM(category) != '' ORDER BY category ASC`),
+  ]);
+
+  res.setHeader('X-Total-Count', String(countRow?.c || rows.length));
+  res.json({
+    items: rows,
+    total: Number(countRow?.c || rows.length),
+    summary: sumRow || { total_skus: 0, with_install: 0, heavy_25kg: 0 },
+    categories: (catRows || []).map(r => r.category),
+  });
+}));
+
+app.put('/api/allowance/rates/:barcode', requireRoles('ADMIN', 'EDITOR'), wrap(async (req, res) => {
+  const { barcode } = req.params;
+  const b = req.body || {};
+  const before = await dbGet(`SELECT barcode, name_vn, p_handling, install_level, p_installation FROM products WHERE barcode = ?`, [barcode]);
+  if (!before) return res.status(404).json({ error: 'Không tìm thấy SKU.' });
+
+  const pHandling = b.p_handling !== undefined ? Math.max(0, num(b.p_handling)) : (Number(before.p_handling) || 0);
+  const pInstallation = b.p_installation !== undefined ? Math.max(0, num(b.p_installation)) : (Number(before.p_installation) || 0);
+  const installLevel = b.install_level !== undefined ? String(b.install_level || 'No').trim() : (before.install_level || 'No');
+
+  await dbRun(
+    `UPDATE products SET p_handling = ?, install_level = ?, p_installation = ? WHERE barcode = ?`,
+    [pHandling, installLevel, pInstallation, barcode]
+  );
+  clearServerCache();
+  await logAudit(req, 'UPDATE_ALLOWANCE_RATE', 'ALLOWANCE', barcode, `Cập nhật định mức KTV SKU ${barcode} (${before.name_vn})`, before, {
+    p_handling: pHandling, install_level: installLevel, p_installation: pInstallation,
+  });
+  res.json({ ok: true, barcode, p_handling: pHandling, install_level: installLevel, p_installation: pInstallation });
 }));
 
 // ─── 6. WAREHOUSE SLIPS (NK / XK — 3-STAGE WORKFLOW + PACKING RULES) ──
@@ -5907,7 +6228,7 @@ async function computeStoreAgingData(storeCode, reportMonth) {
   const [importedCatRows, importedItemRows, prodMetaRows, receiptRows, poItemRows] = await Promise.all([
     dbAll(`SELECT * FROM stock_aging_snapshots WHERE report_month = ? AND store_code = ?`, [reportMonth, storeCode]),
     dbAll(`SELECT * FROM stock_aging_items WHERE report_month = ? AND store_code = ?`, [reportMonth, storeCode]),
-    dbAll(`SELECT barcode, name_vn, name_en, supplier_name FROM products`),
+    dbAll(`SELECT barcode, name_vn, name_en, supplier_name, category, product_family, sub_family, product_type, pos_status FROM products`),
     dbAll(
       `SELECT barcode, purchased_date, po_no, qty, supplier_name
        FROM erp_purchase_receipts
@@ -6016,6 +6337,11 @@ async function computeStoreAgingData(storeCode, reportMonth) {
           product_name: it.product_name || p?.name_vn || '',
           name_en: p?.name_en || '',
           supplier: p?.supplier_name || 'Khác',
+          master_category: p?.category || 'Chưa phân loại',
+          product_family: p?.product_family || 'Chưa phân loại',
+          sub_family: p?.sub_family || '',
+          product_type: p?.product_type || '',
+          pos_status: p?.pos_status || '',
           category_code: it.category_code || '',
           layer1: l1,
           layer1_name: AGING_LAYER1_NAMES[l1] || `Layer ${it.layer1 || '?'}`,
@@ -6171,6 +6497,11 @@ async function computeStoreAgingData(storeCode, reportMonth) {
       product_name: r.product_name || p?.name_vn || '',
       name_en: p?.name_en || '',
       supplier: p?.supplier_name || r.supplier_code || 'Khác',
+      master_category: p?.category || 'Chưa phân loại',
+      product_family: p?.product_family || 'Chưa phân loại',
+      sub_family: p?.sub_family || '',
+      product_type: p?.product_type || '',
+      pos_status: p?.pos_status || '',
       category_code: r.category_code || '',
       layer1: l1,
       layer1_name: AGING_LAYER1_NAMES[l1] || `Layer ${l1 || '?'}`,
@@ -6343,6 +6674,23 @@ async function buildAgingReport(monthParam, storeParam = 'ALL', metaParam = null
   ).sort((a, b) => b.close_cst - a.close_cst);
 
   const by_category = [...allCategories].sort((a, b) => b.close_cst - a.close_cst);
+  const by_master_category = summarizeAgingGroups(
+    allItems,
+    r => `${r.store_code}:${r.master_category || 'Chưa phân loại'}`,
+    r => ({
+      store_code: r.store_code,
+      master_category: r.master_category || 'Chưa phân loại',
+    })
+  ).sort((a, b) => b.close_cst - a.close_cst);
+  const by_product_family = summarizeAgingGroups(
+    allItems,
+    r => `${r.store_code}:${r.master_category || 'Chưa phân loại'}:${r.product_family || 'Chưa phân loại'}`,
+    r => ({
+      store_code: r.store_code,
+      master_category: r.master_category || 'Chưa phân loại',
+      product_family: r.product_family || 'Chưa phân loại',
+    })
+  ).sort((a, b) => b.close_cst - a.close_cst);
   const items = [...allItems].sort((a, b) => (b.amt_gt36_m + b.amt_25_36_m + b.amt_13_24_m + b.amt_7_12_m) - (a.amt_gt36_m + a.amt_25_36_m + a.amt_13_24_m + a.amt_7_12_m) || b.close_cst - a.close_cst);
 
   const trafficItems = items.filter(it => it.aging_segment === 'TRAFFIC_SHORT');
@@ -6370,6 +6718,8 @@ async function buildAgingReport(monthParam, storeParam = 'ALL', metaParam = null
     summary_by_store,
     by_layer1,
     by_category,
+    by_master_category,
+    by_product_family,
     items,
     traffic_summary: {
       sku_count: trafficItems.length,

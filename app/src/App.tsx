@@ -397,7 +397,15 @@ export default function App() {
                 onConsumeIntent={() => setNavIntent(null)}
               />
             )}
-            {tab === 'allowance' && <AllowanceView user={user} onToast={showToast} onNavigate={navigateTo} />}
+            {tab === 'allowance' && (
+              <AllowanceView
+                user={user}
+                onToast={showToast}
+                onNavigate={navigateTo}
+                navIntent={tab === 'allowance' ? navIntent : null}
+                onConsumeIntent={() => setNavIntent(null)}
+              />
+            )}
             {tab === 'warehouse' && (
               <WarehouseErpView
                 user={user}
@@ -418,7 +426,15 @@ export default function App() {
                 onConsumeIntent={() => setNavIntent(null)}
               />
             )}
-            {tab === 'master' && <MasterDataView user={user} onToast={showToast} />}
+            {tab === 'master' && (
+              <MasterDataView
+                user={user}
+                onToast={showToast}
+                onNavigate={navigateTo}
+                navIntent={tab === 'master' ? navIntent : null}
+                onConsumeIntent={() => setNavIntent(null)}
+              />
+            )}
           </Suspense>
         </div>
       </main>

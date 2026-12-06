@@ -1,18 +1,29 @@
-import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Calculator, CheckCircle2, Download, Lock, ShieldCheck, Unlock, Users } from 'lucide-react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
+import { AlertTriangle, Calculator, CheckCircle2, Download, Lock, ShieldCheck, SlidersHorizontal, Unlock, Users } from 'lucide-react';
 import { apiDownload, apiGet, apiSend, AuthUser, fmtMonth, fmtVnd, NavIntent } from '../api';
 import { useI18n } from '../i18n';
+
+const AllowanceRatesPanel = lazy(() => import('../components/AllowanceRatesPanel'));
 
 interface Props {
   user: AuthUser;
   onToast: (msg: string, tone?: 'ok' | 'err') => void;
   onNavigate?: (tab: string, intent?: NavIntent) => void;
+  navIntent?: NavIntent | null;
+  onConsumeIntent?: () => void;
 }
 
-export default function AllowanceView({ user, onToast, onNavigate }: Props) {
+export default function AllowanceView({ user, onToast, onNavigate, navIntent, onConsumeIntent }: Props) {
   const { t, tr, pName } = useI18n();
   const canExport = user.role === 'ADMIN' || user.role === 'EDITOR';
   const isAdmin = user.role === 'ADMIN';
+  const [subTab, setSubTabState] = useState<'calc' | 'rates'>(() =>
+    localStorage.getItem('benom_allow_subtab') === 'rates' ? 'rates' : 'calc'
+  );
+  const setSubTab = (v: 'calc' | 'rates') => {
+    setSubTabState(v);
+    localStorage.setItem('benom_allow_subtab', v);
+  };
   const [month, setMonthState] = useState(() => localStorage.getItem('benom_allow_month') || 'LATEST');
   const [scope, setScopeState] = useState<'completed' | 'bm01_only' | 'all'>(() => {
     const saved = localStorage.getItem('benom_allow_scope');
@@ -49,7 +60,20 @@ export default function AllowanceView({ user, onToast, onNavigate }: Props) {
     }
   };
 
-  useEffect(() => { load(month, scope); }, [month, scope]);
+  useEffect(() => {
+    if (subTab === 'calc') load(month, scope);
+  }, [month, scope, subTab]);
+
+  useEffect(() => {
+    if (!navIntent?.nonce) return;
+    if (navIntent.subTab === 'rates') {
+      setSubTab('rates');
+      onConsumeIntent?.();
+    } else if (navIntent.subTab === 'calc') {
+      setSubTab('calc');
+      onConsumeIntent?.();
+    }
+  }, [navIntent?.nonce]);
 
   const handleExport = async () => {
     setExporting(true);
@@ -116,43 +140,67 @@ export default function AllowanceView({ user, onToast, onNavigate }: Props) {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={selectedMonthValue}
-            onChange={e => setMonth(e.target.value)}
-            className="px-3 py-2 rounded-lg border border-[#D6BCA5] bg-white text-xs font-semibold text-[#3B281A]"
-          >
-            <option value="ALL">{t('Tất cả các tháng', 'All Months')}</option>
-            {availableMonths.map(m => (
-              <option key={m} value={m}>
-                {fmtMonth(m)}{lockedMonths.includes(m) ? ` 🔒 (${t('Đã khóa', 'Locked')})` : ''}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={scope}
-            onChange={e => setScope(e.target.value as any)}
-            className="px-3 py-2 rounded-lg border border-[#D6BCA5] bg-white text-xs font-semibold text-[#3B281A]"
-            title={t('Phạm vi đơn hàng tính phụ cấp theo SOP', 'SOP calculation scope')}
-          >
-            <option value="completed">{t('Đủ điều kiện thanh toán (Đã hoàn tất / BM-01)', 'Eligible for Payout (Completed / BM-01)')}</option>
-            <option value="bm01_only">{t('Chặt theo SOP (Chỉ đơn đã ký BM-01 / Nghiệm thu)', 'Strict SOP (Signed BM-01 / Accepted Only)')}</option>
-            <option value="all">{t('Xem dự kiến (Bao gồm đơn chưa xong)', 'Forecast (Incl. Pending Jobs)')}</option>
-          </select>
-
-          {canExport && (
+          <div className="flex bg-[#EFE7DC] p-1 rounded-lg">
             <button
-              onClick={handleExport}
-              disabled={exporting || loading}
-              className="px-3.5 py-2 rounded-lg bg-[#234E36] text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-[#1b3d2a] cursor-pointer disabled:opacity-60"
+              type="button"
+              onClick={() => setSubTab('calc')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subTab === 'calc' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
             >
-              <Download className="w-4 h-4" /> {exporting ? t('Đang xuất...', 'Exporting...') : t('Xuất Excel chốt kỳ (HR/ACC)', 'Export Period Excel (HR/ACC)')}
+              <Calculator className="w-3.5 h-3.5" /> {t('Bảng tính Phụ cấp', 'Allowance Payout')}
             </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('rates')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subTab === 'rates' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" /> {t('Định mức P_Handling & P_Install', 'P_Handling & P_Install Rates')}
+            </button>
+          </div>
+          {subTab === 'calc' && (
+            <>
+              <select
+                value={selectedMonthValue}
+                onChange={e => setMonth(e.target.value)}
+                className="px-3 py-2 rounded-lg border border-[#D6BCA5] bg-white text-xs font-semibold text-[#3B281A]"
+              >
+                <option value="ALL">{t('Tất cả các tháng', 'All Months')}</option>
+                {availableMonths.map(m => (
+                  <option key={m} value={m}>
+                    {fmtMonth(m)}{lockedMonths.includes(m) ? ` 🔒 (${t('Đã khóa', 'Locked')})` : ''}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={scope}
+                onChange={e => setScope(e.target.value as any)}
+                className="px-3 py-2 rounded-lg border border-[#D6BCA5] bg-white text-xs font-semibold text-[#3B281A]"
+                title={t('Phạm vi đơn hàng tính phụ cấp theo SOP', 'SOP calculation scope')}
+              >
+                <option value="completed">{t('Đủ điều kiện thanh toán (Đã hoàn tất / BM-01)', 'Eligible for Payout (Completed / BM-01)')}</option>
+                <option value="bm01_only">{t('Chặt theo SOP (Chỉ đơn đã ký BM-01 / Nghiệm thu)', 'Strict SOP (Signed BM-01 / Accepted Only)')}</option>
+                <option value="all">{t('Xem dự kiến (Bao gồm đơn chưa xong)', 'Forecast (Incl. Pending Jobs)')}</option>
+              </select>
+
+              {canExport && (
+                <button
+                  onClick={handleExport}
+                  disabled={exporting || loading}
+                  className="px-3.5 py-2 rounded-lg bg-[#234E36] text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-[#1b3d2a] cursor-pointer disabled:opacity-60"
+                >
+                  <Download className="w-4 h-4" /> {exporting ? t('Đang xuất...', 'Exporting...') : t('Xuất Excel chốt kỳ (HR/ACC)', 'Export Period Excel (HR/ACC)')}
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>
 
-      {loading || !data ? (
+      {subTab === 'rates' ? (
+        <Suspense fallback={<div className="bg-white rounded-xl p-8 text-center text-xs text-[#6e5543] border border-[#E6DDD1]">{t('Đang tải bảng định mức...', 'Loading rate table...')}</div>}>
+          <AllowanceRatesPanel user={user} onToast={onToast} onNavigate={onNavigate} />
+        </Suspense>
+      ) : loading || !data ? (
         <div className="p-8 text-center text-[#6e5543]">{t('Đang tính bảng phụ cấp...', 'Calculating allowance sheet...')}</div>
       ) : (
         <>

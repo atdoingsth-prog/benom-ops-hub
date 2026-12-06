@@ -268,6 +268,14 @@ export interface NavIntent {
   // 3PL Report ('delivery3pl')
   open3plSlipNo?: string;
   delivery3plMonth?: string;
+  // Master Data ('master') & Aging Stock ('warehouse' -> 'aging')
+  masterSearch?: string;
+  masterCategory?: string;
+  masterFamily?: string;
+  agingSearch?: string;
+  agingMasterCategory?: string;
+  agingProductFamily?: string;
+  agingStore?: 'ALL' | '3001' | '9005';
   // Prefill new order from Shipping Quote Calculator
   prefillNewOrder?: {
     source_warehouse?: string;

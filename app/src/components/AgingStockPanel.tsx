@@ -5,7 +5,7 @@ import {
 import {
   Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis
 } from 'recharts';
-import { apiDownload, apiGet, apiUpload, AuthUser, fmtMonth, fmtNum, fmtVnd } from '../api';
+import { apiDownload, apiGet, apiUpload, AuthUser, fmtMonth, fmtNum, fmtVnd, NavIntent } from '../api';
 import { useI18n } from '../i18n';
 
 const AgingPoHistoryModal = lazy(() => import('./AgingPoHistoryModal'));
@@ -14,9 +14,12 @@ interface Props {
   user: AuthUser;
   initialStore?: 'ALL' | '3001' | '9005';
   onToast: (msg: string, tone?: 'ok' | 'err') => void;
+  onNavigate?: (tab: string, intent?: NavIntent) => void;
+  agingIntent?: { search?: string; masterCategory?: string; productFamily?: string; nonce: number } | null;
+  onConsumeAgingIntent?: () => void;
 }
 
-type ViewMode = 'summary' | 'layer1' | 'category' | 'barcode';
+type ViewMode = 'summary' | 'master_category' | 'layer1' | 'category' | 'barcode';
 type MetricMode = 'amt' | 'qty';
 type SegmentFilter = 'ALL' | 'FURNITURE';
 type BucketKey = 'ALL' | 'le3' | '4_6' | '7_12' | '13_24' | '25_36' | 'gt36';
@@ -35,7 +38,7 @@ function fmtShortYm(ym: string) {
   return `T${ym.slice(4, 6)}/${ym.slice(2, 4)}`;
 }
 
-export default function AgingStockPanel({ user, initialStore = 'ALL', onToast }: Props) {
+export default function AgingStockPanel({ user, initialStore = 'ALL', onToast, onNavigate, agingIntent, onConsumeAgingIntent }: Props) {
   const { t, pName } = useI18n();
   const canEdit = user.role === 'ADMIN' || user.role === 'EDITOR';
 
@@ -44,6 +47,9 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast }:
   const [viewMode, setViewMode] = useState<ViewMode>('layer1');
   const [metric, setMetric] = useState<MetricMode>('amt');
   const [selectedLayer1, setSelectedLayer1] = useState<string>('ALL');
+  const [selectedMasterCat, setSelectedMasterCat] = useState<string>('ALL');
+  const [selectedProductFamily, setSelectedProductFamily] = useState<string>('ALL');
+  const [productTypeFilter, setProductTypeFilter] = useState<string>('ALL');
   const [segmentFilter, setSegmentFilter] = useState<SegmentFilter>('ALL');
   const [selectedBucket, setSelectedBucket] = useState<BucketKey>('ALL');
   const [searchQ, setSearchQ] = useState('');
@@ -64,6 +70,16 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast }:
   useEffect(() => {
     setStoreFilter(initialStore);
   }, [initialStore]);
+
+  useEffect(() => {
+    if (!agingIntent?.nonce) return;
+    if (agingIntent.search !== undefined) setSearchQ(agingIntent.search);
+    if (agingIntent.masterCategory) setSelectedMasterCat(agingIntent.masterCategory);
+    if (agingIntent.productFamily) setSelectedProductFamily(agingIntent.productFamily);
+    setViewMode('barcode');
+    setVisibleLimit(50);
+    onConsumeAgingIntent?.();
+  }, [agingIntent?.nonce]);
 
   const load = async (m = month, st = storeFilter, force = false) => {
     const needItems = viewMode === 'barcode';
@@ -187,13 +203,35 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast }:
     return Array.from(map.entries()).sort((a, b) => Number(a[0]) - Number(b[0]));
   }, [data?.by_layer1]);
 
+  const masterCatOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of (data?.by_master_category || [])) {
+      if (r.master_category) set.add(r.master_category);
+    }
+    return Array.from(set).sort();
+  }, [data?.by_master_category]);
+
+  const productFamilyOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of (data?.by_product_family || [])) {
+      if (selectedMasterCat !== 'ALL' && r.master_category !== selectedMasterCat) continue;
+      if (r.product_family) set.add(r.product_family);
+    }
+    return Array.from(set).sort();
+  }, [data?.by_product_family, selectedMasterCat]);
+
   const chartData = useMemo(() => {
     if (!data) return [];
-    const src = viewMode === 'summary' ? (data.summary_by_store || []) : (data.by_layer1 || []).slice(0, 12);
+    const src =
+      viewMode === 'summary' ? (data.summary_by_store || []) :
+      viewMode === 'master_category' ? (data.by_master_category || []).slice(0, 12) :
+      (data.by_layer1 || []).slice(0, 12);
     return src.map((r: any) => ({
       name: viewMode === 'summary'
         ? (r.store_code === '9005' ? t('Kho 9005', 'WH 9005') : 'Store 3001')
-        : `${r.store_code} · L${r.layer1} ${r.layer1_name}`.slice(0, 26),
+        : viewMode === 'master_category'
+          ? `${r.store_code} · ${r.master_category}`.slice(0, 26)
+          : `${r.store_code} · L${r.layer1} ${r.layer1_name}`.slice(0, 26),
       le3: metric === 'amt' ? (r.amt_le3_m || 0) : (r.qty_le3 || 0),
       b4_6: metric === 'amt' ? (r.amt_4_6_m || 0) : (r.qty_4_6 || 0),
       b7_12: metric === 'amt' ? r.amt_7_12_m : r.qty_7_12,
@@ -208,25 +246,33 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast }:
     const q = searchQ.trim().toLowerCase();
     const list =
       viewMode === 'summary' ? (data.summary_by_store || []) :
+      viewMode === 'master_category' ? (data.by_master_category || []) :
       viewMode === 'layer1' ? (data.by_layer1 || []) :
       viewMode === 'category' ? (data.by_category || []) :
       (data.items || []);
 
     const out = list.filter((r: any) => {
-      if (selectedLayer1 !== 'ALL' && String(r.layer1 || '') !== selectedLayer1 && viewMode !== 'summary') return false;
+      if (selectedLayer1 !== 'ALL' && String(r.layer1 || '') !== selectedLayer1 && viewMode !== 'summary' && viewMode !== 'master_category') return false;
+      if (selectedMasterCat !== 'ALL' && (viewMode === 'master_category' || viewMode === 'barcode')) {
+        if ((r.master_category || 'Chưa phân loại') !== selectedMasterCat) return false;
+      }
+      if (viewMode === 'barcode') {
+        if (selectedProductFamily !== 'ALL' && (r.product_family || 'Chưa phân loại') !== selectedProductFamily) return false;
+        if (productTypeFilter !== 'ALL' && (r.product_type || '') !== productTypeFilter) return false;
+        if (segmentFilter === 'FURNITURE' && r.aging_segment !== 'FURNITURE') return false;
+      }
       if (selectedBucket !== 'ALL' && viewMode !== 'summary') {
         const bQty = Number(r[`qty_${selectedBucket}`] || 0);
         const bAmt = Number(r[`amt_${selectedBucket}`] || 0);
         if (bQty <= 0 && bAmt <= 0) return false;
-      }
-      if (viewMode === 'barcode') {
-        if (segmentFilter === 'FURNITURE' && r.aging_segment !== 'FURNITURE') return false;
       }
       if (!q) return true;
       return (
         String(r.barcode || '').toLowerCase().includes(q) ||
         String(r.product_name || '').toLowerCase().includes(q) ||
         (r.barcode ? pName(r.barcode, r.product_name).toLowerCase().includes(q) : false) ||
+        String(r.master_category || '').toLowerCase().includes(q) ||
+        String(r.product_family || '').toLowerCase().includes(q) ||
         String(r.category_code || '').toLowerCase().includes(q) ||
         String(r.layer1_name || '').toLowerCase().includes(q) ||
         String(r.supplier || '').toLowerCase().includes(q) ||
@@ -241,7 +287,7 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast }:
       );
     }
     return out;
-  }, [data, viewMode, selectedLayer1, selectedBucket, segmentFilter, searchQ, pName]);
+  }, [data, viewMode, selectedLayer1, selectedMasterCat, selectedProductFamily, productTypeFilter, selectedBucket, segmentFilter, searchQ, pName]);
 
   const bucketFilteredSummary = useMemo(() => {
     if (selectedBucket === 'ALL') return null;
@@ -528,8 +574,9 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast }:
               <div className="flex flex-wrap bg-[#EFE7DC] p-1 rounded-lg gap-0.5 text-xs">
                 {([
                   ['summary', t('Tổng hợp Store', 'Store Summary'), Store],
+                  ['master_category', t('Theo Master Category', 'By Master Category'), Package],
                   ['layer1', t('Theo Layer 1', 'By Layer 1'), Layers],
-                  ['category', t('Theo Category', 'By Category'), Warehouse],
+                  ['category', t('Theo Category ERP', 'By ERP Category'), Warehouse],
                   ['barcode', t('Chi tiết Barcode (FIFO)', 'Barcode FIFO Detail'), Package],
                 ] as const).map(([m, lbl, Icon]) => (
                   <button
@@ -544,7 +591,37 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast }:
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                {viewMode !== 'summary' && (
+                {masterCatOptions.length > 0 && viewMode !== 'summary' && (
+                  <select
+                    value={selectedMasterCat}
+                    onChange={e => {
+                      setSelectedMasterCat(e.target.value);
+                      setSelectedProductFamily('ALL');
+                      setVisibleLimit(50);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-[#FAF7F2] text-xs font-medium text-[#3B281A] max-w-[200px]"
+                  >
+                    <option value="ALL">{t('Tất cả Master Category', 'All Master Categories')}</option>
+                    {masterCatOptions.map(c => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                )}
+
+                {viewMode === 'barcode' && productFamilyOptions.length > 0 && (
+                  <select
+                    value={selectedProductFamily}
+                    onChange={e => { setSelectedProductFamily(e.target.value); setVisibleLimit(50); }}
+                    className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-[#FAF7F2] text-xs font-medium text-[#3B281A] max-w-[200px]"
+                  >
+                    <option value="ALL">{t('Tất cả Product Family', 'All Product Families')}</option>
+                    {productFamilyOptions.map(f => (
+                      <option key={f} value={f}>{f}</option>
+                    ))}
+                  </select>
+                )}
+
+                {viewMode !== 'summary' && viewMode !== 'master_category' && (
                   <select
                     value={selectedLayer1}
                     onChange={e => setSelectedLayer1(e.target.value)}
@@ -562,7 +639,7 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast }:
                   <input
                     value={searchQ}
                     onChange={e => setSearchQ(e.target.value)}
-                    placeholder={t('Tìm Barcode, PO, Tên SP...', 'Search Barcode, PO, Product...')}
+                    placeholder={t('Tìm Barcode, PO, Category, Tên SP...', 'Search Barcode, PO, Category...')}
                     className="pl-8 pr-7 py-1.5 rounded-lg border border-[#D6BCA5] text-xs w-56"
                   />
                   {searchQ && (
@@ -571,6 +648,20 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast }:
                     </button>
                   )}
                 </div>
+
+                {onNavigate && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('master', {
+                      masterCategory: selectedMasterCat !== 'ALL' ? selectedMasterCat : undefined,
+                      masterFamily: selectedProductFamily !== 'ALL' ? selectedProductFamily : undefined,
+                      masterSearch: searchQ.trim() || undefined,
+                    })}
+                    className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white hover:bg-[#FAF7F2] text-xs font-semibold text-[#224B85] cursor-pointer"
+                  >
+                    Master Data →
+                  </button>
+                )}
               </div>
             </div>
 
@@ -593,6 +684,21 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast }:
                     {lbl}
                   </button>
                 ))}
+                <span className="mx-1 text-[#D6BCA5]">|</span>
+                {(['ALL', 'Hàng sản xuất', 'Traffic Builder'] as const).map(pt => (
+                  <button
+                    key={pt}
+                    type="button"
+                    onClick={() => { setProductTypeFilter(pt); setVisibleLimit(50); }}
+                    className={`px-2.5 py-1 rounded-full border font-semibold cursor-pointer ${
+                      productTypeFilter === pt
+                        ? 'bg-[#224B85] text-white border-[#224B85]'
+                        : 'bg-[#FAF7F2] text-[#6e5543] border-[#D6BCA5] hover:bg-[#EFE7DC]'
+                    }`}
+                  >
+                    {pt === 'ALL' ? t('Mọi loại SP', 'All Product Types') : pt}
+                  </button>
+                ))}
               </div>
             )}
 
@@ -612,9 +718,12 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast }:
                       )}
                       {viewMode === 'category' && (
                         <>
-                          <th className="py-2.5 px-2.5">Category</th>
+                          <th className="py-2.5 px-2.5">Category ERP</th>
                           <th className="py-2.5 px-2.5">Layer 1–4</th>
                         </>
+                      )}
+                      {viewMode === 'master_category' && (
+                        <th className="py-2.5 px-2.5">Master Category</th>
                       )}
                       {viewMode === 'layer1' && (
                         <th className="py-2.5 px-2.5">Layer 1</th>
@@ -655,7 +764,7 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast }:
                           </div>
                         );
                       };
-                      const key = `${r.store_code}-${r.barcode || r.category_code || r.layer1 || idx}`;
+                      const key = `${r.store_code}-${r.barcode || r.category_code || r.master_category || r.layer1 || idx}`;
                       return (
                         <tr
                           key={key}
@@ -663,12 +772,16 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast }:
                             if (viewMode === 'layer1' && r.layer1) {
                               setSelectedLayer1(String(r.layer1));
                               setViewMode('barcode');
+                            } else if (viewMode === 'master_category' && r.master_category) {
+                              setSelectedMasterCat(String(r.master_category));
+                              setSelectedProductFamily('ALL');
+                              setViewMode('barcode');
                             } else if (viewMode === 'barcode') {
                               setSelectedHistoryItem(r);
                             }
                           }}
                           title={viewMode === 'barcode' ? t('Nhấp để xem chi tiết & lịch sử PO', 'Click to view PO details & history') : undefined}
-                          className={`${viewMode === 'layer1' || viewMode === 'barcode' ? 'cursor-pointer hover:bg-[#F3ECE0]' : 'hover:bg-[#FAF7F2]'} transition-colors`}
+                          className={`${viewMode === 'layer1' || viewMode === 'master_category' || viewMode === 'barcode' ? 'cursor-pointer hover:bg-[#F3ECE0]' : 'hover:bg-[#FAF7F2]'} transition-colors`}
                         >
                           <td className="py-2 px-2.5">
                             <span className={`px-1.5 py-0.5 rounded font-bold text-[10px] ${r.store_code === '9005' ? 'bg-blue-50 text-[#224B85]' : 'bg-emerald-50 text-[#234E36]'}`}>
@@ -684,6 +797,16 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast }:
                                 </div>
                                 <div className="flex flex-wrap items-center gap-1 mt-0.5 text-[10px] text-[#6e5543]">
                                   <span>{r.supplier}</span>
+                                  {r.master_category && r.master_category !== 'Chưa phân loại' && (
+                                    <span className="px-1.5 py-0.2 rounded bg-[#F8F4EC] border border-[#E6DDD1] text-[#3B281A] font-medium">
+                                      {r.master_category.split(' - ')[0]}{r.product_family && r.product_family !== 'Chưa phân loại' ? ` · ${r.product_family.split(' - ')[0]}` : ''}
+                                    </span>
+                                  )}
+                                  {r.product_type && (
+                                    <span className={`px-1.5 py-0.2 rounded font-semibold ${r.product_type === 'Hàng sản xuất' ? 'bg-[#EFE7DC] text-[#3B281A]' : 'bg-blue-50 text-[#224B85]'}`}>
+                                      {r.product_type}
+                                    </span>
+                                  )}
                                   {r.aging_segment === 'TRAFFIC_SHORT' && (
                                     <span className={`px-1.5 py-0.2 rounded font-semibold ${r.short_shelf_alert ? 'bg-amber-100 text-amber-900' : 'bg-emerald-50 text-[#15803D]'}`}>
                                       {r.short_shelf_alert ? t('Check HSD >3T', 'Check HSD >3M') : 'Traffic ≤3M'}
@@ -723,6 +846,11 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast }:
                                 L{r.layer1} ({r.layer1_name}) · {r.layer2}/{r.layer3}/{r.layer4}
                               </td>
                             </>
+                          )}
+                          {viewMode === 'master_category' && (
+                            <td className="py-2 px-2.5 font-semibold text-[#3B281A]">
+                              {r.master_category} <span className="text-[10px] text-[#224B85] font-normal ml-1">({t('Nhấp lọc Barcode →', 'Click for Barcodes →')})</span>
+                            </td>
                           )}
                           {viewMode === 'layer1' && (
                             <td className="py-2 px-2.5 font-semibold text-[#3B281A]">
@@ -785,6 +913,7 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast }:
             reportMonth={data?.report_month || month}
             onClose={() => setSelectedHistoryItem(null)}
             onToast={onToast}
+            onOpenMaster={onNavigate ? (bc) => onNavigate('master', { masterSearch: bc }) : undefined}
           />
         </Suspense>
       )}

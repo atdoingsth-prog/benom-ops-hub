@@ -47,7 +47,8 @@ status: active
 | `Phase 08` | 2026-12-03 | Aging Stock (3001 & 9005), Tái cấu trúc Kho Vận & ERP, Biểu đồ tồn chồng 3001+9005, 3PL 3M/6M/1Y, EN Dashboard & Hồ sơ NCC | `e8eb1d7` | [PHASE-08-AGING-WAREHOUSE-3PL-SUPPLIERS.md](./evolution/PHASE-08-AGING-WAREHOUSE-3PL-SUPPLIERS.md) |
 | `Phase 09` | 2026-12-03 | Tối ưu Pipeline Đọc/Trích xuất, Ẩn dữ liệu khi chưa truy xuất (`include_items=0`, `summary=1`, Dashboard thu gọn), Sơ đồ KB & Vá 4 lỗi | `e8eb1d7` | [phase-09-data-retrieval-optimization-and-audit.md](./evolution/phase-09-data-retrieval-optimization-and-audit.md) |
 | `Phase 10` | 2026-12-04 | Phiếu Kho 3 Công Đoạn (Tạo + ghi chú dòng → Kiểm đếm → Admin chốt khóa) & Quy cách đóng gói Stillie (2 kiện) / Raima (nguyên thùng CBM) | `e4a18e8` | [PHASE-10-SLIPS-3STAGE-PACKAGING-RECONCILE.md](./evolution/PHASE-10-SLIPS-3STAGE-PACKAGING-RECONCILE.md) |
-| `Phase 11` | 2026-12-05 | Báo giá Vận chuyển: Bỏ Xe Ba Gác khỏi Ahamove & Thay phụ cấp KTV bằng Biểu phí Lắp đặt/Vận chuyển KH (SP & Giá trị ĐH) | Current Sprint | [PHASE-11-QUOTE-INSTALL-TARIFF.md](./evolution/PHASE-11-QUOTE-INSTALL-TARIFF.md) |
+| `Phase 11` | 2026-12-05 | Báo giá Vận chuyển: Bỏ Xe Ba Gác khỏi Ahamove & Thay phụ cấp KTV bằng Biểu phí Lắp đặt/Vận chuyển KH (SP & Giá trị ĐH) | `a1fbdf5` | [PHASE-11-QUOTE-INSTALL-TARIFF.md](./evolution/PHASE-11-QUOTE-INSTALL-TARIFF.md) |
+| `Phase 12` | 2026-12-06 | Tái cấu trúc Master Data (648 SKU CSV + CRUD), Chuyển P_Handling & P_Install sang tab Allowance, Liên kết Aging Stock | Current Sprint | [PHASE-12-MASTER-DATA-REBUILD-ALLOWANCE-RATES-AGING-LINK.md](./evolution/PHASE-12-MASTER-DATA-REBUILD-ALLOWANCE-RATES-AGING-LINK.md) |
 
 ---
 

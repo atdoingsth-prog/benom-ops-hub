@@ -52,6 +52,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
   };
 
   const [agingInitStore, setAgingInitStore] = useState<'ALL' | '3001' | '9005'>('ALL');
+  const [agingIntent, setAgingIntent] = useState<{ search?: string; masterCategory?: string; productFamily?: string; nonce: number } | null>(null);
   const [wh9005Meta, setWh9005Meta] = useState<any>(null);
   const [selSup9005, setSelSup9005] = useState('ALL');
   const [openSlipTrigger, setOpenSlipTrigger] = useState<{ id?: number; slipNo?: string; nonce: number } | null>(null);
@@ -95,6 +96,15 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
       setSubTab('store3001');
     } else if (intent.subTab === 'aging') {
       setSubTab('aging');
+      if (intent.agingStore) setAgingInitStore(intent.agingStore);
+      if (intent.agingSearch || intent.agingMasterCategory || intent.agingProductFamily) {
+        setAgingIntent({
+          search: intent.agingSearch,
+          masterCategory: intent.agingMasterCategory,
+          productFamily: intent.agingProductFamily,
+          nonce: Date.now(),
+        });
+      }
     } else if (intent.subTab === 'erp') {
       setSubTab('erp');
     } else if (intent.subTab === 'spare_parts') {
@@ -382,7 +392,14 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
       {/* TAB 3: AGING STOCK (3001 & 9005) */}
       {subTab === 'aging' && (
         <Suspense fallback={<div className="bg-white rounded-xl p-6 border border-[#E6DDD1] text-center text-xs text-[#6e5543]">{t('Đang tải Báo cáo Aging Stock...', 'Loading Aging Stock report...')}</div>}>
-          <AgingStockPanel user={user} initialStore={agingInitStore} onToast={onToast} />
+          <AgingStockPanel
+            user={user}
+            initialStore={agingInitStore}
+            onToast={onToast}
+            onNavigate={onNavigate}
+            agingIntent={agingIntent}
+            onConsumeAgingIntent={() => setAgingIntent(null)}
+          />
         </Suspense>
       )}
 
