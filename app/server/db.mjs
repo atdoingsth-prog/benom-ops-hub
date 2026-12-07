@@ -1,6 +1,7 @@
 import { createClient } from '@libsql/client';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { hashPassword } from './auth.mjs';
 
@@ -706,7 +707,7 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_po_ref_nk ON purchase_orders(ref_nk_slip_no)`,
 ];
 
-const SCHEMA_VERSION = '2026-12-06-v1';
+const SCHEMA_VERSION = '2026-12-07-v1';
 
 // Shared Unicode-safe predicate for upholstered sofa line (Sofa + Ghế Bành) — max 2 stacking layers
 export function isSofaProduct(name) {
@@ -1331,6 +1332,63 @@ export async function initDb() {
       await dbBatch(stmts);
     } catch (err) {
       console.error('[DB] dims_en_calib_v2 migration failed:', err.message);
+    }
+  }
+
+  // One-time Aging Stock 202611 authoritative baseline sync (9005 + 3001 + 7 ERP 202611 diffs)
+  const aging2611Row = await dbGet(`SELECT value FROM schema_meta WHERE key = 'aging_202611_baseline_v1'`).catch(() => null);
+  if (!aging2611Row) {
+    try {
+      const seedGzPath = path.join(__dirname, 'seeds', 'aging_202611.json.gz');
+      if (fs.existsSync(seedGzPath)) {
+        const seed = JSON.parse(zlib.gunzipSync(fs.readFileSync(seedGzPath)).toString('utf8'));
+        await dbRun(`DELETE FROM stock_aging_items WHERE report_month = '202611' AND store_code IN ('9005', '3001')`);
+        await dbRun(`DELETE FROM stock_aging_snapshots WHERE report_month = '202611' AND store_code IN ('9005', '3001')`);
+        const itemSql = `
+          INSERT INTO stock_aging_items (
+            report_month, store_code, barcode, product_name, category_code, layer1,
+            close_qty, close_cst, qty_le3, qty_4_6, qty_le6, qty_7_12, qty_13_24, qty_25_36, qty_gt36,
+            amt_le3, amt_4_6, amt_le6, amt_7_12, amt_13_24, amt_25_36, amt_gt36, buckets_json, source
+          ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'imported')
+        `;
+        for (let i = 0; i < (seed.items || []).length; i += 100) {
+          await dbBatch(seed.items.slice(i, i + 100).map(r => ({
+            sql: itemSql,
+            args: [
+              r.report_month, r.store_code, r.barcode, r.product_name, r.category_code, r.layer1,
+              r.close_qty, r.close_cst, r.qty_le3, r.qty_4_6, r.qty_le6, r.qty_7_12, r.qty_13_24, r.qty_25_36, r.qty_gt36,
+              r.amt_le3, r.amt_4_6, r.amt_le6, r.amt_7_12, r.amt_13_24, r.amt_25_36, r.amt_gt36, r.buckets_json,
+            ],
+          })));
+        }
+        const snapSql = `
+          INSERT INTO stock_aging_snapshots (
+            report_month, store_code, category_code, layer1, layer2, layer3, layer4,
+            close_qty, close_cst, qty_le3, qty_4_6, qty_le6, qty_7_12, qty_13_24, qty_25_36, qty_gt36,
+            amt_le3, amt_4_6, amt_le6, amt_7_12, amt_13_24, amt_25_36, amt_gt36, source
+          ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'imported')
+        `;
+        for (let i = 0; i < (seed.snaps || []).length; i += 100) {
+          await dbBatch(seed.snaps.slice(i, i + 100).map(c => ({
+            sql: snapSql,
+            args: [
+              c.report_month, c.store_code, c.category_code, c.layer1, c.layer2, c.layer3, c.layer4,
+              c.close_qty, c.close_cst, c.qty_le3, c.qty_4_6, c.qty_le6, c.qty_7_12, c.qty_13_24, c.qty_25_36, c.qty_gt36,
+              c.amt_le3, c.amt_4_6, c.amt_le6, c.amt_7_12, c.amt_13_24, c.amt_25_36, c.amt_gt36,
+            ],
+          })));
+        }
+        if (Array.isArray(seed.erp) && seed.erp.length > 0) {
+          await dbBatch(seed.erp.map(u => ({
+            sql: `UPDATE erp_snapshots SET open_qty=?, income_qty=?, sales_qty=?, adj_qty=?, close_qty=?, close_cst=? WHERE target_month=? AND store_code=? AND barcode=?`,
+            args: [u.open_qty, u.income_qty, u.sales_qty, u.adj_qty, u.close_qty, u.close_cst, u.target_month, u.store_code, u.barcode],
+          })));
+        }
+        await dbRun(`INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('aging_202611_baseline_v1', datetime('now', '+7 hours'))`);
+        console.log(`[DB] Seeded Aging Stock 202611 baseline (${seed.items?.length || 0} items, ${seed.snaps?.length || 0} categories).`);
+      }
+    } catch (err) {
+      console.error('[DB] aging_202611_baseline_v1 seed failed:', err.message);
     }
   }
 

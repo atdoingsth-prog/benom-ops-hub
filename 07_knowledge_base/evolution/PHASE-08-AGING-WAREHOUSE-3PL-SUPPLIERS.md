@@ -32,6 +32,7 @@ status: active
   - `erp_purchase_receipts`: nạp 208 dòng từ `PurchasSlipDetail_260135_20261203183215.csv` (`2026-09-11` → `2026-12-03`, `147` SKU).
   - Động cơ **Pure ERP FIFO** tính trực tiếp theo từng đợt nhập hàng tháng từ tháng khai trương (`202509`, `open_qty = 0`) theo đúng đẳng thức Kohnan `OB + Income - Sales + Adj = CB` với 6 mốc (`0..3M`, `4..6M`, `7..12M`, `13..24M`, `25..36M`, `>36M`, trong đó `≤3M + 4–6M = ≤6M` chuẩn Kohnan). Đối chiếu `202610` khớp chính xác 100% báo cáo Excel (`3001`: `1,707.5M` = `62.3% / 34.4% / 3.3%`; `9005`: `2,436 sp / 3,225.4M` = `29.4% / 52.4% / 18.2%`).
   - POS 3PL T10–T12/2025 (`14` tháng tổng cộng từ `2025-10` đến `2026-11`).
+  - **Cập nhật nền Aging Stock `202611` (`app/server/scripts/import_aging_202611.mjs`, 2026-12-07):** Nạp báo cáo FIFO chuẩn Kohnan kỳ `202611` vào `stock_aging_items` & `stock_aging_snapshots` (Kho `9005`: `1,947` sp / `2,952.7M`; Store `3001`: `10,360` sp / `2,136.2M` kèm 4 SKU âm; Tổng hợp: `12,307` sp / `5,088.9M`), đồng bộ 7 SKU chênh lệch `-29` sp trên `erp_snapshots` `3001` `202611` khớp đầu kỳ `202612`, và nâng cấp `POST /api/warehouse/aging-stock/import` để tự động tái dựng `stock_aging_snapshots` 6 mốc (`≤3M`, `4–6M`, `7–12M`, `13–24M`, `25–36M`, `>36M`) mỗi khi nạp CSV Barcode FIFO.
 - **Admin & Audit Parity:** Cập nhật `GET /api/admin/system-status`, `GET /api/admin/backup` (`erp_purchase_receipts`) và bộ lọc `AGING_STOCK` trong `AuditLogModal.tsx`.
 
 ## 3. Kiểm thử (`GEMINI.md`)

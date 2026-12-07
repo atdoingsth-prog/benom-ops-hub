@@ -6319,7 +6319,7 @@ async function computeStoreAgingData(storeCode, reportMonth) {
               qty_gt36: Number(it.qty_gt36) || 0,
             }
           : summarizeAgeMap(parsedAge);
-        const a = (Number(it.amt_le3) > 0 || Number(it.amt_4_6) > 0)
+        const a = (Number(it.amt_le3) !== 0 || Number(it.amt_4_6) !== 0 || Number(it.amt_7_12) !== 0 || Number(it.amt_13_24) !== 0 || Number(it.amt_25_36) !== 0 || Number(it.amt_gt36) !== 0)
           ? {
               amt_le3: Number(it.amt_le3) || 0,
               amt_4_6: Number(it.amt_4_6) || 0,
@@ -6938,14 +6938,16 @@ app.post('/api/warehouse/aging-stock/import', requireRoles('ADMIN', 'EDITOR'), u
         else qGt36 += val;
       }
       const qLe6 = qLe3 + q46;
-      const totQ = qLe6 + q712 + q1324 + q2536 + qGt36 || closeQty || 1;
-      const ratio = q => (closeQty > 0 ? Math.round((q / totQ) * closeCst) : 0);
+      const totQ = qLe6 + q712 + q1324 + q2536 + qGt36;
+      const ratio = q => (totQ !== 0 && closeCst !== 0 ? Math.round((q / totQ) * closeCst) : 0);
+      const exactRatio = q => (totQ !== 0 && closeCst !== 0 ? (q / totQ) * closeCst : 0);
       const aLe3 = ratio(qLe3), a46 = ratio(q46);
       parsed.push({
         report_month: mCell, store_code: storeCode, barcode, product_name: productName,
         close_qty: closeQty, close_cst: closeCst,
         qty_le3: qLe3, qty_4_6: q46, qty_le6: qLe6, qty_7_12: q712, qty_13_24: q1324, qty_25_36: q2536, qty_gt36: qGt36,
         amt_le3: aLe3, amt_4_6: a46, amt_le6: aLe3 + a46, amt_7_12: ratio(q712), amt_13_24: ratio(q1324), amt_25_36: ratio(q2536), amt_gt36: ratio(qGt36),
+        _exact: { le3: exactRatio(qLe3), b46: exactRatio(q46), b712: exactRatio(q712), b1324: exactRatio(q1324), b2536: exactRatio(q2536), gt36: exactRatio(qGt36) },
         buckets_json: JSON.stringify(layers),
       });
     }
@@ -6956,7 +6958,7 @@ app.post('/api/warehouse/aging-stock/import', requireRoles('ADMIN', 'EDITOR'), u
       const sPh = storesSet.map(() => '?').join(',');
       const mPh = monthsSet.map(() => '?').join(',');
       const erpCats = await dbAll(
-        `SELECT store_code, target_month, barcode, category_code, layer1 FROM erp_snapshots WHERE store_code IN (${sPh}) AND target_month IN (${mPh})`,
+        `SELECT store_code, target_month, barcode, category_code, layer1, layer2, layer3, layer4 FROM erp_snapshots WHERE store_code IN (${sPh}) AND target_month IN (${mPh})`,
         [...storesSet, ...monthsSet]
       );
       for (const ec of erpCats) {
@@ -6985,13 +6987,64 @@ app.post('/api/warehouse/aging-stock/import', requireRoles('ADMIN', 'EDITOR'), u
           sql,
           args: [
             r.report_month, r.store_code, r.barcode, r.product_name,
-            meta?.category_code || '', meta?.layer1 || '',
+            meta?.category_code || '', stripZero(meta?.layer1 || ''),
             r.close_qty, r.close_cst,
             r.qty_le3, r.qty_4_6, r.qty_le6, r.qty_7_12, r.qty_13_24, r.qty_25_36, r.qty_gt36,
             r.amt_le3, r.amt_4_6, r.amt_le6, r.amt_7_12, r.amt_13_24, r.amt_25_36, r.amt_gt36, r.buckets_json,
           ],
         };
       }));
+    }
+    // Automatically rebuild category snapshots with exact 6-bucket split for imported store/month pairs
+    const catAggMap = new Map();
+    for (const r of parsed) {
+      if (r.close_qty === 0 && r.close_cst === 0) continue;
+      const meta = catByKey.get(`${r.store_code}:${r.report_month}:${r.barcode}`);
+      const catCode = meta?.category_code || 'UNKNOWN';
+      const k = `${r.report_month}:${r.store_code}:${catCode}`;
+      let cRow = catAggMap.get(k);
+      if (!cRow) {
+        cRow = {
+          report_month: r.report_month, store_code: r.store_code, category_code: catCode,
+          layer1: stripZero(meta?.layer1 || ''), layer2: stripZero(meta?.layer2 || ''),
+          layer3: stripZero(meta?.layer3 || ''), layer4: stripZero(meta?.layer4 || ''),
+          close_qty: 0, close_cst: 0,
+          qty_le3: 0, qty_4_6: 0, qty_le6: 0, qty_7_12: 0, qty_13_24: 0, qty_25_36: 0, qty_gt36: 0,
+          amt_le3: 0, amt_4_6: 0, amt_le6: 0, amt_7_12: 0, amt_13_24: 0, amt_25_36: 0, amt_gt36: 0,
+        };
+        catAggMap.set(k, cRow);
+      }
+      cRow.close_qty += r.close_qty; cRow.close_cst += r.close_cst;
+      cRow.qty_le3 += r.qty_le3; cRow.qty_4_6 += r.qty_4_6; cRow.qty_le6 += r.qty_le6;
+      cRow.qty_7_12 += r.qty_7_12; cRow.qty_13_24 += r.qty_13_24; cRow.qty_25_36 += r.qty_25_36; cRow.qty_gt36 += r.qty_gt36;
+      cRow.amt_le3 += r._exact.le3; cRow.amt_4_6 += r._exact.b46; cRow.amt_le6 += r._exact.le3 + r._exact.b46;
+      cRow.amt_7_12 += r._exact.b712; cRow.amt_13_24 += r._exact.b1324; cRow.amt_25_36 += r._exact.b2536; cRow.amt_gt36 += r._exact.gt36;
+    }
+    for (const mVal of monthsSet) {
+      for (const sVal of storesSet) {
+        await dbRun(`DELETE FROM stock_aging_snapshots WHERE report_month = ? AND store_code = ?`, [mVal, sVal]);
+      }
+    }
+    const catList = Array.from(catAggMap.values());
+    const catSql = `
+      INSERT INTO stock_aging_snapshots (
+        report_month, store_code, category_code, layer1, layer2, layer3, layer4,
+        close_qty, close_cst, qty_le3, qty_4_6, qty_le6, qty_7_12, qty_13_24, qty_25_36, qty_gt36,
+        amt_le3, amt_4_6, amt_le6, amt_7_12, amt_13_24, amt_25_36, amt_gt36, source
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'imported')
+    `;
+    for (let i = 0; i < catList.length; i += 100) {
+      await dbBatch(catList.slice(i, i + 100).map(c => ({
+        sql: catSql,
+        args: [
+          c.report_month, c.store_code, c.category_code, c.layer1, c.layer2, c.layer3, c.layer4,
+          Math.round(c.close_qty), Math.round(c.close_cst),
+          Math.round(c.qty_le3), Math.round(c.qty_4_6), Math.round(c.qty_le6),
+          Math.round(c.qty_7_12), Math.round(c.qty_13_24), Math.round(c.qty_25_36), Math.round(c.qty_gt36),
+          Math.round(c.amt_le3), Math.round(c.amt_4_6), Math.round(c.amt_le6),
+          Math.round(c.amt_7_12), Math.round(c.amt_13_24), Math.round(c.amt_25_36), Math.round(c.amt_gt36),
+        ],
+      })));
     }
     importedRows = parsed.length;
   } else {
