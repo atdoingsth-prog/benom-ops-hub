@@ -3,7 +3,7 @@ import {
   Building2, CheckCircle2, Download, Edit3, Factory, FileSpreadsheet, Landmark, Mail,
   Phone, Plus, Save, Search, ShoppingBag, Store, Trash2, UploadCloud, X
 } from 'lucide-react';
-import { apiDownload, apiGet, apiSend, apiUpload, AuthUser, fmtNum, fmtVnd, NavIntent } from '../api';
+import { apiDownload, apiGet, apiSend, apiUpload, AuthUser, canDo, fmtNum, fmtVnd, NavIntent } from '../api';
 import { useI18n } from '../i18n';
 import type { PoPrefillPayload } from './PurchaseOrderFormModal';
 
@@ -62,8 +62,10 @@ const EMPTY_FORM = {
 
 export default function SupplierDirectoryPanel({ user, onToast, onCreatePo }: Props) {
   const { t } = useI18n();
-  const canEdit = user.role === 'ADMIN' || user.role === 'EDITOR';
-  const isAdmin = user.role === 'ADMIN';
+  const canCreate = canDo(user, 'merchandise', 'create');
+  const canEdit = canDo(user, 'merchandise', 'update');
+  const canExport = canDo(user, 'merchandise', 'export');
+  const isAdmin = canDo(user, 'merchandise', 'delete');
 
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -319,7 +321,7 @@ export default function SupplierDirectoryPanel({ user, onToast, onCreatePo }: Pr
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {canEdit && (
+          {canExport && (
             <>
               <label className="px-3 py-1.5 rounded-lg bg-[#224B85] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#1a3a68] cursor-pointer">
                 <UploadCloud className="w-3.5 h-3.5" />
@@ -336,16 +338,17 @@ export default function SupplierDirectoryPanel({ user, onToast, onCreatePo }: Pr
                 <Download className="w-3.5 h-3.5" />
                 {exporting ? t('Đang xuất...', 'Exporting...') : t('Xuất Excel', 'Export Excel')}
               </button>
-
-              <button
-                type="button"
-                onClick={() => openModal()}
-                className="px-3.5 py-1.5 rounded-lg bg-[#3B281A] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#563C28] cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                {t('Thêm NCC', 'Add Supplier')}
-              </button>
             </>
+          )}
+          {canCreate && (
+            <button
+              type="button"
+              onClick={() => openModal()}
+              className="px-3.5 py-1.5 rounded-lg bg-[#3B281A] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#563C28] cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              {t('Thêm NCC', 'Add Supplier')}
+            </button>
           )}
         </div>
       </div>

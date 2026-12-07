@@ -3,7 +3,8 @@ id: ARCH-BACKEND-MODULARIZATION
 category: architecture
 date: 2026-11-29
 modules: [server, backend]
-status: roadmap
+status: completed
+completed_date: 2026-12-07
 ---
 # Lộ Trình Tách Router Backend (`app/server/index.mjs`)
 

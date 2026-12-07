@@ -71,6 +71,7 @@ const SCHEMA_STATEMENTS = [
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'VIEWER',
     department TEXT DEFAULT 'benom',
+    permissions_json TEXT DEFAULT '',
     active INTEGER DEFAULT 1,
     created_at TEXT DEFAULT (datetime('now', '+7 hours'))
   )`,
@@ -707,7 +708,7 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_po_ref_nk ON purchase_orders(ref_nk_slip_no)`,
 ];
 
-const SCHEMA_VERSION = '2026-12-07-v1';
+const SCHEMA_VERSION = '2026-12-07-v2-rbac';
 
 // Shared Unicode-safe predicate for upholstered sofa line (Sofa + Ghế Bành) — max 2 stacking layers
 export function isSofaProduct(name) {
@@ -836,6 +837,7 @@ export async function initDb() {
     `ALTER TABLE products ADD COLUMN cbm_m3 REAL DEFAULT 0`,
     `ALTER TABLE products ADD COLUMN product_type TEXT DEFAULT ''`,
     `ALTER TABLE products ADD COLUMN pos_status TEXT DEFAULT ''`,
+    `ALTER TABLE users ADD COLUMN permissions_json TEXT DEFAULT ''`,
   ].map(alterSql => dbRun(alterSql).catch(() => { /* column already exists */ })));
   await Promise.all([
     `CREATE INDEX IF NOT EXISTS idx_product_guides_handle ON product_guides(handle)`,

@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { AlertTriangle, Calculator, CheckCircle2, Download, Lock, ShieldCheck, SlidersHorizontal, Unlock, Users } from 'lucide-react';
-import { apiDownload, apiGet, apiSend, AuthUser, fmtMonth, fmtVnd, NavIntent } from '../api';
+import { apiDownload, apiGet, apiSend, AuthUser, canDo, fmtMonth, fmtVnd, NavIntent, normalizeRole } from '../api';
 import { useI18n } from '../i18n';
 
 const AllowanceRatesPanel = lazy(() => import('../components/AllowanceRatesPanel'));
@@ -15,10 +15,12 @@ interface Props {
 
 export default function AllowanceView({ user, onToast, onNavigate, navIntent, onConsumeIntent }: Props) {
   const { t, tr, pName } = useI18n();
-  const canExport = user.role === 'ADMIN' || user.role === 'EDITOR';
-  const isAdmin = user.role === 'ADMIN';
+  const canExport = canDo(user, 'allowance', 'export');
+  const canLockPeriod = canDo(user, 'allowance', 'approve');
+  const canEditRates = canDo(user, 'allowance', 'update');
+  const isKtvScoped = normalizeRole(user.role) === 'KTV' && !canEditRates;
   const [subTab, setSubTabState] = useState<'calc' | 'rates'>(() =>
-    localStorage.getItem('benom_allow_subtab') === 'rates' ? 'rates' : 'calc'
+    !isKtvScoped && localStorage.getItem('benom_allow_subtab') === 'rates' ? 'rates' : 'calc'
   );
   const setSubTab = (v: 'calc' | 'rates') => {
     setSubTabState(v);
@@ -148,13 +150,15 @@ export default function AllowanceView({ user, onToast, onNavigate, navIntent, on
             >
               <Calculator className="w-3.5 h-3.5" /> {t('Bảng tính Phụ cấp', 'Allowance Payout')}
             </button>
-            <button
-              type="button"
-              onClick={() => setSubTab('rates')}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subTab === 'rates' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" /> {t('Định mức P_Handling & P_Install', 'P_Handling & P_Install Rates')}
-            </button>
+            {!isKtvScoped && (
+              <button
+                type="button"
+                onClick={() => setSubTab('rates')}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subTab === 'rates' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" /> {t('Định mức P_Handling & P_Install', 'P_Handling & P_Install Rates')}
+              </button>
+            )}
           </div>
           {subTab === 'calc' && (
             <>
@@ -196,7 +200,7 @@ export default function AllowanceView({ user, onToast, onNavigate, navIntent, on
         </div>
       </div>
 
-      {subTab === 'rates' ? (
+      {subTab === 'rates' && !isKtvScoped ? (
         <Suspense fallback={<div className="bg-white rounded-xl p-8 text-center text-xs text-[#6e5543] border border-[#E6DDD1]">{t('Đang tải bảng định mức...', 'Loading rate table...')}</div>}>
           <AllowanceRatesPanel user={user} onToast={onToast} onNavigate={onNavigate} />
         </Suspense>
@@ -224,7 +228,7 @@ export default function AllowanceView({ user, onToast, onNavigate, navIntent, on
                   </span>
                 )}
               </div>
-              {isAdmin && (
+              {canLockPeriod && (
                 data.lock_info ? (
                   <button
                     disabled={locking}
@@ -243,6 +247,19 @@ export default function AllowanceView({ user, onToast, onNavigate, navIntent, on
                   </button>
                 )
               )}
+            </div>
+          )}
+
+          {/* KTV Self-Scope Notice */}
+          {data.scoped_to_self && (
+            <div className="p-3 rounded-xl bg-[#FAF7F2] border border-[#D6BCA5] text-[#3B281A] text-xs flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 shrink-0 text-[#234E36]" />
+              <span>
+                {t(
+                  `Chế độ KTV cá nhân: Bạn chỉ xem được đơn hàng & phụ cấp của chính bạn (${data.scoped_staff_name || user.full_name}).`,
+                  `KTV Self-Scope Mode: Showing only orders & allowance assigned to you (${data.scoped_staff_name || user.full_name}).`
+                )}
+              </span>
             </div>
           )}
 

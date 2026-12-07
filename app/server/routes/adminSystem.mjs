@@ -1,0 +1,167 @@
+import { Router } from 'express';
+import zlib from 'node:zlib';
+import { dbAll, dbGet, isCloudDb } from '../db.mjs';
+import { requirePerm } from '../auth.mjs';
+import { getVnDateTime, getVnIsoDate, logAudit, wrap } from '../lib/helpers.mjs';
+
+export const adminSystemRouter = Router();
+
+adminSystemRouter.get('/api/audit-logs', requirePerm('system', 'view'), wrap(async (req, res) => {
+  const entityType = String(req.query.entity_type || '').trim();
+  const q = String(req.query.q || '').trim();
+  const limit = Math.min(200, Math.max(10, Number(req.query.limit) || 100));
+  let sql = 'SELECT * FROM audit_logs WHERE 1=1';
+  const params = [];
+  if (entityType) {
+    sql += ' AND entity_type = ?';
+    params.push(entityType);
+  }
+  if (q) {
+    sql += ' AND (summary LIKE ? OR entity_id LIKE ? OR user_name LIKE ? OR action LIKE ?)';
+    params.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
+  }
+  sql += ` ORDER BY id DESC LIMIT ${limit}`;
+  res.json(await dbAll(sql, params));
+}));
+
+adminSystemRouter.get('/api/admin/system-status', requirePerm('system', 'export'), wrap(async (_req, res) => {
+  const mem = process.memoryUsage();
+  const tableSpecs = [
+    ['products', 'Master SKU'],
+    ['erp_snapshots', 'ERP Snapshots'],
+    ['orders', 'Đơn giao & lắp'],
+    ['order_items', 'Dòng SP trong đơn'],
+    ['handovers', 'Biên bản BM-01/05'],
+    ['warehouse_slips', 'Phiếu Kho 9005'],
+    ['pos_slips', 'Hóa đơn POS'],
+    ['delivery_tracking', 'Theo dõi 3PL'],
+    ['warranty_tickets', 'Bảo hành BM-02'],
+    ['bm03_inspections', 'Kiểm định BM-03'],
+    ['bm04_incidents', 'Sự cố 3PL BM-04'],
+    ['qc_factory_returns', 'QC Xưởng NCC'],
+    ['spare_parts', 'Kho Ngũ Kim KTV'],
+    ['product_guides', 'Thư viện HDLR/HDBQ'],
+    ['purchase_orders', 'Đơn Đặt Hàng (PO)'],
+    ['partners', 'Hồ sơ Nhà cung cấp'],
+    ['stock_aging_snapshots', 'Aging Stock (Category)'],
+    ['stock_aging_items', 'Aging Stock (Barcode)'],
+    ['erp_purchase_receipts', 'Lịch sử Phiếu Nhập ERP (PO)'],
+    ['shipping_tariffs', 'Bảng cước 3PL'],
+    ['audit_logs', 'Nhật ký kiểm toán'],
+    ['users', 'Tài khoản người dùng'],
+  ];
+  const [counts, lastBackup] = await Promise.all([
+    Promise.all(tableSpecs.map(async ([tbl, label]) => {
+      const r = await dbGet(`SELECT COUNT(*) as c FROM ${tbl}`);
+      return { table: tbl, label, rows: Number(r?.c || 0) };
+    })),
+    dbGet(`SELECT created_at, user_name, summary FROM audit_logs WHERE action = 'EXPORT_FULL_BACKUP' ORDER BY id DESC LIMIT 1`),
+  ]);
+
+  res.json({
+    mode: isCloudDb() ? 'turso-cloud' : 'local-sqlite',
+    vn_time: getVnDateTime(),
+    uptime_s: Math.round(process.uptime()),
+    memory: {
+      rss_mb: Number((mem.rss / 1024 / 1024).toFixed(1)),
+      heap_used_mb: Number((mem.heapUsed / 1024 / 1024).toFixed(1)),
+      render_free_limit_mb: 512,
+    },
+    last_backup: lastBackup || null,
+    tables: counts,
+    total_rows: counts.reduce((s, x) => s + x.rows, 0),
+  });
+}));
+
+adminSystemRouter.get('/api/admin/backup', requirePerm('system', 'export'), wrap(async (req, res) => {
+  const includeMedia = req.query.include_media !== '0';
+  const [
+    users, products, staff, warehouses, partners,
+    orders, order_items, warehouse_slips, warehouse_slip_items,
+    handovers, warranty_tickets, qc_factory_returns,
+    bm03_inspections, bm04_incidents, allowance_locks,
+    spare_parts, spare_part_logs, support_logs,
+    product_guides, pos_slips, delivery_tracking,
+    erp_snapshots, shipping_tariffs, purchase_orders,
+    purchase_order_items, stock_aging_snapshots, stock_aging_items, erp_purchase_receipts, audit_logs,
+  ] = await Promise.all([
+    dbAll('SELECT id, email, full_name, role, department, permissions_json, active, created_at FROM users ORDER BY id ASC'),
+    dbAll('SELECT * FROM products ORDER BY barcode ASC'),
+    dbAll('SELECT * FROM staff ORDER BY emp_code ASC'),
+    dbAll('SELECT * FROM warehouses ORDER BY code ASC'),
+    dbAll('SELECT * FROM partners ORDER BY code ASC'),
+    dbAll('SELECT * FROM orders ORDER BY id ASC'),
+    dbAll('SELECT * FROM order_items ORDER BY id ASC'),
+    dbAll('SELECT * FROM warehouse_slips ORDER BY id ASC'),
+    dbAll('SELECT * FROM warehouse_slip_items ORDER BY id ASC'),
+    includeMedia
+      ? dbAll('SELECT * FROM handovers ORDER BY id ASC')
+      : dbAll(`SELECT id, doc_no, doc_type, order_id, invoice_no, handover_date, warehouse_code, customer_name, customer_phone, address, carrier, driver_name, driver_phone, vehicle_plate, install_mode, ktv1_name, ktv1_code, ktv2_name, ktv2_code, ktvs_json, check_1, check_2, check_3, check_4, issue_note, due_date, csat_rating, csat_comment, status, created_at FROM handovers ORDER BY id ASC`),
+    dbAll('SELECT * FROM warranty_tickets ORDER BY id ASC'),
+    dbAll('SELECT * FROM qc_factory_returns ORDER BY id ASC'),
+    includeMedia
+      ? dbAll('SELECT * FROM bm03_inspections ORDER BY id ASC')
+      : dbAll(`SELECT id, doc_no, doc_date, ticket_id, ticket_no, invoice_no, handover_no, location, tech_name, wh_rep, customer_name, customer_phone, barcode, product_name, qty, receive_date, packaging_state, damage_types_json, damage_other, root_cause, customer_resolution, replacement_code, appointment_date, refund_amount, warehouse_disposition, inv_adj_code, status, created_at FROM bm03_inspections ORDER BY id ASC`),
+    includeMedia
+      ? dbAll('SELECT * FROM bm04_incidents ORDER BY id ASC')
+      : dbAll(`SELECT id, doc_no, doc_date, location, ticket_id, ticket_no, invoice_no, carrier, awb_no, route, vehicle_plate, driver_name, driver_phone, driver_cccd, packaging_checks_json, evidence_checks_json, cause_assessment, items_json, goods_disposition, claim_amount, claim_deadline_at, claim_status, notes, created_at FROM bm04_incidents ORDER BY id ASC`),
+    dbAll('SELECT * FROM allowance_locks ORDER BY month_ym ASC'),
+    dbAll('SELECT * FROM spare_parts ORDER BY id ASC'),
+    dbAll('SELECT * FROM spare_part_logs ORDER BY id ASC'),
+    dbAll('SELECT * FROM support_logs ORDER BY id ASC'),
+    dbAll('SELECT * FROM product_guides ORDER BY id ASC'),
+    dbAll('SELECT * FROM pos_slips ORDER BY slip_no ASC'),
+    dbAll('SELECT * FROM delivery_tracking ORDER BY slip_no ASC'),
+    dbAll('SELECT * FROM erp_snapshots ORDER BY id ASC'),
+    dbAll('SELECT * FROM shipping_tariffs ORDER BY id ASC'),
+    dbAll('SELECT * FROM purchase_orders ORDER BY id ASC'),
+    dbAll('SELECT * FROM purchase_order_items ORDER BY id ASC'),
+    dbAll('SELECT * FROM stock_aging_snapshots ORDER BY report_month DESC, store_code, category_code'),
+    dbAll('SELECT * FROM stock_aging_items ORDER BY report_month DESC, store_code, barcode'),
+    dbAll('SELECT * FROM erp_purchase_receipts ORDER BY purchased_date DESC, id DESC'),
+    dbAll('SELECT * FROM audit_logs ORDER BY id DESC LIMIT 1000'),
+  ]);
+
+  const tables = {
+    users, products, staff, warehouses, partners,
+    orders, order_items, warehouse_slips, warehouse_slip_items,
+    handovers, warranty_tickets, qc_factory_returns,
+    bm03_inspections, bm04_incidents, allowance_locks,
+    spare_parts, spare_part_logs, support_logs,
+    product_guides, pos_slips, delivery_tracking,
+    erp_snapshots, shipping_tariffs, purchase_orders,
+    purchase_order_items, stock_aging_snapshots, stock_aging_items, erp_purchase_receipts, audit_logs,
+  };
+  const rowCounts = Object.fromEntries(Object.entries(tables).map(([k, v]) => [k, v.length]));
+  const totalRows = Object.values(rowCounts).reduce((a, b) => a + b, 0);
+  const dateTag = getVnIsoDate();
+  const fileName = `benom_ops_backup_${dateTag}${includeMedia ? '_full' : '_lite'}.json`;
+
+  const payload = {
+    schema_version: '1.0',
+    app: 'benom Operations Hub',
+    exported_at_vn: getVnDateTime(),
+    exported_by: req.user.email,
+    db_mode: isCloudDb() ? 'turso-cloud' : 'local-sqlite',
+    include_media: includeMedia,
+    total_rows: totalRows,
+    row_counts: rowCounts,
+    tables,
+  };
+
+  await logAudit(req, 'EXPORT_FULL_BACKUP', 'SYSTEM', fileName, `Xuất sao lưu ${includeMedia ? 'đầy đủ (kèm ảnh/chữ ký)' : 'nhanh (không gồm ảnh Base64)'}: ${totalRows.toLocaleString('vi-VN')} dòng dữ liệu`);
+
+  const rawBuf = Buffer.from(JSON.stringify(payload), 'utf8');
+  res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  if (/\bgzip\b/i.test(req.headers['accept-encoding'] || '')) {
+    const gz = zlib.gzipSync(rawBuf, { level: 6 });
+    res.setHeader('Content-Encoding', 'gzip');
+    res.setHeader('Vary', 'Accept-Encoding');
+    res.setHeader('Content-Length', String(gz.length));
+    return res.end(gz);
+  }
+  res.setHeader('Content-Length', String(rawBuf.length));
+  res.end(rawBuf);
+}));

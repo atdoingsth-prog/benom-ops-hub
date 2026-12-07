@@ -1,0 +1,226 @@
+import { Router } from 'express';
+import { dbAll, dbGet, dbRun, isCloudDb } from '../db.mjs';
+import {
+  buildAuthUserPayload,
+  hashPassword,
+  invalidateAuthCache,
+  requirePerm,
+  signToken,
+  verifyPassword,
+} from '../auth.mjs';
+import { isMailerConfigured, sendInviteEmail } from '../mailer.mjs';
+import { getVnDateTime, logAudit, wrap } from '../lib/helpers.mjs';
+import {
+  computeOverrideDelta,
+  countPermissionOverrides,
+  normalizeRawRoleInput,
+  parsePermissionsOverride,
+  resolveUserPermissions,
+} from '../../shared/permissions.mjs';
+
+export const publicAuthRouter = Router();
+export const usersRouter = Router();
+
+// Zero-DB lightweight health probe for Render & free keep-alive pings (burns 0 Turso row reads!)
+publicAuthRouter.head('/api/health', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(204).end();
+});
+
+publicAuthRouter.get('/api/health', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    ok: true,
+    mode: isCloudDb() ? 'turso-cloud' : 'local-sqlite',
+    vn_time: getVnDateTime(),
+    uptime_s: Math.round(process.uptime()),
+  });
+});
+
+publicAuthRouter.post('/api/auth/login', wrap(async (req, res) => {
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const password = String(req.body.password || '');
+  if (!email || !password) return res.status(400).json({ error: 'Vui lòng nhập Email và Mật khẩu.' });
+
+  const user = await dbGet('SELECT * FROM users WHERE LOWER(email) = ?', [email]);
+  if (!user || !user.active || !verifyPassword(password, user.password_hash)) {
+    return res.status(401).json({ error: 'Email hoặc mật khẩu không đúng (hoặc tài khoản đã bị khóa).' });
+  }
+  const token = signToken(user);
+  res.json({
+    token,
+    user: buildAuthUserPayload(user),
+  });
+}));
+
+// Authenticated auth/user endpoints
+usersRouter.get('/api/auth/me', (req, res) => {
+  res.json({ user: req.user, mode: isCloudDb() ? 'turso-cloud' : 'local-sqlite' });
+});
+
+usersRouter.post('/api/auth/change-password', wrap(async (req, res) => {
+  const currentPwd = String(req.body.current_password || '');
+  const newPwd = String(req.body.new_password || '').trim();
+  if (!currentPwd || newPwd.length < 6) {
+    return res.status(400).json({ error: 'Vui lòng nhập mật khẩu hiện tại và mật khẩu mới tối thiểu 6 ký tự.' });
+  }
+  const user = await dbGet('SELECT * FROM users WHERE id = ?', [req.user.id]);
+  if (!user || !verifyPassword(currentPwd, user.password_hash)) {
+    return res.status(400).json({ error: 'Mật khẩu hiện tại không chính xác.' });
+  }
+  const newHash = hashPassword(newPwd);
+  await dbRun('UPDATE users SET password_hash = ? WHERE id = ?', [newHash, req.user.id]);
+  invalidateAuthCache(req.user.id);
+  const freshToken = signToken({ ...user, password_hash: newHash });
+  res.json({ ok: true, token: freshToken });
+}));
+
+function serializePermissionsOverride(role, rawOverrideOrFull) {
+  if (rawOverrideOrFull === undefined) return undefined;
+  const parsed = parsePermissionsOverride(rawOverrideOrFull);
+  // Check if client passed a full matrix or a sparse override:
+  // If any key has values differing from role defaults, computeOverrideDelta handles both sparse and full cleanly!
+  // Wait: if someone sends a sparse override { merchandise: { view: true } }, computeOverrideDelta iterates only MODULES present in parsed, preserving sparse deltas!
+  const delta = computeOverrideDelta(role, parsed);
+  return Object.keys(delta).length > 0 ? JSON.stringify(delta) : '';
+}
+
+usersRouter.get('/api/users', requirePerm('system', 'update'), wrap(async (_req, res) => {
+  const users = await dbAll(
+    'SELECT id, email, full_name, role, department, permissions_json, active, created_at FROM users ORDER BY id ASC'
+  );
+  res.json(users.map(u => {
+    const permissions_override = parsePermissionsOverride(u.permissions_json);
+    return {
+      ...u,
+      permissions_json: u.permissions_json || '',
+      permissions_override,
+      permissions: resolveUserPermissions(u),
+    };
+  }));
+}));
+
+usersRouter.get('/api/users/mailer-status', requirePerm('system', 'update'), (_req, res) => {
+  res.json({ configured: isMailerConfigured() });
+});
+
+usersRouter.post('/api/users', requirePerm('system', 'update'), wrap(async (req, res) => {
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const fullName = String(req.body.full_name || '').trim();
+  const role = normalizeRawRoleInput(req.body.role);
+  const password = String(req.body.password || 'benom2026');
+  const department = String(req.body.department || 'benom').trim();
+  const permInput = req.body.permissions_override !== undefined
+    ? req.body.permissions_override
+    : req.body.permissions_json;
+  const permissionsJson = permInput !== undefined ? serializePermissionsOverride(role, permInput) : '';
+  if (!email || !fullName) return res.status(400).json({ error: 'Vui lòng nhập Email và Họ tên.' });
+
+  const dup = await dbGet('SELECT id FROM users WHERE LOWER(email) = ?', [email]);
+  if (dup) return res.status(409).json({ error: `Email ${email} đã tồn tại trong hệ thống.` });
+
+  const r = await dbRun(
+    `INSERT INTO users (email, full_name, password_hash, role, department, permissions_json, active) VALUES (?,?,?,?,?,?,1)`,
+    [email, fullName, hashPassword(password), role, department, permissionsJson]
+  );
+  const ovStats = countPermissionOverrides(role, permissionsJson);
+  const ovNote = ovStats.total > 0 ? ` [+${ovStats.added}/-${ovStats.removed} quyền tùy chỉnh]` : '';
+  await logAudit(req, 'CREATE_USER', 'USER', email, `Tạo tài khoản ${email} (${role} - ${department})${ovNote}`);
+
+  const origin = process.env.APP_URL || `${req.headers['x-forwarded-proto'] || req.protocol}://${req.get('host')}`;
+  let emailResult = { sent: false, configured: isMailerConfigured() };
+  if (req.body.send_email !== false) {
+    try {
+      emailResult = await sendInviteEmail({
+        to: email,
+        fullName,
+        password,
+        role,
+        appUrl: origin,
+        invitedBy: req.user.full_name,
+        isReset: false,
+      });
+    } catch (err) {
+      emailResult = { sent: false, configured: true, error: err.message };
+    }
+  }
+
+  res.json({ id: r.lastInsertRowid, ok: true, email_result: emailResult });
+}));
+
+usersRouter.put('/api/users/:id', requirePerm('system', 'update'), wrap(async (req, res) => {
+  const { id } = req.params;
+  const b = req.body || {};
+  const existing = await dbGet('SELECT * FROM users WHERE id = ?', [id]);
+  if (!existing) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
+
+  const role = b.role !== undefined ? normalizeRawRoleInput(b.role) : existing.role;
+  const nextFullName = b.full_name !== undefined ? String(b.full_name).trim() : existing.full_name;
+  const nextDept = b.department !== undefined ? String(b.department || 'benom').trim() : (existing.department || 'benom');
+  const nextActive = b.active !== undefined ? (b.active ? 1 : 0) : existing.active;
+
+  let nextPermJson = existing.permissions_json || '';
+  const permInput = b.permissions_override !== undefined ? b.permissions_override : b.permissions_json;
+  if (permInput !== undefined) {
+    nextPermJson = serializePermissionsOverride(role, permInput);
+  } else if (b.role !== undefined && b.role !== existing.role) {
+    // Re-normalize any prior overrides against the new role defaults
+    nextPermJson = serializePermissionsOverride(role, existing.permissions_json || '{}');
+  }
+
+  let emailResult = null;
+  if (b.new_password && String(b.new_password).trim().length >= 4) {
+    const newPwd = String(b.new_password).trim();
+    await dbRun(
+      `UPDATE users SET full_name=?, role=?, department=?, permissions_json=?, active=?, password_hash=? WHERE id=?`,
+      [nextFullName, role, nextDept, nextPermJson, nextActive, hashPassword(newPwd), id]
+    );
+    if (isMailerConfigured()) {
+      const origin = process.env.APP_URL || `${req.headers['x-forwarded-proto'] || req.protocol}://${req.get('host')}`;
+      try {
+        emailResult = await sendInviteEmail({
+          to: existing.email,
+          fullName: nextFullName,
+          password: newPwd,
+          role,
+          appUrl: origin,
+          invitedBy: req.user.full_name,
+          isReset: true,
+        });
+      } catch (err) {
+        emailResult = { sent: false, configured: true, error: err.message };
+      }
+    }
+  } else {
+    await dbRun(
+      `UPDATE users SET full_name=?, role=?, department=?, permissions_json=?, active=? WHERE id=?`,
+      [nextFullName, role, nextDept, nextPermJson, nextActive, id]
+    );
+  }
+
+  invalidateAuthCache(id);
+  const ovStats = countPermissionOverrides(role, nextPermJson);
+  const ovNote = ovStats.total > 0 ? `, quyền tùy chỉnh (+${ovStats.added}/-${ovStats.removed})` : '';
+  await logAudit(
+    req,
+    'UPDATE_USER',
+    'USER',
+    existing.email || id,
+    `Cập nhật user #${id} (${nextFullName}): role=${role}, active=${nextActive}${ovNote}${b.new_password ? ', reset mật khẩu' : ''}`,
+    { role: existing.role, active: existing.active, permissions_json: existing.permissions_json || '' },
+    { role, active: nextActive, permissions_json: nextPermJson }
+  );
+  res.json({ ok: true, email_result: emailResult });
+}));
+
+usersRouter.delete('/api/users/:id', requirePerm('system', 'update'), wrap(async (req, res) => {
+  const targetId = Number(req.params.id);
+  if (targetId === Number(req.user.id)) {
+    return res.status(400).json({ error: 'Không thể tự xóa tài khoản Admin đang đăng nhập!' });
+  }
+  const targetUser = await dbGet('SELECT email, full_name, role FROM users WHERE id = ?', [targetId]);
+  await dbRun('DELETE FROM users WHERE id = ?', [targetId]);
+  invalidateAuthCache(targetId);
+  await logAudit(req, 'DELETE_USER', 'USER', targetUser?.email || targetId, `Xóa tài khoản ${targetUser?.email || targetId}`, targetUser, null);
+  res.json({ ok: true });
+}));

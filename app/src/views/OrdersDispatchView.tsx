@@ -3,7 +3,7 @@ import {
   AlertTriangle, Calculator, Calendar, CheckCircle2, ClipboardCheck, Edit3, FileOutput, GitMerge,
   Plus, Printer, Search, Smartphone, Star, Trash2, Truck, Unlink, X
 } from 'lucide-react';
-import { apiGet, apiGetPage, apiSend, AuthUser, fmtVnd, NavIntent, PrintDoc } from '../api';
+import { apiGet, apiGetPage, apiSend, AuthUser, canDo, fmtVnd, NavIntent, normalizeRole, PrintDoc } from '../api';
 import KtvListPicker, { KtvEntry } from '../components/KtvListPicker';
 import NumberInput from '../components/NumberInput';
 import { useI18n } from '../i18n';
@@ -55,17 +55,24 @@ interface Props {
 
 export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate, navIntent, onConsumeIntent }: Props) {
   const { t, tr, pName, pSummary } = useI18n();
-  const canManageOrders = user.role === 'ADMIN' || user.role === 'EDITOR';
-  const canHandover = user.role === 'ADMIN' || user.role === 'EDITOR' || user.role === 'KTV';
+  const isKtvRole = normalizeRole(user.role) === 'KTV';
+  const canCreateOrders = canDo(user, 'orders', 'create');
+  const canDeleteOrders = canDo(user, 'orders', 'delete');
+  const canManageOrders = canCreateOrders || (canDo(user, 'orders', 'update') && !isKtvRole);
+  const canHandover = canCreateOrders || canDo(user, 'orders', 'update');
+  const isKtvOnlyOrders = isKtvRole && !canCreateOrders;
 
   type OrdersSubTab = 'ktv_today' | 'schedule' | 'orders' | 'handovers' | 'quote';
   const subTabStorageKey = `benom_orders_subtab_${user.role}`;
   const [subTab, setSubTabState] = useState<OrdersSubTab>(() => {
     const saved = localStorage.getItem(subTabStorageKey);
+    if (isKtvOnlyOrders) {
+      return saved === 'handovers' ? 'handovers' : 'ktv_today';
+    }
     if (saved === 'ktv_today' || saved === 'schedule' || saved === 'orders' || saved === 'handovers' || saved === 'quote') {
       return saved;
     }
-    return user.role === 'KTV' ? 'ktv_today' : 'orders';
+    return isKtvRole ? 'ktv_today' : 'orders';
   });
   const setSubTab = (v: OrdersSubTab) => {
     setSubTabState(v);
@@ -548,32 +555,38 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
             >
               <Smartphone className="w-3.5 h-3.5" /> {t('KTV Hiện trường', 'Field Tech')}
             </button>
-            <button
-              onClick={() => setSubTab('schedule')}
-              className={`px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subTab === 'schedule' ? 'bg-[#224B85] text-white' : 'text-[#3B281A]'}`}
-            >
-              <Calendar className="w-3.5 h-3.5" /> {t('Lịch ĐP', 'Schedule')}
-            </button>
-            <button
-              onClick={() => setSubTab('orders')}
-              className={`px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subTab === 'orders' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
-            >
-              <Truck className="w-3.5 h-3.5" /> {t('Đơn hàng', 'Orders')} {totalOrders > 0 ? `(${totalOrders})` : ''}
-            </button>
+            {!isKtvOnlyOrders && (
+              <>
+                <button
+                  onClick={() => setSubTab('schedule')}
+                  className={`px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subTab === 'schedule' ? 'bg-[#224B85] text-white' : 'text-[#3B281A]'}`}
+                >
+                  <Calendar className="w-3.5 h-3.5" /> {t('Lịch ĐP', 'Schedule')}
+                </button>
+                <button
+                  onClick={() => setSubTab('orders')}
+                  className={`px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subTab === 'orders' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
+                >
+                  <Truck className="w-3.5 h-3.5" /> {t('Đơn hàng', 'Orders')} {totalOrders > 0 ? `(${totalOrders})` : ''}
+                </button>
+              </>
+            )}
             <button
               onClick={() => setSubTab('handovers')}
               className={`px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subTab === 'handovers' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
             >
               <ClipboardCheck className="w-3.5 h-3.5" /> {t('Biên bản', 'Handovers')} {handoversLoaded ? `(${totalHandovers || handovers.length})` : ''}
             </button>
-            <button
-              onClick={() => setSubTab('quote')}
-              className={`px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subTab === 'quote' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
-            >
-              <Calculator className="w-3.5 h-3.5" /> {t('Tính phí & Báo giá Ship (Sales)', 'Shipping Quote (Sales)')}
-            </button>
+            {!isKtvOnlyOrders && (
+              <button
+                onClick={() => setSubTab('quote')}
+                className={`px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subTab === 'quote' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
+              >
+                <Calculator className="w-3.5 h-3.5" /> {t('Tính phí & Báo giá Ship (Sales)', 'Shipping Quote (Sales)')}
+              </button>
+            )}
           </div>
-          {canManageOrders && (
+          {canCreateOrders && (
             <>
               <button
                 onClick={() => setShowMergeOrders(true)}
@@ -763,7 +776,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                             <Edit3 className="w-3.5 h-3.5" />
                           </button>
                         )}
-                        {canManageOrders && (
+                        {canDeleteOrders && (
                           <button
                             onClick={() => deleteOrder(o)}
                             className="p-1.5 rounded bg-red-50 border border-red-200 text-[#9A2B26] hover:bg-red-100 cursor-pointer align-middle"
@@ -979,7 +992,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                           >
                             <Printer className="w-3.5 h-3.5" />
                           </button>
-                          {canManageOrders && (
+                          {canDeleteOrders && (
                             <button
                               type="button"
                               disabled={deletingHandoverId === h.id}
@@ -1025,7 +1038,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
             onClose={() => setActiveHandover(null)}
             onSaved={() => { onToast(t('Đã lưu biên bản & tự động đồng bộ KTV + trạng thái đơn hàng!', 'Saved handover & synced techs + order status!')); loadData(); }}
             onPrint={h => onPrint({ type: 'HANDOVER', data: h })}
-            onDelete={canManageOrders ? deleteHandover : undefined}
+            onDelete={canDeleteOrders ? deleteHandover : undefined}
           />
         </Suspense>
       )}

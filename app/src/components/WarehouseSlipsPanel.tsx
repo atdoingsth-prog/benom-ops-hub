@@ -2,7 +2,7 @@ import React, { lazy, Suspense, useEffect, useState } from 'react';
 import {
   AlertTriangle, ArrowUpRight, Ban, ClipboardCheck, Mail, Plus, Printer, X
 } from 'lucide-react';
-import { apiGet, apiGetPage, apiSend, AuthUser, NavIntent, PrintDoc } from '../api';
+import { apiGet, apiGetPage, apiSend, AuthUser, canDo, NavIntent, PrintDoc } from '../api';
 import { useI18n } from '../i18n';
 import NumberInput from './NumberInput';
 
@@ -27,7 +27,8 @@ export default function WarehouseSlipsPanel({
   openSlipTrigger,
 }: Props) {
   const { t, pName } = useI18n();
-  const canEditSlips = user.role === 'ADMIN' || user.role === 'EDITOR';
+  const canEditSlips = canDo(user, 'warehouse', 'create') || canDo(user, 'warehouse', 'update');
+  const canApproveSlips = canDo(user, 'warehouse', 'approve');
   const is9005 = warehouseCode === '9005';
   const is3001 = warehouseCode === '3001';
 
@@ -460,7 +461,7 @@ export default function WarehouseSlipsPanel({
                         type="button"
                         onClick={() => openCompleteSlip(s)}
                         className={`px-2 py-1 rounded text-white text-[11px] font-semibold cursor-pointer ${
-                          s.status === 'Counted' && user.role === 'ADMIN'
+                          s.status === 'Counted' && canApproveSlips
                             ? 'bg-[#224B85] hover:bg-[#1a3a68]'
                             : s.status === 'Completed'
                               ? 'bg-[#6D4C3D] hover:bg-[#563C28]'
@@ -468,7 +469,7 @@ export default function WarehouseSlipsPanel({
                         }`}
                       >
                         <ClipboardCheck className="w-3 h-3 inline mr-0.5" />
-                        {s.status === 'Counted' && user.role === 'ADMIN'
+                        {s.status === 'Counted' && canApproveSlips
                           ? t('CĐ 3: Duyệt', 'S3: Approve')
                           : s.status === 'Completed'
                             ? t('Chi tiết', 'View')
@@ -537,7 +538,7 @@ export default function WarehouseSlipsPanel({
         const slipIs9005 = (completingSlip.warehouse_code || warehouseCode) === '9005';
         const isLocked = completingSlip.status === 'Completed' || completingSlip.status === 'Cancelled';
         const readOnlyStage2 = !canEditSlips || isLocked;
-        const isAdmin = user.role === 'ADMIN';
+        const isAdmin = canApproveSlips;
         const stageNum = completingSlip.status === 'Completed' ? 3 : completingSlip.status === 'Counted' ? 2 : 1;
         return (
           <div className="fixed inset-0 z-40 bg-black/50 flex items-center justify-center p-3 overflow-y-auto" onClick={() => setCompletingSlip(null)}>

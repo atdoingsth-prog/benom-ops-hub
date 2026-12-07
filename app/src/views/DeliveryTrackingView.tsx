@@ -2,7 +2,7 @@ import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'rea
 import {
   ArrowUpRight, BarChart3, Check, Download, GitMerge, Plus, Search, Sparkles, Trash2, Truck, UploadCloud, X
 } from 'lucide-react';
-import { apiDownload, apiGet, apiSend, apiUpload, AuthUser, fmtMonth, fmtVnd, NavIntent } from '../api';
+import { apiDownload, apiGet, apiSend, apiUpload, AuthUser, canDo, fmtMonth, fmtVnd, NavIntent } from '../api';
 import NumberInput from '../components/NumberInput';
 import { useI18n } from '../i18n';
 
@@ -22,7 +22,11 @@ const CARRIERS = ['', 'Ahamove', 'Xanh SM', '247 Express', 'Sagawa', 'Toàn Nh�
 
 export default function DeliveryTrackingView({ user, onToast, onNavigate, navIntent, onConsumeIntent }: Props) {
   const { t, tr, pSummary } = useI18n();
-  const canEdit = user.role === 'ADMIN' || user.role === 'EDITOR';
+  const canCreate = canDo(user, 'delivery3pl', 'create');
+  const canUpdate = canDo(user, 'delivery3pl', 'update');
+  const canDelete = canDo(user, 'delivery3pl', 'delete');
+  const canExport = canDo(user, 'delivery3pl', 'export');
+  const canEdit = canUpdate;
   const [pushingSlip, setPushingSlip] = useState<string | null>(null);
   const [detailSlipNo, setDetailSlipNo] = useState<string | null>(null);
   const [mergeModal, setMergeModal] = useState<{ open: boolean; masterKey?: string | null; childKeys?: string[] }>({ open: false });
@@ -338,14 +342,16 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
                 ))}
               </select>
 
-              {canEdit && (
-                <>
-                  <label className="px-3.5 py-2 rounded-lg bg-[#3B281A] text-[#F8F4EC] text-xs font-semibold flex items-center gap-1.5 hover:bg-[#563C28] cursor-pointer">
-                    <UploadCloud className="w-4 h-4" />
-                    {uploading ? t('Đang nạp CSV...', 'Importing CSV...') : t('Nạp transaction_detail CSV', 'Import transaction_detail CSV')}
-                    <input type="file" accept=".csv" className="hidden" onChange={handleUploadPos} />
-                  </label>
+              {canExport && (
+                <label className="px-3.5 py-2 rounded-lg bg-[#3B281A] text-[#F8F4EC] text-xs font-semibold flex items-center gap-1.5 hover:bg-[#563C28] cursor-pointer">
+                  <UploadCloud className="w-4 h-4" />
+                  {uploading ? t('Đang nạp CSV...', 'Importing CSV...') : t('Nạp transaction_detail CSV', 'Import transaction_detail CSV')}
+                  <input type="file" accept=".csv" className="hidden" onChange={handleUploadPos} />
+                </label>
+              )}
 
+              {canCreate && (
+                <>
                   <button
                     onClick={() => setMergeModal({ open: true, masterKey: null, childKeys: [] })}
                     className="px-3 py-2 rounded-lg border border-purple-700 text-purple-900 bg-purple-50 text-xs font-semibold flex items-center gap-1 hover:bg-purple-100 cursor-pointer"
@@ -360,26 +366,28 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
                   >
                     <Plus className="w-4 h-4" /> {t('Thêm đơn Freeship', 'Add Freeship Order')}
                   </button>
-
-                  <button
-                    disabled={exporting || loading}
-                    onClick={async () => {
-                      setExporting(true);
-                      try {
-                        const m = data?.month || month;
-                        await apiDownload(`/api/delivery-tracking/export?month=${encodeURIComponent(m)}`, `Benom_3PL_Delivery_Report_${m}.xlsx`);
-                        onToast(t(`Đã xuất Excel Báo cáo 3PL (${periodLabel})!`, `Exported 3PL Excel Report (${periodLabel})!`));
-                      } catch (e: any) {
-                        onToast(e.message, 'err');
-                      } finally {
-                        setExporting(false);
-                      }
-                    }}
-                    className="px-3.5 py-2 rounded-lg bg-[#234E36] text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-[#1b3d2a] cursor-pointer disabled:opacity-60"
-                  >
-                    <Download className="w-4 h-4" /> {exporting ? t('Đang xuất...', 'Exporting...') : t('Xuất Excel Pivot', 'Export Pivot Excel')}
-                  </button>
                 </>
+              )}
+
+              {canExport && (
+                <button
+                  disabled={exporting || loading}
+                  onClick={async () => {
+                    setExporting(true);
+                    try {
+                      const m = data?.month || month;
+                      await apiDownload(`/api/delivery-tracking/export?month=${encodeURIComponent(m)}`, `Benom_3PL_Delivery_Report_${m}.xlsx`);
+                      onToast(t(`Đã xuất Excel Báo cáo 3PL (${periodLabel})!`, `Exported 3PL Excel Report (${periodLabel})!`));
+                    } catch (e: any) {
+                      onToast(e.message, 'err');
+                    } finally {
+                      setExporting(false);
+                    }
+                  }}
+                  className="px-3.5 py-2 rounded-lg bg-[#234E36] text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-[#1b3d2a] cursor-pointer disabled:opacity-60"
+                >
+                  <Download className="w-4 h-4" /> {exporting ? t('Đang xuất...', 'Exporting...') : t('Xuất Excel Pivot', 'Export Pivot Excel')}
+                </button>
               )}
             </div>
           </div>
@@ -559,7 +567,7 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
                     <th className="py-2.5 px-2">Area</th>
                     <th className="py-2.5 px-2">Note</th>
                     <th className="py-2.5 px-2 text-center">{t('Điều phối', 'Dispatch')}</th>
-                    {canEdit && <th className="py-2.5 px-2 text-center">{t('Lưu', 'Save')}</th>}
+                    {(canUpdate || canDelete) && <th className="py-2.5 px-2 text-center">{t('Lưu', 'Save')}</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F0E9DF]">
@@ -665,7 +673,7 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
                             >
                               ✓ {r.linked_order_status ? tr(r.linked_order_status) : t('Đã ĐP', 'Dispatched')} <ArrowUpRight className="w-3 h-3" />
                             </button>
-                          ) : canEdit ? (
+                          ) : (canCreate || canUpdate) ? (
                             <button
                               type="button"
                               disabled={pushingSlip === r.slip_no}
@@ -679,22 +687,26 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
                             <span className="text-[10px] text-[#6e5543]">—</span>
                           )}
                         </td>
-                        {canEdit && (
+                        {(canUpdate || canDelete) && (
                           <td className="py-2 px-2 text-center whitespace-nowrap space-x-1">
-                            <button
-                              onClick={() => saveRow(r.slip_no)}
-                              className={`p-1.5 rounded-lg cursor-pointer ${ed.dirty ? 'bg-[#234E36] text-white' : 'bg-[#F8F4EC] text-[#3B281A] hover:bg-[#EFE7DC]'}`}
-                              title={t('Lưu dòng này', 'Save row')}
-                            >
-                              <Check className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              onClick={() => deleteRow(r.slip_no)}
-                              className="p-1.5 rounded-lg bg-red-50 text-[#9A2B26] hover:bg-red-100 cursor-pointer"
-                              title={t('Xóa khỏi bảng theo dõi', 'Delete from tracking table')}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            {canUpdate && (
+                              <button
+                                onClick={() => saveRow(r.slip_no)}
+                                className={`p-1.5 rounded-lg cursor-pointer ${ed.dirty ? 'bg-[#234E36] text-white' : 'bg-[#F8F4EC] text-[#3B281A] hover:bg-[#EFE7DC]'}`}
+                                title={t('Lưu dòng này', 'Save row')}
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {canDelete && (
+                              <button
+                                onClick={() => deleteRow(r.slip_no)}
+                                className="p-1.5 rounded-lg bg-red-50 text-[#9A2B26] hover:bg-red-100 cursor-pointer"
+                                title={t('Xóa khỏi bảng theo dõi', 'Delete from tracking table')}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </td>
                         )}
                       </tr>

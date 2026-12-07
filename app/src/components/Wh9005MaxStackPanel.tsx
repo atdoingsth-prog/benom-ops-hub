@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle, Check, CheckCircle2, Edit3, Layers, RotateCcw, Save, Search, Sparkles, Warehouse
 } from 'lucide-react';
-import { apiGet, apiSend, AuthUser, fmtMonth, fmtNum, fmtVnd } from '../api';
+import { apiGet, apiSend, AuthUser, canDo, fmtMonth, fmtNum, fmtVnd } from '../api';
 import { useI18n } from '../i18n';
 import NumberInput from './NumberInput';
 
@@ -42,7 +42,7 @@ const PAGE_STEP = 50;
 
 export default function Wh9005MaxStackPanel({ user, onToast }: Props) {
   const { t, pName } = useI18n();
-  const canEdit = user.role === 'ADMIN' || user.role === 'EDITOR';
+  const canEdit = canDo(user, 'warehouse', 'update');
 
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);

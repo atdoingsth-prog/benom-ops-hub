@@ -114,7 +114,7 @@ export default function HandoverModal({ handover, staffList, readOnly = false, o
 
   useEffect(() => {
     if (!staffList || staffList.length === 0) {
-      apiGet('/api/master/lookups').then(res => setStaff(res.staff || [])).catch(() => {});
+      apiGet('/api/master/lookups', { cacheMs: 300000 }).then(res => setStaff(res.staff || [])).catch(() => {});
     } else {
       setStaff(staffList);
     }

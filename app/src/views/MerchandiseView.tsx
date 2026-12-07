@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { ArrowUpRight, BookOpen, Building2, PackagePlus, ShoppingBag, Warehouse } from 'lucide-react';
-import { AuthUser, NavIntent, PrintDoc } from '../api';
+import { AuthUser, canDo, NavIntent, PrintDoc } from '../api';
 import { useI18n } from '../i18n';
 import type { PoPrefillPayload } from '../components/PurchaseOrderFormModal';
 import type { PurchaseSeason } from '../components/SupplierOrderModal';
@@ -35,7 +35,7 @@ export default function MerchandiseView({
   onConsumeIntent,
 }: Props) {
   const { t } = useI18n();
-  const canEdit = user.role === 'ADMIN' || user.role === 'EDITOR';
+  const canEdit = canDo(user, 'merchandise', 'create') || canDo(user, 'merchandise', 'update');
 
   const [subTab, setSubTabState] = useState<'planning' | 'orders' | 'suppliers'>(() => {
     const saved = localStorage.getItem('benom_merch_subtab');

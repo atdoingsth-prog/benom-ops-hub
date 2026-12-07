@@ -3,7 +3,7 @@ import {
   ArrowUpRight, CheckCircle2, ClipboardCheck, Copy, Edit3, Factory, PackagePlus,
   Plus, Printer, Search, Trash2, Warehouse
 } from 'lucide-react';
-import { apiGet, apiSend, AuthUser, fmtNum, fmtVnd, NavIntent, PrintDoc } from '../api';
+import { apiGet, apiSend, AuthUser, canDo, fmtNum, fmtVnd, NavIntent, PrintDoc } from '../api';
 import { useI18n } from '../i18n';
 import type { PoPrefillPayload } from './PurchaseOrderFormModal';
 
@@ -39,8 +39,9 @@ export default function PurchaseOrdersPanel({
   onConsumedPrefill,
 }: Props) {
   const { t, pName } = useI18n();
-  const canEdit = user.role === 'ADMIN' || user.role === 'EDITOR';
-  const isAdmin = user.role === 'ADMIN';
+  const canCreate = canDo(user, 'merchandise', 'create');
+  const canEdit = canDo(user, 'merchandise', 'update');
+  const isAdmin = canDo(user, 'merchandise', 'delete');
 
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | 'FACTORY' | 'TRADING'>('ALL');
   const [statusFilter, setStatusFilter] = useState('');
@@ -227,7 +228,7 @@ export default function PurchaseOrdersPanel({
           </div>
         </div>
 
-        {canEdit && (
+        {canCreate && (
           <button
             type="button"
             onClick={() => setFormModal({ open: true, editingPoId: null, prefill: null })}

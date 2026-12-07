@@ -3,7 +3,7 @@ import {
   ArrowUpRight, BookOpen, Clock, Edit3, ExternalLink, Image as ImageIcon,
   Layers, Package, Plus, Search, SlidersHorizontal, Sparkles, Trash2, UploadCloud, X
 } from 'lucide-react';
-import { apiGet, apiGetPage, apiSend, apiUpload, AuthUser, fmtNum, fmtVnd, NavIntent } from '../api';
+import { apiGet, apiGetPage, apiSend, apiUpload, AuthUser, canDo, fmtNum, fmtVnd, NavIntent, normalizeRole } from '../api';
 import { useI18n } from '../i18n';
 import type { GuideLightboxData } from '../components/GuideLightboxModal';
 
@@ -88,9 +88,15 @@ function classifyGuideCategory(g: any): GuideCategory {
 
 export default function MasterDataView({ user, onToast, onNavigate, navIntent, onConsumeIntent }: Props) {
   const { t, pName } = useI18n();
-  const canEditMaster = user.role === 'ADMIN' || user.role === 'EDITOR';
+  const canCreateMaster = canDo(user, 'master', 'create');
+  const canUpdateMaster = canDo(user, 'master', 'update');
+  const canDeleteMaster = canDo(user, 'master', 'delete');
+  const canImportMaster = canDo(user, 'master', 'export');
+  const canEditMaster = canCreateMaster || canUpdateMaster;
+  const isKtvGuidesOnly = normalizeRole(user.role) === 'KTV' && !canUpdateMaster && !canCreateMaster;
 
   const [subTab, setSubTabState] = useState<MasterSubTab>(() => {
+    if (isKtvGuidesOnly) return 'guides';
     const s = localStorage.getItem('benom_master_subtab');
     return s === 'guides' || s === 'dict' ? s : 'products';
   });
@@ -272,20 +278,24 @@ export default function MasterDataView({ user, onToast, onNavigate, navIntent, o
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex bg-[#EFE7DC] p-1 rounded-lg">
-            <button
-              type="button"
-              onClick={() => setSubTab('products')}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subTab === 'products' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
-            >
-              <Package className="w-3.5 h-3.5" /> {t('Master Data SKU', 'SKU Master Data')}
-            </button>
-            <button
-              type="button"
-              onClick={() => setSubTab('dict')}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subTab === 'dict' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
-            >
-              <Sparkles className="w-3.5 h-3.5" /> {t('Từ điển Tên SP', 'Naming Dict')}
-            </button>
+            {!isKtvGuidesOnly && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setSubTab('products')}
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subTab === 'products' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
+                >
+                  <Package className="w-3.5 h-3.5" /> {t('Master Data SKU', 'SKU Master Data')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSubTab('dict')}
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subTab === 'dict' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
+                >
+                  <Sparkles className="w-3.5 h-3.5" /> {t('Từ điển Tên SP', 'Naming Dict')}
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={() => setSubTab('guides')}
@@ -295,7 +305,7 @@ export default function MasterDataView({ user, onToast, onNavigate, navIntent, o
             </button>
           </div>
 
-          {onNavigate && (
+          {onNavigate && canDo(user, 'allowance', 'view') && !isKtvGuidesOnly && (
             <button
               type="button"
               onClick={() => onNavigate('allowance', { subTab: 'rates' })}
@@ -428,30 +438,36 @@ export default function MasterDataView({ user, onToast, onNavigate, navIntent, o
               {t('Lọc', 'Filter')}
             </button>
 
-            {canEditMaster && (
+            {(canImportMaster || canCreateMaster) && (
               <div className="flex items-center gap-2 ml-auto">
-                <input
-                  ref={csvInputRef}
-                  type="file"
-                  accept=".csv"
-                  className="hidden"
-                  onChange={e => handleCsvUpload(e.target.files?.[0])}
-                />
-                <button
-                  type="button"
-                  disabled={importingCsv}
-                  onClick={() => csvInputRef.current?.click()}
-                  className="px-3 py-2 rounded-lg border border-[#D6BCA5] bg-[#FAF7F2] hover:bg-[#EFE7DC] text-xs font-semibold text-[#3B281A] inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <UploadCloud className="w-3.5 h-3.5" /> {importingCsv ? t('Đang nạp...', 'Importing...') : t('Nạp Master CSV', 'Import CSV')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFormModal({ mode: 'create' })}
-                  className="px-3.5 py-2 rounded-lg bg-[#234E36] hover:bg-[#1b3d2a] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" /> {t('Thêm sản phẩm', 'Add Product')}
-                </button>
+                {canImportMaster && (
+                  <>
+                    <input
+                      ref={csvInputRef}
+                      type="file"
+                      accept=".csv"
+                      className="hidden"
+                      onChange={e => handleCsvUpload(e.target.files?.[0])}
+                    />
+                    <button
+                      type="button"
+                      disabled={importingCsv}
+                      onClick={() => csvInputRef.current?.click()}
+                      className="px-3 py-2 rounded-lg border border-[#D6BCA5] bg-[#FAF7F2] hover:bg-[#EFE7DC] text-xs font-semibold text-[#3B281A] inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <UploadCloud className="w-3.5 h-3.5" /> {importingCsv ? t('Đang nạp...', 'Importing...') : t('Nạp Master CSV', 'Import CSV')}
+                    </button>
+                  </>
+                )}
+                {canCreateMaster && (
+                  <button
+                    type="button"
+                    onClick={() => setFormModal({ mode: 'create' })}
+                    className="px-3.5 py-2 rounded-lg bg-[#234E36] hover:bg-[#1b3d2a] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> {t('Thêm sản phẩm', 'Add Product')}
+                  </button>
+                )}
               </div>
             )}
           </form>
@@ -560,26 +576,26 @@ export default function MasterDataView({ user, onToast, onNavigate, navIntent, o
                               Aging →
                             </button>
                           )}
-                          {canEditMaster && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => setFormModal({ mode: 'edit', product: p })}
-                                className="p-1.5 rounded hover:bg-[#EFE7DC] text-[#3B281A] cursor-pointer"
-                                title={t('Chỉnh sửa sản phẩm', 'Edit product')}
-                              >
-                                <Edit3 className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={deletingBc === p.barcode}
-                                onClick={() => handleDeleteProduct(p)}
-                                className="p-1.5 rounded hover:bg-red-50 text-[#9A2B26] cursor-pointer disabled:opacity-50"
-                                title={t('Xóa sản phẩm', 'Delete product')}
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </>
+                          {canUpdateMaster && (
+                            <button
+                              type="button"
+                              onClick={() => setFormModal({ mode: 'edit', product: p })}
+                              className="p-1.5 rounded hover:bg-[#EFE7DC] text-[#3B281A] cursor-pointer"
+                              title={t('Chỉnh sửa sản phẩm', 'Edit product')}
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {canDeleteMaster && (
+                            <button
+                              type="button"
+                              disabled={deletingBc === p.barcode}
+                              onClick={() => handleDeleteProduct(p)}
+                              className="p-1.5 rounded hover:bg-red-50 text-[#9A2B26] cursor-pointer disabled:opacity-50"
+                              title={t('Xóa sản phẩm', 'Delete product')}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
                           )}
                         </div>
                       </td>

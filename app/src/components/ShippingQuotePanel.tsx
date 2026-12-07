@@ -3,7 +3,7 @@ import {
   AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Copy, ExternalLink,
   MapPin, Package, Plus, RotateCcw, Search, Settings2, Sparkles, Trash2, Truck, Wrench
 } from 'lucide-react';
-import { apiGet, AuthUser, fmtVnd, NavIntent } from '../api';
+import { apiGet, AuthUser, canDo, fmtVnd, NavIntent } from '../api';
 import { useI18n } from '../i18n';
 import NumberInput from './NumberInput';
 import {
@@ -154,7 +154,7 @@ function loadQuoteDraft(storageKey: string): ShippingQuoteDraft {
 
 export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props) {
   const { lang, t, pName } = useI18n();
-  const canEditTariffs = user.role === 'ADMIN' || user.role === 'EDITOR';
+  const canEditTariffs = canDo(user, 'orders', 'update') || canDo(user, 'delivery3pl', 'update');
   const draftKey = `benom_shipping_quote_draft_v1_${user.id || user.email || 'default'}`;
   const [initialDraft] = useState<ShippingQuoteDraft>(() => loadQuoteDraft(draftKey));
 
@@ -1112,7 +1112,7 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                   >
                     <Copy className="w-3.5 h-3.5" /> {t('Copy báo giá Zalo/FB', 'Copy Customer Quote')}
                   </button>
-                  {onNavigate && (user.role === 'ADMIN' || user.role === 'EDITOR') && (
+                  {onNavigate && canDo(user, 'orders', 'create') && (
                     <button
                       type="button"
                       onClick={handleCreateOrder}

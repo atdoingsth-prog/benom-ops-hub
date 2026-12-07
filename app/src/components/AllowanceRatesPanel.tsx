@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowUpRight, Check, Package, Save, Search, SlidersHorizontal, Wrench } from 'lucide-react';
-import { apiGet, apiSend, AuthUser, fmtNum, NavIntent } from '../api';
+import { apiGet, apiSend, AuthUser, canDo, fmtNum, NavIntent } from '../api';
 import { useI18n } from '../i18n';
 import NumberInput from './NumberInput';
 
@@ -14,7 +14,7 @@ const INSTALL_LEVELS = ['No', 'Low', 'Medium', 'High'];
 
 export default function AllowanceRatesPanel({ user, onToast, onNavigate }: Props) {
   const { t, pName } = useI18n();
-  const canEdit = user.role === 'ADMIN' || user.role === 'EDITOR';
+  const canEdit = canDo(user, 'allowance', 'update');
 
   const [q, setQ] = useState('');
   const [category, setCategory] = useState('');
@@ -44,7 +44,7 @@ export default function AllowanceRatesPanel({ user, onToast, onNavigate }: Props
         limit: '100',
         offset: String(offset),
       });
-      const res = await apiGet<any>(`/api/allowance/rates?${params.toString()}`, { cacheMs: 0 });
+      const res = await apiGet<any>(`/api/allowance/rates?${params.toString()}`, { cacheMs: 45000 });
       setItems(prev => (append ? [...prev, ...(res.items || [])] : (res.items || [])));
       setTotal(res.total || 0);
       if (res.summary) setSummary(res.summary);

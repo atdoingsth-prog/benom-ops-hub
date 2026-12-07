@@ -1,8 +1,19 @@
-import React, { lazy, Suspense, useEffect, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   BarChart3, BookOpen, Calculator, ChevronUp, Database, History, KeyRound, LayoutDashboard, LogOut, Settings, ShieldCheck, ShoppingBag, Truck, Users, Warehouse
 } from 'lucide-react';
-import { apiGet, AuthUser, clearAuthToken, getAuthToken, NavIntent, PrintDoc } from './api';
+import {
+  apiGet,
+  AuthUser,
+  canDo,
+  clearAuthToken,
+  getAuthToken,
+  getDefaultTabForUser,
+  NavIntent,
+  normalizeRole,
+  PrintDoc,
+  ROLE_META,
+} from './api';
 import { useI18n } from './i18n';
 import LoginScreen from './components/LoginScreen';
 
@@ -50,20 +61,6 @@ const NAV_GROUPS = [
   { id: 'quality', labelVi: 'Chất lượng & Hậu mãi', labelEn: 'QC & After-Sales' },
 ];
 
-const ROLE_BADGE_VI: Record<string, string> = {
-  ADMIN: 'Admin • Toàn quyền',
-  EDITOR: 'Editor • Chỉnh sửa',
-  KTV: 'KTV • Hiện trường',
-  VIEWER: 'Viewer • Chỉ xem',
-};
-
-const ROLE_BADGE_EN: Record<string, string> = {
-  ADMIN: 'Admin • Full Access',
-  EDITOR: 'Editor • Edit',
-  KTV: 'Tech • Field',
-  VIEWER: 'Viewer • Read Only',
-};
-
 const VALID_TABS = new Set(NAV_ITEMS.map(n => n.id));
 
 function getInitialTab(): string {
@@ -76,7 +73,6 @@ function getInitialTab(): string {
 
 export default function App() {
   const { lang, setLang, t } = useI18n();
-  const roleBadge = lang === 'en' ? ROLE_BADGE_EN : ROLE_BADGE_VI;
   const [user, setUser] = useState<AuthUser | null>(null);
   const [dbMode, setDbMode] = useState('local-sqlite');
   const [checkingAuth, setCheckingAuth] = useState(true);
@@ -90,8 +86,12 @@ export default function App() {
   const [showSettingsMenu, setShowSettingsMenu] = useState(false);
   const [toast, setToast] = useState<{ msg: string; tone: 'ok' | 'err' } | null>(null);
 
+  const showToast = (msg: string, tone: 'ok' | 'err' = 'ok') => {
+    setToast({ msg, tone });
+    setTimeout(() => setToast(null), 4000);
+  };
+
   const navigateTo = (nextTab: string, intent?: NavIntent) => {
-    // Backward-compatible redirect: legacy warehouse/po links route cleanly to standalone Product Team Merchandise module
     let resolvedTab = nextTab;
     let resolvedIntent = intent;
     if (nextTab === 'warehouse' && (intent?.subTab === 'po' || intent?.openPoId || intent?.prefillNewPo)) {
@@ -102,6 +102,10 @@ export default function App() {
       resolvedIntent = { ...intent, subTab: 'quote' };
     }
     if (!VALID_TABS.has(resolvedTab)) return;
+    if (user && !canDo(user, resolvedTab, 'view')) {
+      showToast(t('Tài khoản của bạn chưa được cấp quyền truy cập phân hệ này.', 'Your account does not have access to this module.'), 'err');
+      return;
+    }
     setTabState(resolvedTab);
     localStorage.setItem('benom_active_tab', resolvedTab);
     if (window.location.hash !== `#${resolvedTab}`) {
@@ -117,7 +121,6 @@ export default function App() {
   const setTab = (nextTab: string) => navigateTo(nextTab);
 
   useEffect(() => {
-    // Sync URL hash on initial load and browser back/forward
     if (window.location.hash !== `#${tab}`) {
       window.history.replaceState(null, '', `#${tab}`);
     }
@@ -132,17 +135,17 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
-  const showToast = (msg: string, tone: 'ok' | 'err' = 'ok') => {
-    setToast({ msg, tone });
-    setTimeout(() => setToast(null), 4000);
+  const refreshMe = async () => {
+    const res = await apiGet<{ user: AuthUser; mode: string }>('/api/auth/me', { force: true });
+    setUser(res.user);
+    setDbMode(res.mode || 'local-sqlite');
   };
 
   useEffect(() => {
     const onExpired = () => setUser(null);
     window.addEventListener('benom-auth-expired', onExpired);
     if (getAuthToken()) {
-      apiGet<{ user: AuthUser; mode: string }>('/api/auth/me')
-        .then(res => { setUser(res.user); setDbMode(res.mode || 'local-sqlite'); })
+      refreshMe()
         .catch(() => { clearAuthToken(); setUser(null); })
         .finally(() => setCheckingAuth(false));
     } else {
@@ -150,6 +153,24 @@ export default function App() {
     }
     return () => window.removeEventListener('benom-auth-expired', onExpired);
   }, []);
+
+  // Route guard: redirect automatically if active tab is not permitted for the logged-in user
+  useEffect(() => {
+    if (!user) return;
+    if (!canDo(user, tab, 'view')) {
+      const fallback = getDefaultTabForUser(user);
+      if (fallback && fallback !== tab) {
+        setTabState(fallback);
+        localStorage.setItem('benom_active_tab', fallback);
+        window.history.replaceState(null, '', `#${fallback}`);
+      }
+    }
+  }, [user, tab]);
+
+  const visibleNavItems = useMemo(
+    () => (user ? NAV_ITEMS.filter(n => canDo(user, n.id, 'view')) : []),
+    [user]
+  );
 
   const handleLogout = () => {
     clearAuthToken();
@@ -165,13 +186,25 @@ export default function App() {
       <LoginScreen
         onSuccess={u => {
           setUser(u);
-          if (u.role === 'KTV' && !window.location.hash.replace(/^#/, '').trim()) {
-            setTab('orders');
-          }
+          const hashTab = window.location.hash.replace(/^#/, '').trim();
+          const preferred = hashTab && VALID_TABS.has(hashTab) && canDo(u, hashTab, 'view')
+            ? hashTab
+            : getDefaultTabForUser(u);
+          setTabState(preferred);
+          localStorage.setItem('benom_active_tab', preferred);
+          window.history.replaceState(null, '', `#${preferred}`);
         }}
       />
     );
   }
+
+  const canManageUsers = canDo(user, 'system', 'update');
+  const canViewBackup = canDo(user, 'system', 'export');
+  const canViewAudit = canDo(user, 'system', 'view');
+  const isSysAdmin = canManageUsers || canViewBackup;
+  const roleMeta = ROLE_META[user.role] || ROLE_META[normalizeRole(user.role)];
+  const roleShortBadge = (lang === 'en' ? roleMeta?.shortEn : roleMeta?.shortVi) || user.role;
+  const homeTab = getDefaultTabForUser(user);
 
   return (
     <div className="min-h-screen flex bg-[#F8F4EC] text-[#2A1E15]">
@@ -180,8 +213,8 @@ export default function App() {
         <div className="px-5 py-5 border-b border-[#563C28] flex items-start justify-between gap-2">
           <button
             type="button"
-            onClick={() => setTab('dashboard')}
-            title={t('Về Trang chủ (Tổng quan)', 'Go to Dashboard')}
+            onClick={() => setTab(homeTab)}
+            title={t('Về Trang chủ', 'Go to Home')}
             className="text-left cursor-pointer hover:opacity-90 transition-opacity"
           >
             <div className="text-3xl font-bold tracking-tight text-[#F8F4EC]">benom</div>
@@ -207,10 +240,11 @@ export default function App() {
 
         <nav className="flex-1 p-3 overflow-y-auto space-y-1">
           {NAV_GROUPS.map((grp, gIdx) => {
-            const items = NAV_ITEMS.filter(n => n.group === grp.id);
+            const items = visibleNavItems.filter(n => n.group === grp.id);
+            if (items.length === 0) return null;
             return (
               <div key={grp.id} className={gIdx > 0 ? 'pt-1' : ''}>
-                {gIdx > 0 && (
+                {grp.id !== 'overview' && (
                   <div className="text-[10px] uppercase tracking-wider text-[#BFA58C]/80 px-3 pt-2.5 pb-1 font-semibold">
                     {lang === 'en' ? grp.labelEn : grp.labelVi}
                   </div>
@@ -242,7 +276,7 @@ export default function App() {
           <div>
             <div className="font-semibold text-[#F8F4EC] truncate">{user.full_name}</div>
             <div className="inline-block mt-1 px-2 py-0.5 rounded bg-[#563C28] text-[#F8F4EC] text-[10px] font-semibold">
-              {roleBadge[user.role] || user.role}
+              {roleShortBadge}
             </div>
           </div>
 
@@ -256,14 +290,14 @@ export default function App() {
               onClick={() => setShowSettingsMenu(prev => !prev)}
               aria-expanded={showSettingsMenu}
               className={`w-full py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                user.role === 'ADMIN'
+                isSysAdmin
                   ? 'bg-[#D6BCA5] text-[#3B281A] hover:bg-[#e4d0bc]'
                   : 'bg-[#563C28] text-[#F8F4EC] hover:bg-[#6a4b33]'
               }`}
             >
               <span className="flex items-center gap-1.5">
                 <Settings className="w-3.5 h-3.5 shrink-0" />
-                <span>{user.role === 'ADMIN' ? t('Cài đặt & Quản trị', 'Admin & Settings') : t('Cài đặt & Tài khoản', 'Account & Settings')}</span>
+                <span>{isSysAdmin ? t('Cài đặt & Quản trị', 'Admin & Settings') : t('Cài đặt & Tài khoản', 'Account & Settings')}</span>
               </span>
               <ChevronUp className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${showSettingsMenu ? '' : 'rotate-180'}`} />
             </button>
@@ -271,27 +305,27 @@ export default function App() {
             {showSettingsMenu && (
               <div className="absolute bottom-full left-0 right-0 pb-2 z-40">
                 <div className="bg-[#2C1D13] border border-[#6a4b33] rounded-xl shadow-2xl p-1.5 space-y-1">
-                  {user.role === 'ADMIN' && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => { setShowSettingsMenu(false); setShowShare(true); }}
-                        className="w-full py-2 px-2.5 rounded-lg text-[#F8F4EC] hover:bg-[#563C28] text-xs font-semibold flex items-center gap-2 text-left cursor-pointer"
-                      >
-                        <Users className="w-3.5 h-3.5 text-[#D6BCA5] shrink-0" />
-                        <span>{t('Chia sẻ & Phân quyền', 'Share & Roles')}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => { setShowSettingsMenu(false); setShowBackup(true); }}
-                        className="w-full py-2 px-2.5 rounded-lg text-[#F8F4EC] hover:bg-[#563C28] text-xs font-medium flex items-center gap-2 text-left cursor-pointer"
-                      >
-                        <Database className="w-3.5 h-3.5 text-[#D6BCA5] shrink-0" />
-                        <span>{t('Sao lưu & Hệ thống', 'Backup & System')}</span>
-                      </button>
-                    </>
+                  {canManageUsers && (
+                    <button
+                      type="button"
+                      onClick={() => { setShowSettingsMenu(false); setShowShare(true); }}
+                      className="w-full py-2 px-2.5 rounded-lg text-[#F8F4EC] hover:bg-[#563C28] text-xs font-semibold flex items-center gap-2 text-left cursor-pointer"
+                    >
+                      <Users className="w-3.5 h-3.5 text-[#D6BCA5] shrink-0" />
+                      <span>{t('Chia sẻ & Phân quyền', 'Share & Roles')}</span>
+                    </button>
                   )}
-                  {user.role !== 'KTV' && (
+                  {canViewBackup && (
+                    <button
+                      type="button"
+                      onClick={() => { setShowSettingsMenu(false); setShowBackup(true); }}
+                      className="w-full py-2 px-2.5 rounded-lg text-[#F8F4EC] hover:bg-[#563C28] text-xs font-medium flex items-center gap-2 text-left cursor-pointer"
+                    >
+                      <Database className="w-3.5 h-3.5 text-[#D6BCA5] shrink-0" />
+                      <span>{t('Sao lưu & Hệ thống', 'Backup & System')}</span>
+                    </button>
+                  )}
+                  {canViewAudit && (
                     <button
                       type="button"
                       onClick={() => { setShowSettingsMenu(false); setShowAudit(true); }}
@@ -327,24 +361,29 @@ export default function App() {
       <main className="no-print flex-1 min-w-0 pb-20 md:pb-8">
         {/* Mobile Top Bar */}
         <header className="md:hidden sticky top-0 z-20 bg-[#3B281A] text-[#F8F4EC] px-4 py-3 flex items-center justify-between shadow-sm">
-          <button type="button" onClick={() => setTab('dashboard')} className="text-left cursor-pointer">
+          <button type="button" onClick={() => setTab(homeTab)} className="text-left cursor-pointer">
             <span className="text-xl font-bold tracking-tight">benom</span>
-            <span className="text-[10px] text-[#D6BCA5] ml-2">{roleBadge[user.role]}</span>
+            <span className="text-[10px] text-[#D6BCA5] ml-2">{roleShortBadge}</span>
           </button>
           <div className="flex items-center gap-2">
             <div className="inline-flex rounded bg-[#563C28] p-0.5 text-[10px] font-bold">
               <button type="button" onClick={() => setLang('vi')} className={`px-1.5 py-0.5 rounded cursor-pointer ${lang === 'vi' ? 'bg-[#F8F4EC] text-[#3B281A]' : 'text-[#D6BCA5]'}`}>VI</button>
               <button type="button" onClick={() => setLang('en')} className={`px-1.5 py-0.5 rounded cursor-pointer ${lang === 'en' ? 'bg-[#F8F4EC] text-[#3B281A]' : 'text-[#D6BCA5]'}`}>EN</button>
             </div>
-            {user.role === 'ADMIN' && (
-              <>
-                <button onClick={() => setShowShare(true)} className="px-2.5 py-1 rounded bg-[#D6BCA5] text-[#3B281A] text-[11px] font-bold cursor-pointer">
-                  {t('Chia sẻ', 'Share')}
-                </button>
-                <button onClick={() => setShowBackup(true)} title={t('Sao lưu & Hệ thống', 'Backup & System')} className="p-1.5 rounded hover:bg-white/10 cursor-pointer">
-                  <Database className="w-4 h-4" />
-                </button>
-              </>
+            {canManageUsers && (
+              <button onClick={() => setShowShare(true)} className="px-2.5 py-1 rounded bg-[#D6BCA5] text-[#3B281A] text-[11px] font-bold cursor-pointer">
+                {t('Chia sẻ', 'Share')}
+              </button>
+            )}
+            {canViewBackup && (
+              <button onClick={() => setShowBackup(true)} title={t('Sao lưu & Hệ thống', 'Backup & System')} className="p-1.5 rounded hover:bg-white/10 cursor-pointer">
+                <Database className="w-4 h-4" />
+              </button>
+            )}
+            {canViewAudit && (
+              <button onClick={() => setShowAudit(true)} title={t('Nhật ký kiểm toán', 'Audit Logs')} className="p-1.5 rounded hover:bg-white/10 cursor-pointer">
+                <History className="w-4 h-4" />
+              </button>
             )}
             <button onClick={() => setShowChangePwd(true)} title={t('Đổi mật khẩu', 'Change Password')} className="p-1.5 rounded hover:bg-white/10 cursor-pointer">
               <KeyRound className="w-4 h-4" />
@@ -355,7 +394,7 @@ export default function App() {
           </div>
         </header>
 
-        {user.role === 'VIEWER' && (
+        {normalizeRole(user.role) === 'VIEWER' && (!user.permissions_json || user.permissions_json === '{}') && (
           <div className="bg-amber-50 border-b border-amber-200 px-4 py-1.5 text-center text-[11px] text-amber-900 font-medium">
             {lang === 'en' ? (
               <>Signed in as <strong>Read-Only (Viewer)</strong>. Contact Admin for edit permissions.</>
@@ -367,8 +406,8 @@ export default function App() {
 
         <div className="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8">
           <Suspense fallback={<ViewFallback />}>
-            {tab === 'dashboard' && <DashboardView user={user} onToast={showToast} onNavigate={navigateTo} />}
-            {tab === 'merchandise' && (
+            {tab === 'dashboard' && canDo(user, 'dashboard', 'view') && <DashboardView user={user} onToast={showToast} onNavigate={navigateTo} />}
+            {tab === 'merchandise' && canDo(user, 'merchandise', 'view') && (
               <MerchandiseView
                 user={user}
                 onToast={showToast}
@@ -378,7 +417,7 @@ export default function App() {
                 onConsumeIntent={() => setNavIntent(null)}
               />
             )}
-            {tab === 'delivery3pl' && (
+            {tab === 'delivery3pl' && canDo(user, 'delivery3pl', 'view') && (
               <DeliveryTrackingView
                 user={user}
                 onToast={showToast}
@@ -387,7 +426,7 @@ export default function App() {
                 onConsumeIntent={() => setNavIntent(null)}
               />
             )}
-            {tab === 'orders' && (
+            {tab === 'orders' && canDo(user, 'orders', 'view') && (
               <OrdersDispatchView
                 user={user}
                 onToast={showToast}
@@ -397,7 +436,7 @@ export default function App() {
                 onConsumeIntent={() => setNavIntent(null)}
               />
             )}
-            {tab === 'allowance' && (
+            {tab === 'allowance' && canDo(user, 'allowance', 'view') && (
               <AllowanceView
                 user={user}
                 onToast={showToast}
@@ -406,7 +445,7 @@ export default function App() {
                 onConsumeIntent={() => setNavIntent(null)}
               />
             )}
-            {tab === 'warehouse' && (
+            {tab === 'warehouse' && canDo(user, 'warehouse', 'view') && (
               <WarehouseErpView
                 user={user}
                 onToast={showToast}
@@ -416,7 +455,7 @@ export default function App() {
                 onConsumeIntent={() => setNavIntent(null)}
               />
             )}
-            {tab === 'warranty' && (
+            {tab === 'warranty' && canDo(user, 'warranty', 'view') && (
               <WarrantyQcView
                 user={user}
                 onToast={showToast}
@@ -426,7 +465,7 @@ export default function App() {
                 onConsumeIntent={() => setNavIntent(null)}
               />
             )}
-            {tab === 'master' && (
+            {tab === 'master' && canDo(user, 'master', 'view') && (
               <MasterDataView
                 user={user}
                 onToast={showToast}
@@ -441,7 +480,7 @@ export default function App() {
 
       {/* Mobile Bottom Navigation */}
       <nav className="no-print md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#3B281A] text-[#E6D5C3] border-t border-[#563C28] flex overflow-x-auto">
-        {NAV_ITEMS.map(item => {
+        {visibleNavItems.map(item => {
           const Icon = item.icon;
           const active = tab === item.id;
           return (
@@ -471,7 +510,14 @@ export default function App() {
       {/* Lazy Modals — only downloaded & mounted when opened */}
       <Suspense fallback={null}>
         {printDoc && <PrintModal doc={printDoc} onClose={() => setPrintDoc(null)} />}
-        {showShare && <ShareUsersModal onClose={() => setShowShare(false)} onToast={showToast} />}
+        {showShare && canManageUsers && (
+          <ShareUsersModal
+            currentUser={user}
+            onSelfPermissionsUpdated={refreshMe}
+            onClose={() => setShowShare(false)}
+            onToast={showToast}
+          />
+        )}
         {showChangePwd && (
           <ChangePasswordModal
             email={user.email}
@@ -479,8 +525,8 @@ export default function App() {
             onToast={showToast}
           />
         )}
-        {showAudit && <AuditLogModal onClose={() => setShowAudit(false)} onToast={showToast} />}
-        {showBackup && <BackupHealthModal onClose={() => setShowBackup(false)} onToast={showToast} />}
+        {showAudit && canViewAudit && <AuditLogModal onClose={() => setShowAudit(false)} onToast={showToast} />}
+        {showBackup && canViewBackup && <BackupHealthModal onClose={() => setShowBackup(false)} onToast={showToast} />}
       </Suspense>
     </div>
   );

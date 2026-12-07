@@ -3,7 +3,7 @@ import {
   AlertOctagon, ClipboardList, Clock, Factory, FileOutput, PackagePlus,
   Plus, Printer, Search, ShieldCheck, Wrench, X
 } from 'lucide-react';
-import { apiGet, apiSend, AuthUser, fmtVnd, NavIntent, PrintDoc } from '../api';
+import { apiGet, apiSend, AuthUser, canDo, fmtVnd, NavIntent, PrintDoc } from '../api';
 import { useI18n } from '../i18n';
 import NumberInput from '../components/NumberInput';
 
@@ -35,8 +35,8 @@ type SubTab = 'warranty' | 'bm03' | 'bm04' | 'qc' | 'support';
 
 export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, navIntent, onConsumeIntent }: Props) {
   const { t, tr, pName } = useI18n();
-  const canCreateOrEditQc = user.role === 'ADMIN' || user.role === 'EDITOR';
-  const canUpdateTicketOrLog = user.role === 'ADMIN' || user.role === 'EDITOR' || user.role === 'KTV';
+  const canCreateOrEditQc = canDo(user, 'warranty', 'create');
+  const canUpdateTicketOrLog = canDo(user, 'warranty', 'update');
 
   const [subTab, setSubTabState] = useState<SubTab>(() => {
     const s = localStorage.getItem('benom_war_subtab') as SubTab;

@@ -1,4 +1,10 @@
 import crypto from 'node:crypto';
+import {
+  hasPermission,
+  normalizeRole,
+  parsePermissionsOverride,
+  resolveUserPermissions,
+} from '../shared/permissions.mjs';
 
 const AUTH_SECRET = process.env.AUTH_SECRET || 'benom-ops-hub-local-secret-2026-kohnan-vn';
 const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -41,6 +47,24 @@ export function verifyPassword(password, stored) {
   const keyBuf = Buffer.from(keyHex, 'hex');
   if (derived.length !== keyBuf.length) return false;
   return crypto.timingSafeEqual(derived, keyBuf);
+}
+
+export function buildAuthUserPayload(row) {
+  if (!row) return null;
+  const permissions_json = row.permissions_json || '';
+  const permissions_override = parsePermissionsOverride(permissions_json);
+  const permissions = resolveUserPermissions({ role: row.role, permissions_json });
+  return {
+    id: Number(row.id),
+    email: row.email,
+    full_name: row.full_name,
+    role: row.role,
+    effective_role: normalizeRole(row.role),
+    department: row.department,
+    permissions_json,
+    permissions_override,
+    permissions,
+  };
 }
 
 export function signToken(user) {
@@ -108,15 +132,14 @@ export async function requireAuth(req, res, next) {
       if (payload.pwd_v && passwordVersion(liveUser.password_hash) !== payload.pwd_v) {
         return res.status(401).json({ error: 'Mật khẩu đã được thay đổi. Vui lòng đăng nhập lại.' });
       }
-      req.user = {
-        id: Number(liveUser.id),
-        email: liveUser.email,
-        full_name: liveUser.full_name,
-        role: liveUser.role,
-        department: liveUser.department,
-      };
+      req.user = buildAuthUserPayload(liveUser);
     } else {
-      req.user = payload;
+      req.user = {
+        ...payload,
+        permissions: resolveUserPermissions(payload),
+        permissions_override: {},
+        permissions_json: '',
+      };
     }
     next();
   } catch (err) {
@@ -132,6 +155,35 @@ export function requireRoles(...allowedRoles) {
     if (!allowedRoles.includes(req.user.role)) {
       return res.status(403).json({
         error: `Tài khoản (${req.user.role}) không có quyền thực hiện thao tác này. Liên hệ Admin để cấp quyền.`,
+      });
+    }
+    next();
+  };
+}
+
+export function requirePerm(moduleKey, actionKey = 'view') {
+  return (req, res, next) => {
+    if (!req.user) {
+      return res.status(401).json({ error: 'Chưa đăng nhập.' });
+    }
+    if (!hasPermission(req.user, moduleKey, actionKey)) {
+      return res.status(403).json({
+        error: `Tài khoản (${req.user.role}) không có quyền "${actionKey}" tại phân hệ "${moduleKey}". Liên hệ Admin để cấp bổ sung quyền.`,
+      });
+    }
+    next();
+  };
+}
+
+export function requireAnyPerm(...checks) {
+  return (req, res, next) => {
+    if (!req.user) {
+      return res.status(401).json({ error: 'Chưa đăng nhập.' });
+    }
+    const ok = checks.some(([mod, act]) => hasPermission(req.user, mod, act));
+    if (!ok) {
+      return res.status(403).json({
+        error: `Tài khoản (${req.user.role}) chưa được cấp quyền truy cập tài nguyên này. Liên hệ Admin để cấp bổ sung quyền.`,
       });
     }
     next();

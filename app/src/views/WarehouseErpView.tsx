@@ -3,7 +3,7 @@ import {
   ArrowUpRight, CheckCircle2, Clock, Download, FileSpreadsheet,
   ShoppingBag, UploadCloud, Warehouse
 } from 'lucide-react';
-import { apiDownload, apiGet, apiUpload, AuthUser, NavIntent, PrintDoc } from '../api';
+import { apiDownload, apiGet, apiUpload, AuthUser, canDo, NavIntent, normalizeRole, PrintDoc } from '../api';
 import { useI18n } from '../i18n';
 
 const SparePartsPanel = lazy(() => import('../components/SparePartsPanel'));
@@ -27,10 +27,13 @@ interface Props {
 
 export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, navIntent, onConsumeIntent }: Props) {
   const { t, pName } = useI18n();
-  const canEditSlips = user.role === 'ADMIN' || user.role === 'EDITOR';
-  const canUploadErp = user.role === 'ADMIN';
+  const canEditSlips = canDo(user, 'warehouse', 'create') || canDo(user, 'warehouse', 'update');
+  const canExportWarehouse = canDo(user, 'warehouse', 'export');
+  const canUploadErp = canDo(user, 'warehouse', 'approve');
+  const isKtvRestricted = normalizeRole(user.role) === 'KTV' && !canDo(user, 'warehouse', 'create') && !canDo(user, 'warehouse', 'export');
 
   const [subTab, setSubTabState] = useState<TopWhTab>(() => {
+    if (isKtvRestricted) return 'spare_parts';
     const s = localStorage.getItem('benom_wh_subtab');
     if (s === 'store3001' || s === 'aging' || s === 'erp' || s === 'spare_parts' || s === 'wh9005') return s;
     return 'wh9005';
@@ -55,6 +58,8 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
   const [agingIntent, setAgingIntent] = useState<{ search?: string; masterCategory?: string; productFamily?: string; nonce: number } | null>(null);
   const [wh9005Meta, setWh9005Meta] = useState<any>(null);
   const [selSup9005, setSelSup9005] = useState('ALL');
+  const [store3001SubInit, setStore3001SubInit] = useState<'slips' | 'stock' | 'alerts' | undefined>(undefined);
+  const [selSup3001Init, setSelSup3001Init] = useState<string | undefined>(undefined);
   const [openSlipTrigger, setOpenSlipTrigger] = useState<{ id?: number; slipNo?: string; nonce: number } | null>(null);
 
   // ERP Upload State
@@ -69,7 +74,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
 
   useEffect(() => {
     if (subTab === 'wh9005' && wh9005Sub === 'stock' && !wh9005Meta) {
-      apiGet('/api/dashboard', { cacheMs: 30000 })
+      apiGet('/api/warehouse/summary?store=9005', { cacheMs: 30000 })
         .then(res => setWh9005Meta(res?.wh9005 || null))
         .catch(() => {});
     }
@@ -80,7 +85,11 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
     if (!navIntent?.nonce) return;
     const intent = navIntent;
     onConsumeIntent?.();
-    if (intent.subTab === 'slips' || intent.openSlipId || intent.openSlipNo) {
+    if (intent.subTab === 'wh9005') {
+      setSubTab('wh9005');
+      if (intent.wh9005Sub) setWh9005Sub(intent.wh9005Sub);
+      if (intent.selectedSupplier) setSelSup9005(intent.selectedSupplier);
+    } else if (intent.subTab === 'slips' || intent.openSlipId || intent.openSlipNo) {
       setSubTab('wh9005');
       setWh9005Sub('slips');
       if (intent.openSlipId || intent.openSlipNo) {
@@ -94,6 +103,8 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
       setWh9005Sub('reconcile');
     } else if (intent.subTab === 'store3001') {
       setSubTab('store3001');
+      if (intent.store3001Sub) setStore3001SubInit(intent.store3001Sub);
+      if (intent.selectedSupplier) setSelSup3001Init(intent.selectedSupplier);
     } else if (intent.subTab === 'aging') {
       setSubTab('aging');
       if (intent.agingStore) setAgingInitStore(intent.agingStore);
@@ -166,13 +177,16 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
         </div>
         <div className="flex flex-wrap items-center gap-2 self-start">
           <div className="flex flex-wrap bg-[#EFE7DC] p-1 rounded-lg gap-0.5 shrink-0">
-            {[
-              ['wh9005', t('Kho 9005 (DC)', 'WH 9005 (DC)')],
-              ['store3001', 'Store 3001'],
-              ['aging', t('Aging Stock (3001 & 9005)', 'Aging Stock (3001 & 9005)')],
-              ['erp', t('Nạp ERP CSV', 'ERP CSV Drop')],
-              ['spare_parts', t('Kho Ngũ Kim (KTV)', 'Spare Parts')],
-            ].map(([id, label]) => (
+            {(isKtvRestricted
+              ? [['spare_parts', t('Kho Ngũ Kim (KTV)', 'Spare Parts')]]
+              : [
+                  ['wh9005', t('Kho 9005 (DC)', 'WH 9005 (DC)')],
+                  ['store3001', 'Store 3001'],
+                  ['aging', t('Aging Stock (3001 & 9005)', 'Aging Stock (3001 & 9005)')],
+                  ...(canUploadErp ? [['erp', t('Nạp ERP CSV', 'ERP CSV Drop')]] : []),
+                  ['spare_parts', t('Kho Ngũ Kim (KTV)', 'Spare Parts')],
+                ]
+            ).map(([id, label]) => (
               <button
                 key={id}
                 onClick={() => setSubTab(id as TopWhTab)}
@@ -182,7 +196,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
               </button>
             ))}
           </div>
-          {onNavigate && (
+          {onNavigate && canDo(user, 'merchandise', 'view') && (
             <button
               type="button"
               onClick={() => onNavigate('merchandise', { subTab: 'orders' })}
@@ -284,7 +298,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
               </div>
             </div>
 
-            {canEditSlips ? (
+            {canExportWarehouse ? (
               <label className="block border-2 border-dashed border-[#D6BCA5] rounded-2xl p-8 text-center bg-[#FAF7F2] hover:bg-[#F3ECE0] cursor-pointer">
                 <UploadCloud className="w-9 h-9 text-[#234E36] mx-auto mb-2" />
                 <div className="font-bold text-sm text-[#3B281A]">
@@ -312,7 +326,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
                     <input type="checkbox" checked={onlyDiff} onChange={e => setOnlyDiff(e.target.checked)} className="accent-[#9A2B26]" />
                     {t('Chỉ hiện mã lệch', 'Only mismatches')}
                   </label>
-                  {canEditSlips && (
+                  {canExportWarehouse && (
                     <button
                       disabled={recExporting}
                       onClick={exportReconcileExcel}
@@ -379,6 +393,8 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
             onToast={onToast}
             onPrint={onPrint}
             onNavigate={onNavigate}
+            initialSubMode={store3001SubInit}
+            initialSupplier={selSup3001Init}
             onOpenAging3001={() => { setAgingInitStore('3001'); setSubTab('aging'); }}
             onOpenTransferSlips={(slipId) => {
               setSubTab('wh9005');

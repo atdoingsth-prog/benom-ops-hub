@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, ArrowDownCircle, ArrowUpCircle, Plus, Wrench, X } from 'lucide-react';
-import { apiGet, apiSend, AuthUser } from '../api';
+import { apiGet, apiSend, AuthUser, canDo } from '../api';
 import { useI18n } from '../i18n';
 import NumberInput from './NumberInput';
 
@@ -11,8 +11,8 @@ interface Props {
 
 export default function SparePartsPanel({ user, onToast }: Props) {
   const { t } = useI18n();
-  const canAddPart = user.role === 'ADMIN' || user.role === 'EDITOR';
-  const canTx = user.role === 'ADMIN' || user.role === 'EDITOR' || user.role === 'KTV';
+  const canAddPart = canDo(user, 'warehouse', 'create');
+  const canTx = canDo(user, 'warehouse', 'update');
 
   const [parts, setParts] = useState<any[]>([]);
   const [logs, setLogs] = useState<any[]>([]);

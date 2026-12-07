@@ -1,4 +1,47 @@
 import { ensureProductNamesEnLoaded, getCurrentLang } from './i18n';
+import {
+  ACTIONS,
+  computeOverrideDelta,
+  countPermissionOverrides,
+  getDefaultTabForUser,
+  getVisibleModules,
+  hasPermission,
+  MODULES,
+  normalizeRole,
+  parsePermissionsOverride,
+  resolveUserPermissions,
+  ROLE_CODES,
+  ROLE_DEFAULT_PERMISSIONS,
+  ROLE_META,
+  type LegacyRoleCode,
+  type ModuleKey,
+  type PermissionAction,
+  type PermissionMatrix,
+} from '../shared/permissions.mjs';
+
+export {
+  ACTIONS,
+  computeOverrideDelta,
+  countPermissionOverrides,
+  getDefaultTabForUser,
+  getVisibleModules,
+  hasPermission,
+  MODULES,
+  normalizeRole,
+  parsePermissionsOverride,
+  resolveUserPermissions,
+  ROLE_CODES,
+  ROLE_DEFAULT_PERMISSIONS,
+  ROLE_META,
+  type LegacyRoleCode,
+  type ModuleKey,
+  type PermissionAction,
+  type PermissionMatrix,
+};
+
+export function canDo(user: AuthUser | null | undefined, module: string, action: PermissionAction | string = 'view'): boolean {
+  return hasPermission(user, module, action);
+}
 
 const TOKEN_KEY = 'benom_ops_token';
 const NUM_FMT_VI = new Intl.NumberFormat('vi-VN');
@@ -209,8 +252,12 @@ export interface AuthUser {
   id: number;
   email: string;
   full_name: string;
-  role: 'ADMIN' | 'EDITOR' | 'KTV' | 'VIEWER';
+  role: LegacyRoleCode;
+  effective_role?: string;
   department?: string;
+  permissions_json?: string;
+  permissions_override?: PermissionMatrix;
+  permissions?: PermissionMatrix;
 }
 
 export type PrintDoc =
@@ -234,6 +281,9 @@ export interface NavIntent {
   // Warehouse Slips ('warehouse') & Merchandise Purchase Orders ('merchandise')
   openSlipId?: number;
   openSlipNo?: string;
+  wh9005Sub?: 'slips' | 'stock' | 'max_stack' | 'reconcile';
+  store3001Sub?: 'slips' | 'stock' | 'alerts';
+  selectedSupplier?: string;
   openPoId?: number;
   openSupplierModal?: {
     supplierName: string;

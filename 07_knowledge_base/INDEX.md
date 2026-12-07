@@ -49,6 +49,7 @@ status: active
 | `Phase 10` | 2026-12-04 | Phiếu Kho 3 Công Đoạn (Tạo + ghi chú dòng → Kiểm đếm → Admin chốt khóa) & Quy cách đóng gói Stillie (2 kiện) / Raima (nguyên thùng CBM) | `e4a18e8` | [PHASE-10-SLIPS-3STAGE-PACKAGING-RECONCILE.md](./evolution/PHASE-10-SLIPS-3STAGE-PACKAGING-RECONCILE.md) |
 | `Phase 11` | 2026-12-05 | Báo giá Vận chuyển: Bỏ Xe Ba Gác khỏi Ahamove & Thay phụ cấp KTV bằng Biểu phí Lắp đặt/Vận chuyển KH (SP & Giá trị ĐH) | `a1fbdf5` | [PHASE-11-QUOTE-INSTALL-TARIFF.md](./evolution/PHASE-11-QUOTE-INSTALL-TARIFF.md) |
 | `Phase 12` | 2026-12-06 | Tái cấu trúc Master Data (648 SKU CSV + CRUD), Chuyển P_Handling & P_Install sang tab Allowance, Liên kết Aging Stock | Current Sprint | [PHASE-12-MASTER-DATA-REBUILD-ALLOWANCE-RATES-AGING-LINK.md](./evolution/PHASE-12-MASTER-DATA-REBUILD-ALLOWANCE-RATES-AGING-LINK.md) |
+| `Phase 13` | 2026-12-07 | Tách `index.mjs` thành 10 Domain Routers, Cắt trùng lặp Dashboard/Warehouse/NCC, Phân quyền 6 vai trò + Ma trận từng User & Playbook tách riêng | Uncommitted | [phase-13-modular-routers-dedup-and-granular-rbac.md](./evolution/phase-13-modular-routers-dedup-and-granular-rbac.md) |
 
 ---
 
@@ -58,4 +59,5 @@ status: active
 |---|---|---|
 | Quy trình & Sơ đồ Tối ưu Đọc Dữ liệu | Sơ đồ 4 tầng Cache, Progressive Disclosure (ẩn dữ liệu tới khi truy xuất), ngân sách Wire KB & Checklist | [DATA-RETRIEVAL-PIPELINE.md](./architecture/DATA-RETRIEVAL-PIPELINE.md) |
 | Ma trận SOD ↔ Module | Đối chiếu 13 vị trí `01_org_sod/` với 8 phân hệ UI, luồng liên kết cross-module & lộ trình mở rộng (Merchandise, Consignment, Store) | [SOD-MODULE-MATRIX.md](./architecture/SOD-MODULE-MATRIX.md) |
-| Lộ trình tách Backend Router | Kế hoạch chia nhỏ `app/server/index.mjs` (6.500+ dòng) thành Express routers theo miền nghiệp vụ không làm gãy API | [BACKEND-MODULARIZATION-ROADMAP.md](./architecture/BACKEND-MODULARIZATION-ROADMAP.md) |
+| Lộ trình tách Backend Router *(Hoàn tất Phase 13)* | Kế hoạch chia nhỏ `app/server/index.mjs` thành 10 Express routers theo miền nghiệp vụ không làm gãy API | [BACKEND-MODULARIZATION-ROADMAP.md](./architecture/BACKEND-MODULARIZATION-ROADMAP.md) |
+| Sơ đồ Truy xuất Web App & Định tuyến Agent | Sơ đồ 4 tầng Cache + Granular RBAC, cắt trùng lặp và bản đồ định tuyến Agent tiết kiệm token | [WEBAPP-AND-AGENT-TOPOLOGY.md](./architecture/WEBAPP-AND-AGENT-TOPOLOGY.md) |

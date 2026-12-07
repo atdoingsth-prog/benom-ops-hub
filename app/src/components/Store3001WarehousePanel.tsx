@@ -2,7 +2,7 @@ import React, { lazy, Suspense, useEffect, useState } from 'react';
 import {
   ArrowRightLeft, CheckCircle2, ClipboardCheck, Clock, PackagePlus, ShieldAlert, Store
 } from 'lucide-react';
-import { apiGet, apiSend, AuthUser, fmtMonth, fmtNum, fmtVnd, NavIntent, PrintDoc } from '../api';
+import { apiGet, apiSend, AuthUser, canDo, fmtMonth, fmtNum, fmtVnd, NavIntent, PrintDoc } from '../api';
 import { useI18n } from '../i18n';
 
 const Store3001DrilldownPanel = lazy(() => import('./Store3001DrilldownPanel'));
@@ -13,6 +13,8 @@ interface Props {
   onToast: (msg: string, tone?: 'ok' | 'err') => void;
   onPrint: (doc: PrintDoc) => void;
   onNavigate?: (tab: string, intent?: NavIntent) => void;
+  initialSubMode?: 'slips' | 'stock' | 'alerts';
+  initialSupplier?: string;
   onOpenAging3001: () => void;
   onOpenTransferSlips: (slipId?: number) => void;
 }
@@ -22,20 +24,30 @@ export default function Store3001WarehousePanel({
   onToast,
   onPrint,
   onNavigate,
+  initialSubMode,
+  initialSupplier,
   onOpenAging3001,
   onOpenTransferSlips,
 }: Props) {
   const { t, pName } = useI18n();
-  const canEdit = user.role === 'ADMIN' || user.role === 'EDITOR';
+  const canEdit = canDo(user, 'warehouse', 'create');
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [subMode, setSubMode] = useState<'slips' | 'stock' | 'alerts'>('slips');
-  const [selectedSupplier, setSelectedSupplier] = useState('ALL');
+  const [subMode, setSubMode] = useState<'slips' | 'stock' | 'alerts'>(initialSubMode || 'slips');
+  const [selectedSupplier, setSelectedSupplier] = useState(initialSupplier || 'ALL');
+
+  useEffect(() => {
+    if (initialSubMode) setSubMode(initialSubMode);
+  }, [initialSubMode]);
+
+  useEffect(() => {
+    if (initialSupplier) setSelectedSupplier(initialSupplier);
+  }, [initialSupplier]);
 
   const load = async () => {
     setLoading(true);
     try {
-      setData(await apiGet('/api/dashboard', { cacheMs: 30000 }));
+      setData(await apiGet('/api/warehouse/summary?store=3001', { cacheMs: 30000 }));
     } catch (e: any) {
       onToast(e.message, 'err');
     } finally {

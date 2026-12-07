@@ -5,7 +5,7 @@ import {
 import {
   Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis
 } from 'recharts';
-import { apiDownload, apiGet, apiUpload, AuthUser, fmtMonth, fmtNum, fmtVnd, NavIntent } from '../api';
+import { apiDownload, apiGet, apiUpload, AuthUser, canDo, fmtMonth, fmtNum, fmtVnd, NavIntent } from '../api';
 import { useI18n } from '../i18n';
 
 const AgingPoHistoryModal = lazy(() => import('./AgingPoHistoryModal'));
@@ -40,7 +40,7 @@ function fmtShortYm(ym: string) {
 
 export default function AgingStockPanel({ user, initialStore = 'ALL', onToast, onNavigate, agingIntent, onConsumeAgingIntent }: Props) {
   const { t, pName } = useI18n();
-  const canEdit = user.role === 'ADMIN' || user.role === 'EDITOR';
+  const canEdit = canDo(user, 'warehouse', 'export');
 
   const [storeFilter, setStoreFilter] = useState<'ALL' | '3001' | '9005'>(initialStore);
   const [month, setMonth] = useState<string>('');
