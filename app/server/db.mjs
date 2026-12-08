@@ -169,7 +169,13 @@ const SCHEMA_STATEMENTS = [
     swift_code TEXT DEFAULT '',
     bank_branch TEXT DEFAULT '',
     bank_branch_address TEXT DEFAULT '',
-    bank_account_holder TEXT DEFAULT ''
+    bank_account_holder TEXT DEFAULT '',
+    sub_code TEXT DEFAULT '',
+    name_en TEXT DEFAULT '',
+    contract_signed_date TEXT DEFAULT '',
+    order_channel TEXT DEFAULT '',
+    shelf_life_req TEXT DEFAULT '',
+    notes TEXT DEFAULT ''
   )`,
   `CREATE TABLE IF NOT EXISTS orders (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -708,7 +714,7 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_po_ref_nk ON purchase_orders(ref_nk_slip_no)`,
 ];
 
-const SCHEMA_VERSION = '2026-12-07-v2-rbac';
+const SCHEMA_VERSION = '2026-12-08-v1';
 
 // Shared Unicode-safe predicate for upholstered sofa line (Sofa + Ghế Bành) — max 2 stacking layers
 export function isSofaProduct(name) {
@@ -781,6 +787,12 @@ export async function initDb() {
     `ALTER TABLE partners ADD COLUMN bank_branch TEXT DEFAULT ''`,
     `ALTER TABLE partners ADD COLUMN bank_branch_address TEXT DEFAULT ''`,
     `ALTER TABLE partners ADD COLUMN bank_account_holder TEXT DEFAULT ''`,
+    `ALTER TABLE partners ADD COLUMN sub_code TEXT DEFAULT ''`,
+    `ALTER TABLE partners ADD COLUMN name_en TEXT DEFAULT ''`,
+    `ALTER TABLE partners ADD COLUMN contract_signed_date TEXT DEFAULT ''`,
+    `ALTER TABLE partners ADD COLUMN order_channel TEXT DEFAULT ''`,
+    `ALTER TABLE partners ADD COLUMN shelf_life_req TEXT DEFAULT ''`,
+    `ALTER TABLE partners ADD COLUMN notes TEXT DEFAULT ''`,
     `ALTER TABLE erp_snapshots ADD COLUMN category_code TEXT DEFAULT ''`,
     `ALTER TABLE erp_snapshots ADD COLUMN layer1 TEXT DEFAULT ''`,
     `ALTER TABLE erp_snapshots ADD COLUMN layer2 TEXT DEFAULT ''`,
@@ -1391,6 +1403,54 @@ export async function initDb() {
       }
     } catch (err) {
       console.error('[DB] aging_202611_baseline_v1 seed failed:', err.message);
+    }
+  }
+
+  // One-time standardized 26-supplier master sync (2026-12-08) for Local SQLite & Turso Cloud
+  const sup2612Row = await dbGet(`SELECT value FROM schema_meta WHERE key = 'suppliers_standard_202612_v1'`).catch(() => null);
+  if (!sup2612Row) {
+    try {
+      const supSeedPath = path.join(__dirname, 'seeds', 'suppliers_202612.json.gz');
+      if (fs.existsSync(supSeedPath)) {
+        const patches = JSON.parse(zlib.gunzipSync(fs.readFileSync(supSeedPath)).toString('utf8'));
+        const existingRows = await dbAll(`SELECT * FROM partners`);
+        const existingMap = new Map(existingRows.map(p => [String(p.code || '').trim(), p]));
+        const fields = [
+          'name', 'partner_type', 'category', 'contact_info', 'legal_name', 'tax_code', 'address',
+          'bank_account', 'bank_name', 'contract_no', 'payment_terms',
+          'representative_name', 'postal_code', 'tel', 'fax', 'establishment_date', 'total_employees',
+          'capital', 'annual_sales', 'net_income', 'main_product_line', 'main_bank', 'ipo_info',
+          'sales_postal_code', 'sales_address', 'sales_dept_name', 'sales_pic', 'sales_tel', 'sales_fax_email',
+          'acc_postal_code', 'acc_address', 'acc_dept_name', 'acc_pic', 'acc_tel', 'acc_fax_email',
+          'receipt_of_order', 'delivery_terms', 'payment_mode',
+          'swift_code', 'bank_branch', 'bank_branch_address', 'bank_account_holder',
+          'sub_code', 'name_en', 'contract_signed_date', 'order_channel', 'shelf_life_req', 'notes',
+        ];
+        const cols = ['code', ...fields];
+        const updates = fields.map(f => `${f} = excluded.${f}`).join(', ');
+        const sql = `INSERT INTO partners (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')}) ON CONFLICT(code) DO UPDATE SET ${updates}`;
+        const stmts = patches.map(patch => {
+          const prev = existingMap.get(patch.code) || {};
+          const merged = {};
+          for (const f of fields) {
+            merged[f] = String(patch[f] !== undefined ? patch[f] : (prev[f] ?? '')).trim();
+          }
+          return { sql, args: [patch.code, ...fields.map(f => merged[f])] };
+        });
+        await dbBatch(stmts);
+        if (existingMap.has('SUP-1')) {
+          const refRow = await dbGet(
+            `SELECT (SELECT COUNT(*) FROM products WHERE supplier_code='SUP-1') + (SELECT COUNT(*) FROM purchase_orders WHERE supplier_code='SUP-1') + (SELECT COUNT(*) FROM warehouse_slips WHERE partner_code='SUP-1') as c`
+          );
+          if (Number(refRow?.c || 0) === 0) {
+            await dbRun(`DELETE FROM partners WHERE code = 'SUP-1'`);
+          }
+        }
+        await dbRun(`INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('suppliers_standard_202612_v1', datetime('now', '+7 hours'))`);
+        console.log(`[DB] Seeded standardized supplier directory (${patches.length} suppliers).`);
+      }
+    } catch (err) {
+      console.error('[DB] suppliers_standard_202612_v1 seed failed:', err.message);
     }
   }
 

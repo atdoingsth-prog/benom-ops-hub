@@ -21,6 +21,7 @@ status: active
 5. **Danh bạ Hồ sơ Nhà Cung Cấp trong Merchandise & PO:**
    - Bổ sung 33 cột hồ sơ chuẩn `Bảng Thông Tin CSV` vào bảng `partners` (5 nhóm: Company Profile, Sales Dept, Accounting Dept, Terms & Conditions, VND Bank Account).
    - Xây dựng `SupplierDirectoryPanel.tsx` (lazy) cùng CRUD API `/api/merchandise/suppliers*`, nạp CSV chuẩn RFC-4180 đa dòng (`import-csv`), xuất Excel và nút `Lập PO` điền sẵn sang `PurchaseOrdersPanel`.
+   - **Chuẩn hóa 26 NCC & địa chỉ sau sáp nhập (`SCHEMA_VERSION = '2026-12-08-v1'`, 2026-12-08):** Bổ sung 6 cột mới trên `partners` (`sub_code`, `name_en`, `contract_signed_date`, `order_channel`, `shelf_life_req`, `notes`), đồng bộ 26 NCC chuẩn (`app/server/scripts/import_suppliers_202612.mjs` + gói `app/server/seeds/suppliers_202612.json.gz` tự seed vào Turso Cloud), giữ nguyên dữ liệu PIC KD/Kế toán cũ, dọn placeholder trùng `SUP-1`, hỗ trợ cả 2 định dạng CSV khi nạp từ UI.
 
 ## 2. Dữ liệu & Schema Parity
 - **SQLite / Turso Migration (`SCHEMA_VERSION = '2026-12-03-v6'`):**

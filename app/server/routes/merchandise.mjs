@@ -321,7 +321,7 @@ merchandiseRouter.delete('/api/purchase-orders/:id', requirePerm('merchandise', 
 }));
 
 // ─── MERCHANDISE SUPPLIER DIRECTORY ────────────────────────────
-const SUPPLIER_SUMMARY_COLS = `code, name, partner_type, category, legal_name, representative_name, tax_code, address, sales_pic, sales_tel, sales_fax_email, acc_pic, acc_tel, acc_fax_email, payment_terms, payment_mode, contract_no, bank_name, bank_branch, bank_account, bank_account_holder, contact_info`;
+const SUPPLIER_SUMMARY_COLS = `code, name, partner_type, category, legal_name, name_en, sub_code, representative_name, tax_code, address, sales_pic, sales_tel, sales_fax_email, acc_pic, acc_tel, acc_fax_email, receipt_of_order, payment_terms, payment_mode, contract_no, contract_signed_date, order_channel, shelf_life_req, bank_name, bank_branch, bank_account, bank_account_holder, contact_info, notes`;
 
 merchandiseRouter.get('/api/merchandise/suppliers', requirePerm('merchandise', 'view'), wrap(async (req, res) => {
   const includeLogistics = req.query.include_logistics === '1';
@@ -372,7 +372,7 @@ merchandiseRouter.get('/api/merchandise/suppliers', requirePerm('merchandise', '
     const nk = String(pt.name || '').trim().toLowerCase();
     const skuCount = skuByCode.get(c) || skuByName.get(nk) || 0;
     const poInfo = poByCode.get(c) || poByName.get(nk) || { po_count: 0, total_po_vnd: 0 };
-    const profileFieldsFilled = [pt.legal_name, pt.representative_name, pt.tax_code, pt.address, pt.sales_pic || pt.acc_pic, pt.bank_account].filter(x => String(x || '').trim()).length;
+    const profileFieldsFilled = [pt.legal_name, pt.tax_code, pt.address, pt.sales_pic || pt.acc_pic || pt.receipt_of_order, pt.contract_no || pt.representative_name, pt.bank_account].filter(x => String(x || '').trim()).length;
     return {
       ...pt,
       sku_count: skuCount,
@@ -391,10 +391,12 @@ merchandiseRouter.get('/api/merchandise/suppliers/export', requirePerm('merchand
   const sheetRows = rows.map((p, i) => ({
     'No.': i + 1,
     'Code': p.code,
+    'Sub Code': p.sub_code,
     'Brand Name': p.name,
     'Type': p.partner_type,
     'Category': p.category,
-    'COMPANY PROFILE (Legal Name)': p.legal_name,
+    'COMPANY PROFILE (Legal Name VN)': p.legal_name,
+    'Legal Name (EN)': p.name_en,
     'NAME OF REPRESENTATIVE': p.representative_name,
     'POSTAL CODE': p.postal_code,
     'ADDRESS (Head Office)': p.address,
@@ -421,17 +423,21 @@ merchandiseRouter.get('/api/merchandise/suppliers/export', requirePerm('merchand
     'ACC PIC': p.acc_pic,
     'ACC TEL': p.acc_tel,
     'ACC FAX/EMAIL': p.acc_fax_email,
-    'RECEIPT OF ORDER': p.receipt_of_order,
+    'RECEIPT OF ORDER (Email)': p.receipt_of_order,
+    'ORDER CHANNEL': p.order_channel,
     'DELIVERY': p.delivery_terms,
+    'PRODUCT EXPIRATION DATE': p.shelf_life_req,
     'PAYMENT TERM': p.payment_terms,
     'PAYMENT MODE': p.payment_mode,
     'CONTRACT NO': p.contract_no,
+    'CONTRACT SIGNED DATE': p.contract_signed_date,
     'SWIFT CODE': p.swift_code,
     'BANK NAME': p.bank_name,
     'BRANCH NAME': p.bank_branch,
     'ACCOUNT No.': p.bank_account,
     'BRANCH ADDRESS': p.bank_branch_address,
     'NAME OF ACCOUNT HOLDER': p.bank_account_holder,
+    'NOTES': p.notes,
   }));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sheetRows), 'Suppliers_Master');
@@ -503,64 +509,32 @@ merchandiseRouter.delete('/api/merchandise/suppliers/:code', requirePerm('mercha
 merchandiseRouter.post('/api/merchandise/suppliers/import-csv', requirePerm('merchandise', 'export'), upload.single('file'), wrap(async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'Chưa chọn file CSV Bảng Thông Tin NCC.' });
   const rows = parseFullCsvText(req.file.buffer.toString('utf8'));
-  const hdrIdx = rows.findIndex(r =>
+  const legacyHdrIdx = rows.findIndex(r =>
     r.some(c => /COMPANY PROFILE/i.test(c)) && r.some(c => /TAX CODE/i.test(c))
   );
+  const stdHdrIdx = rows.findIndex(r =>
+    r.some(c => /SHORT NAME|SUPPLIER CODE/i.test(c)) && r.some(c => /NAME \(VN\)|TAX CODE/i.test(c))
+  );
+  const hdrIdx = legacyHdrIdx >= 0 ? legacyHdrIdx : stdHdrIdx;
   if (hdrIdx < 0) {
-    return res.status(400).json({ error: 'File CSV không khớp mẫu Bảng Thông Tin NCC (cần cột COMPANY PROFILE & TAX CODE).' });
+    return res.status(400).json({ error: 'File CSV không khớp mẫu NCC (cần COMPANY PROFILE + TAX CODE hoặc SUPPLIER CODE / SHORT NAME / NAME (VN) + TAX CODE).' });
   }
+  const isStandardSheet = legacyHdrIdx < 0;
   const hdr = rows[hdrIdx].map(c => String(c || '').replace(/\s+/g, ' ').trim().toUpperCase());
   const findCol = (needle, from = 0) => hdr.findIndex((h, i) => i >= from && h.includes(needle));
-
-  const cCompany = findCol('COMPANY PROFILE');
-  const cRep = findCol('NAME OF REPRESENTATIVE');
-  const cPostal = findCol('POSTAL CODE', cCompany);
-  const cAddr = findCol('ADDRESS', cCompany);
-  const cTel = findCol('TEL', cCompany);
-  const cFax = findCol('FAX', cCompany);
-  const cEst = findCol('DATE OF THE ESTABLISHMENT');
-  const cEmp = findCol('TOTAL EMPLOYEES');
-  const cCap = findCol('CAPITAL');
-  const cSales = findCol('ANNUAL SALES');
-  const cNet = findCol('NET INCOME');
-  const cProd = findCol('MAIN PRODUCT LINE');
-  const cMainBank = findCol('MAIN BANK');
-  const cTax = findCol('TAX CODE');
-  const cIpo = findCol('IPO');
-
-  const cSalesPostal = cIpo >= 0 ? findCol('POSTAL CODE', cIpo) : -1;
-  const cSalesAddr = cSalesPostal >= 0 ? findCol('ADDRESS', cSalesPostal) : -1;
-  const cSalesDept = cSalesPostal >= 0 ? findCol('NAME OF DEPT', cSalesPostal) : -1;
-  const cSalesPic = cSalesPostal >= 0 ? findCol('PERSON IN CHARGE', cSalesPostal) : -1;
-  const cSalesTel = cSalesPostal >= 0 ? findCol('TEL', cSalesPostal) : -1;
-  const cSalesFax = cSalesPostal >= 0 ? findCol('FAX', cSalesPostal) : -1;
-
-  const cAccPostal = cSalesFax >= 0 ? findCol('POSTAL CODE', cSalesFax) : -1;
-  const cAccAddr = cAccPostal >= 0 ? findCol('ADDRESS', cAccPostal) : -1;
-  const cAccDept = cAccPostal >= 0 ? findCol('NAME OF DEPT', cAccPostal) : -1;
-  const cAccPic = cAccPostal >= 0 ? findCol('PERSON IN CHARGE', cAccPostal) : -1;
-  const cAccTel = cAccPostal >= 0 ? findCol('TEL', cAccPostal) : -1;
-  const cAccFax = cAccPostal >= 0 ? findCol('FAX', cAccPostal) : -1;
-
-  const cReceipt = findCol('RECEIPT OF ORDER');
-  const cDelivery = findCol('DELIVERY');
-  const cPayTerm = findCol('PAYMENT TERM');
-  const cPayMode = findCol('PAYMENT MODE');
-  const cSwift = findCol('SWIFT CODE');
-  const cBankName = findCol('BANK NAME');
-  const cBranch = findCol('BRANCH NAME');
-  const cAccNo = findCol('ACCOUNT NO');
-  const cBranchAddr = findCol('BRANCH ADDRESS');
-  const cAccHolder = findCol('ACCOUNT HOLDER');
+  const pick = (r, i) => (i >= 0 && i < r.length ? String(r[i] || '').replace(/\s*\n\s*/g, '; ').trim() : '');
+  const cleanTax = v => (/^\d{9}$/.test(v) ? `0${v}` : v);
+  const cleanBankNo = v => String(v || '').replace(/\s*\(VND\)\s*$/i, '').trim();
+  const dedupeEmailList = v => Array.from(new Set(String(v || '').split(';').map(s => s.trim()).filter(Boolean))).join('; ');
 
   const existingPartners = await dbAll(`SELECT * FROM partners`);
+  const byCode = new Map(existingPartners.map(p => [String(p.code || '').trim(), p]));
   const byTax = new Map(existingPartners.filter(p => p.tax_code).map(p => [String(p.tax_code).trim(), p]));
   const byLegal = new Map(existingPartners.filter(p => p.legal_name).map(p => [String(p.legal_name).trim().toLowerCase(), p]));
   const byName = new Map(existingPartners.map(p => [String(p.name || '').trim().toLowerCase(), p]));
-  const pick = (r, i) => (i >= 0 && i < r.length ? String(r[i] || '').replace(/\s*\n\s*/g, '; ').trim() : '');
 
   let inserted = 0, updated = 0, skipped = 0;
-  let nextSupSeq = 200;
+  let nextSupSeq = 100;
   for (const p of existingPartners) {
     const m = String(p.code || '').match(/^SUP-(\d+)$/i);
     if (m) nextSupSeq = Math.max(nextSupSeq, Number(m[1]));
@@ -571,72 +545,183 @@ merchandiseRouter.post('/api/merchandise/suppliers/import-csv', requirePerm('mer
   const upsertSql = `INSERT INTO partners (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')}) ON CONFLICT(code) DO UPDATE SET ${updates}`;
   const batchStmts = [];
 
-  for (let i = hdrIdx + 1; i < rows.length; i++) {
-    const r = rows[i];
-    const company = pick(r, cCompany);
-    const tax = pick(r, cTax);
-    if (!company || /^(mẫu|không tìm thấy)/i.test(company) || (tax === '14' && company === 'Mẫu 1')) {
-      skipped++;
-      continue;
+  if (isStandardSheet) {
+    const cCode = findCol('SUPPLIER CODE');
+    const cSub = findCol('SUB CODE');
+    const cShort = findCol('SHORT NAME');
+    const cNameVn = findCol('NAME (VN)');
+    const cNameEn = findCol('NAME (EN)');
+    const cAddr = findCol('ADRESS') >= 0 ? findCol('ADRESS') : findCol('ADDRESS');
+    const cClass = findCol('CLASSSIFY') >= 0 ? findCol('CLASSSIFY') : findCol('CLASSIFY');
+    const cLine = findCol('PRODUCT LINE');
+    const cTax = findCol('TAX CODE');
+    const cContract = findCol('CONTRACT CODE');
+    const cSigned = findCol('SIGNED DATE');
+    const cOrder = findCol('ĐẶT HÀNG');
+    const cExp = findCol('EXPIRATION DATE');
+    const cStk = findCol('STK');
+    const cBank = findCol('NGÂN HÀNG');
+    const cEmail = findCol('EMAIL');
+    const cNote = findCol('GHI CHÚ');
+
+    for (let i = hdrIdx + 1; i < rows.length; i++) {
+      const r = rows[i];
+      const rawCode = pick(r, cCode);
+      const shortName = pick(r, cShort);
+      const legalName = pick(r, cNameVn);
+      const tax = cleanTax(pick(r, cTax));
+      if (!shortName && !legalName) { skipped++; continue; }
+
+      let matched = (rawCode && byCode.get(rawCode))
+        || (tax && byTax.get(tax))
+        || (legalName && byLegal.get(legalName.toLowerCase()))
+        || (shortName && byName.get(shortName.toLowerCase()));
+      if (!matched && legalName.includes('GỐM NGHỆ')) matched = byCode.get('100891');
+      if (!matched && shortName.toUpperCase().includes('MAISON')) matched = byCode.get('100866');
+
+      const code = rawCode || matched?.code || `SUP-${++nextSupSeq}`;
+      const clsRaw = pick(r, cClass).toLowerCase();
+      const partnerType = clsRaw.includes('manufactur') || clsRaw.includes('factory') ? 'FACTORY' : 'TRADING';
+      const emails = dedupeEmailList(pick(r, cEmail));
+      const stk = cleanBankNo(pick(r, cStk));
+      const bank = pick(r, cBank);
+      const pLine = pick(r, cLine);
+
+      const payload = sanitizeSupplierPayload({
+        name: shortName || matched?.name || legalName,
+        sub_code: pick(r, cSub) || matched?.sub_code || '',
+        partner_type: partnerType,
+        category: matched?.category || pLine || '',
+        legal_name: legalName || matched?.legal_name || '',
+        name_en: pick(r, cNameEn) || matched?.name_en || '',
+        address: pick(r, cAddr) || matched?.address || '',
+        main_product_line: pLine || matched?.main_product_line || '',
+        tax_code: tax || matched?.tax_code || '',
+        contract_no: pick(r, cContract) || matched?.contract_no || '',
+        contract_signed_date: pick(r, cSigned) || matched?.contract_signed_date || '',
+        order_channel: pick(r, cOrder) || matched?.order_channel || '',
+        shelf_life_req: pick(r, cExp) || matched?.shelf_life_req || '',
+        bank_account: stk || matched?.bank_account || '',
+        bank_name: bank || matched?.bank_name || '',
+        main_bank: (stk || bank) ? [stk, bank].filter(Boolean).join(' - ') : (matched?.main_bank || ''),
+        receipt_of_order: emails || matched?.receipt_of_order || '',
+        sales_fax_email: matched?.sales_fax_email || emails || '',
+        notes: pick(r, cNote) || matched?.notes || '',
+      }, matched);
+
+      batchStmts.push({ sql: upsertSql, args: [code, ...SUPPLIER_EXT_FIELDS.map(f => payload[f])] });
+      if (matched) updated++;
+      else inserted++;
     }
+  } else {
+    const cCompany = findCol('COMPANY PROFILE');
+    const cRep = findCol('NAME OF REPRESENTATIVE');
+    const cPostal = findCol('POSTAL CODE', cCompany);
+    const cAddr = findCol('ADDRESS', cCompany);
+    const cTel = findCol('TEL', cCompany);
+    const cFax = findCol('FAX', cCompany);
+    const cEst = findCol('DATE OF THE ESTABLISHMENT');
+    const cEmp = findCol('TOTAL EMPLOYEES');
+    const cCap = findCol('CAPITAL');
+    const cSales = findCol('ANNUAL SALES');
+    const cNet = findCol('NET INCOME');
+    const cProd = findCol('MAIN PRODUCT LINE');
+    const cMainBank = findCol('MAIN BANK');
+    const cTax = findCol('TAX CODE');
+    const cIpo = findCol('IPO');
 
-    let matched = (tax && byTax.get(tax)) || byLegal.get(company.toLowerCase()) || byName.get(company.toLowerCase());
-    if (!matched) {
-      const compNorm = company.toLowerCase();
-      matched = existingPartners.find(p => {
-        const pn = String(p.name || '').toLowerCase();
-        return pn.length >= 4 && (compNorm.includes(pn) || (pn.includes('gaia') && compNorm.includes('an do')) || (pn.includes('bee') && compNorm.includes('bees4life')));
-      });
+    const cSalesPostal = cIpo >= 0 ? findCol('POSTAL CODE', cIpo) : -1;
+    const cSalesAddr = cSalesPostal >= 0 ? findCol('ADDRESS', cSalesPostal) : -1;
+    const cSalesDept = cSalesPostal >= 0 ? findCol('NAME OF DEPT', cSalesPostal) : -1;
+    const cSalesPic = cSalesPostal >= 0 ? findCol('PERSON IN CHARGE', cSalesPostal) : -1;
+    const cSalesTel = cSalesPostal >= 0 ? findCol('TEL', cSalesPostal) : -1;
+    const cSalesFax = cSalesPostal >= 0 ? findCol('FAX', cSalesPostal) : -1;
+
+    const cAccPostal = cSalesFax >= 0 ? findCol('POSTAL CODE', cSalesFax) : -1;
+    const cAccAddr = cAccPostal >= 0 ? findCol('ADDRESS', cAccPostal) : -1;
+    const cAccDept = cAccPostal >= 0 ? findCol('NAME OF DEPT', cAccPostal) : -1;
+    const cAccPic = cAccPostal >= 0 ? findCol('PERSON IN CHARGE', cAccPostal) : -1;
+    const cAccTel = cAccPostal >= 0 ? findCol('TEL', cAccPostal) : -1;
+    const cAccFax = cAccPostal >= 0 ? findCol('FAX', cAccPostal) : -1;
+
+    const cReceipt = findCol('RECEIPT OF ORDER');
+    const cDelivery = findCol('DELIVERY');
+    const cPayTerm = findCol('PAYMENT TERM');
+    const cPayMode = findCol('PAYMENT MODE');
+    const cSwift = findCol('SWIFT CODE');
+    const cBankName = findCol('BANK NAME');
+    const cBranch = findCol('BRANCH NAME');
+    const cAccNo = findCol('ACCOUNT NO');
+    const cBranchAddr = findCol('BRANCH ADDRESS');
+    const cAccHolder = findCol('ACCOUNT HOLDER');
+
+    for (let i = hdrIdx + 1; i < rows.length; i++) {
+      const r = rows[i];
+      const company = pick(r, cCompany);
+      const tax = cleanTax(pick(r, cTax));
+      if (!company || /^(mẫu|không tìm thấy)/i.test(company) || (tax === '14' && company === 'Mẫu 1')) {
+        skipped++;
+        continue;
+      }
+
+      let matched = (tax && byTax.get(tax)) || byLegal.get(company.toLowerCase()) || byName.get(company.toLowerCase());
+      if (!matched) {
+        const compNorm = company.toLowerCase();
+        matched = existingPartners.find(p => {
+          const pn = String(p.name || '').toLowerCase();
+          return pn.length >= 4 && (compNorm.includes(pn) || (pn.includes('gaia') && compNorm.includes('an do')) || (pn.includes('bee') && compNorm.includes('bees4life')));
+        });
+      }
+
+      const code = matched?.code || `SUP-${++nextSupSeq}`;
+      const shortName = matched?.name || company.replace(/\s+(COMPANY LIMITED|CO\.,?\s*LTD|CORPORATION|JOINT STOCK COMPANY|BUSINESS HOUSEHOLD)$/i, '').trim();
+      const payload = sanitizeSupplierPayload({
+        name: shortName,
+        partner_type: matched?.partner_type || 'TRADING',
+        category: matched?.category || '',
+        legal_name: company,
+        representative_name: pick(r, cRep),
+        postal_code: pick(r, cPostal),
+        address: pick(r, cAddr),
+        tel: pick(r, cTel),
+        fax: pick(r, cFax),
+        establishment_date: pick(r, cEst),
+        total_employees: pick(r, cEmp),
+        capital: pick(r, cCap),
+        annual_sales: pick(r, cSales),
+        net_income: pick(r, cNet),
+        main_product_line: pick(r, cProd),
+        main_bank: pick(r, cMainBank),
+        tax_code: tax,
+        ipo_info: pick(r, cIpo),
+        sales_postal_code: pick(r, cSalesPostal),
+        sales_address: pick(r, cSalesAddr),
+        sales_dept_name: pick(r, cSalesDept),
+        sales_pic: pick(r, cSalesPic),
+        sales_tel: pick(r, cSalesTel),
+        sales_fax_email: pick(r, cSalesFax),
+        acc_postal_code: pick(r, cAccPostal),
+        acc_address: pick(r, cAccAddr),
+        acc_dept_name: pick(r, cAccDept),
+        acc_pic: pick(r, cAccPic),
+        acc_tel: pick(r, cAccTel),
+        acc_fax_email: pick(r, cAccFax),
+        receipt_of_order: pick(r, cReceipt),
+        delivery_terms: pick(r, cDelivery),
+        payment_terms: pick(r, cPayTerm) || matched?.payment_terms || '',
+        payment_mode: pick(r, cPayMode),
+        swift_code: pick(r, cSwift),
+        bank_name: pick(r, cBankName),
+        bank_branch: pick(r, cBranch),
+        bank_account: cleanBankNo(pick(r, cAccNo)),
+        bank_branch_address: pick(r, cBranchAddr),
+        bank_account_holder: pick(r, cAccHolder),
+      }, matched);
+
+      batchStmts.push({ sql: upsertSql, args: [code, ...SUPPLIER_EXT_FIELDS.map(f => payload[f])] });
+      if (matched) updated++;
+      else inserted++;
     }
-
-    const code = matched?.code || `SUP-${++nextSupSeq}`;
-    const shortName = matched?.name || company.replace(/\s+(COMPANY LIMITED|CO\.,?\s*LTD|CORPORATION|JOINT STOCK COMPANY|BUSINESS HOUSEHOLD)$/i, '').trim();
-    const payload = sanitizeSupplierPayload({
-      name: shortName,
-      partner_type: matched?.partner_type || 'TRADING',
-      category: matched?.category || '',
-      legal_name: company,
-      representative_name: pick(r, cRep),
-      postal_code: pick(r, cPostal),
-      address: pick(r, cAddr),
-      tel: pick(r, cTel),
-      fax: pick(r, cFax),
-      establishment_date: pick(r, cEst),
-      total_employees: pick(r, cEmp),
-      capital: pick(r, cCap),
-      annual_sales: pick(r, cSales),
-      net_income: pick(r, cNet),
-      main_product_line: pick(r, cProd),
-      main_bank: pick(r, cMainBank),
-      tax_code: tax,
-      ipo_info: pick(r, cIpo),
-      sales_postal_code: pick(r, cSalesPostal),
-      sales_address: pick(r, cSalesAddr),
-      sales_dept_name: pick(r, cSalesDept),
-      sales_pic: pick(r, cSalesPic),
-      sales_tel: pick(r, cSalesTel),
-      sales_fax_email: pick(r, cSalesFax),
-      acc_postal_code: pick(r, cAccPostal),
-      acc_address: pick(r, cAccAddr),
-      acc_dept_name: pick(r, cAccDept),
-      acc_pic: pick(r, cAccPic),
-      acc_tel: pick(r, cAccTel),
-      acc_fax_email: pick(r, cAccFax),
-      receipt_of_order: pick(r, cReceipt),
-      delivery_terms: pick(r, cDelivery),
-      payment_terms: pick(r, cPayTerm) || matched?.payment_terms || '',
-      payment_mode: pick(r, cPayMode),
-      swift_code: pick(r, cSwift),
-      bank_name: pick(r, cBankName),
-      bank_branch: pick(r, cBranch),
-      bank_account: pick(r, cAccNo),
-      bank_branch_address: pick(r, cBranchAddr),
-      bank_account_holder: pick(r, cAccHolder),
-    }, matched);
-
-    batchStmts.push({ sql: upsertSql, args: [code, ...SUPPLIER_EXT_FIELDS.map(f => payload[f])] });
-    if (matched) updated++;
-    else inserted++;
   }
 
   for (let i = 0; i < batchStmts.length; i += 100) {

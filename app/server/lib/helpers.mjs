@@ -302,6 +302,7 @@ export const SUPPLIER_EXT_FIELDS = [
   'acc_postal_code', 'acc_address', 'acc_dept_name', 'acc_pic', 'acc_tel', 'acc_fax_email',
   'receipt_of_order', 'delivery_terms', 'payment_mode',
   'swift_code', 'bank_branch', 'bank_branch_address', 'bank_account_holder',
+  'sub_code', 'name_en', 'contract_signed_date', 'order_channel', 'shelf_life_req', 'notes',
 ];
 
 export function sanitizeSupplierPayload(body, existing = null) {

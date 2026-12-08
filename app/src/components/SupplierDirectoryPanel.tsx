@@ -16,10 +16,12 @@ interface Props {
 
 const EMPTY_FORM = {
   code: '',
+  sub_code: '',
   name: '',
   partner_type: 'FACTORY',
   category: '',
   legal_name: '',
+  name_en: '',
   representative_name: '',
   postal_code: '',
   address: '',
@@ -47,10 +49,13 @@ const EMPTY_FORM = {
   acc_tel: '',
   acc_fax_email: '',
   receipt_of_order: '',
+  order_channel: '',
   delivery_terms: '',
+  shelf_life_req: '',
   payment_terms: '50_50',
   payment_mode: '',
   contract_no: '',
+  contract_signed_date: '',
   swift_code: '',
   bank_name: '',
   bank_branch: '',
@@ -58,6 +63,7 @@ const EMPTY_FORM = {
   bank_branch_address: '',
   bank_account_holder: '',
   contact_info: '',
+  notes: '',
 };
 
 export default function SupplierDirectoryPanel({ user, onToast, onCreatePo }: Props) {
@@ -98,9 +104,13 @@ export default function SupplierDirectoryPanel({ user, onToast, onCreatePo }: Pr
       if (!q) return true;
       return (
         String(r.code || '').toLowerCase().includes(q) ||
+        String(r.sub_code || '').toLowerCase().includes(q) ||
         String(r.name || '').toLowerCase().includes(q) ||
         String(r.legal_name || '').toLowerCase().includes(q) ||
+        String(r.name_en || '').toLowerCase().includes(q) ||
         String(r.tax_code || '').toLowerCase().includes(q) ||
+        String(r.contract_no || '').toLowerCase().includes(q) ||
+        String(r.receipt_of_order || '').toLowerCase().includes(q) ||
         String(r.representative_name || '').toLowerCase().includes(q) ||
         String(r.sales_pic || '').toLowerCase().includes(q) ||
         String(r.acc_pic || '').toLowerCase().includes(q) ||
@@ -376,7 +386,14 @@ export default function SupplierDirectoryPanel({ user, onToast, onCreatePo }: Pr
               ) : filtered.map(r => (
                 <tr key={r.code} className="hover:bg-[#FAF7F2]">
                   <td className="py-2.5 px-3 align-top">
-                    <div className="font-mono text-[11px] font-bold text-[#224B85]">{r.code}</div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-mono text-[11px] font-bold text-[#224B85]">{r.code}</span>
+                      {r.sub_code && (
+                        <span className="font-mono text-[10px] px-1 py-0.5 rounded bg-[#F8F4EC] border border-[#E6DDD1] text-[#6e5543]">
+                          {r.sub_code}
+                        </span>
+                      )}
+                    </div>
                     <div className="font-bold text-[#3B281A]">{r.name}</div>
                     <div className="flex flex-wrap items-center gap-1 mt-1">
                       <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
@@ -389,16 +406,30 @@ export default function SupplierDirectoryPanel({ user, onToast, onCreatePo }: Pr
                       {r.category && <span className="text-[10px] text-[#6e5543]">{r.category}</span>}
                     </div>
                   </td>
-                  <td className="py-2.5 px-3 align-top max-w-[240px]">
+                  <td className="py-2.5 px-3 align-top max-w-[250px]">
                     <div className="font-semibold text-[#3B281A]">{r.legal_name || <span className="italic text-[#a38f7e]">{t('Chưa cập nhật', 'Not set')}</span>}</div>
+                    {r.name_en && (
+                      <div className="text-[10px] text-[#6e5543] italic mt-0.5">{r.name_en}</div>
+                    )}
                     {r.representative_name && (
                       <div className="text-[11px] text-[#6e5543] mt-0.5">{t('Đại diện:', 'Rep:')} <strong>{r.representative_name}</strong></div>
                     )}
-                    {r.establishment_date && (
-                      <div className="text-[10px] text-[#6e5543]">{t('TL:', 'Est:')} {r.establishment_date}{r.capital ? ` • ${t('Vốn:', 'Cap:')} ${r.capital}` : ''}</div>
+                    {(r.contract_no || r.shelf_life_req) && (
+                      <div className="flex flex-wrap items-center gap-1 mt-1">
+                        {r.contract_no && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#FAF7F2] border border-[#E6DDD1] font-mono text-[#3B281A]">
+                            {r.contract_no}{r.contract_signed_date ? ` (${r.contract_signed_date})` : ''}
+                          </span>
+                        )}
+                        {r.shelf_life_req && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-[#234E36] font-semibold">
+                            HSD: {r.shelf_life_req}
+                          </span>
+                        )}
+                      </div>
                     )}
                   </td>
-                  <td className="py-2.5 px-3 align-top max-w-[230px]">
+                  <td className="py-2.5 px-3 align-top max-w-[240px]">
                     {r.tax_code ? (
                       <div className="font-mono font-bold text-[#3B281A]">MST: {r.tax_code}</div>
                     ) : (
@@ -419,11 +450,16 @@ export default function SupplierDirectoryPanel({ user, onToast, onCreatePo }: Pr
                       </div>
                     )}
                     {(r.receipt_of_order || r.sales_fax_email || r.acc_fax_email) && (
-                      <div className="text-[10px] text-[#6e5543] truncate mt-0.5">
+                      <div className="text-[10px] text-[#6e5543] truncate mt-0.5" title={r.receipt_of_order || r.sales_fax_email || r.acc_fax_email}>
                         <Mail className="w-2.5 h-2.5 inline mr-0.5" /> {r.receipt_of_order || r.sales_fax_email || r.acc_fax_email}
                       </div>
                     )}
-                    {!r.sales_pic && !r.acc_pic && r.contact_info && (
+                    {r.order_channel && (
+                      <div className="text-[10px] text-[#6e5543] mt-0.5">
+                        {t('Đặt hàng:', 'Order via:')} <strong className="uppercase">{r.order_channel}</strong>
+                      </div>
+                    )}
+                    {!r.sales_pic && !r.acc_pic && !r.receipt_of_order && r.contact_info && (
                       <div className="text-[11px] text-[#6e5543] line-clamp-2">{r.contact_info}</div>
                     )}
                   </td>
@@ -532,7 +568,9 @@ export default function SupplierDirectoryPanel({ user, onToast, onCreatePo }: Pr
                       <option value="DISCONTINUE">{t('DISCONTINUE (Ngưng)', 'DISCONTINUE (Inactive)')}</option>
                     </select>
                   </div>
-                  {f(t('Tên Công Ty Pháp Lý (COMPANY PROFILE)', 'Legal Company Name (COMPANY PROFILE)'), 'legal_name', { span2: true })}
+                  {f(t('Tên Công Ty Pháp Lý (NAME VN)', 'Legal Company Name (NAME VN)'), 'legal_name', { span2: true })}
+                  {f(t('Mã Phụ (SUB CODE)', 'Sub Code (SUB CODE)'), 'sub_code')}
+                  {f(t('Tên Tiếng Anh (NAME EN)', 'English Company Name (NAME EN)'), 'name_en', { span2: true })}
                   {f(t('Mã Số Thuế (TAX CODE)', 'Tax Code (TAX CODE)'), 'tax_code')}
                   {f(t('Người Đại Diện (NAME OF REPRESENTATIVE)', 'Representative Name'), 'representative_name')}
                   {f(t('Ngành hàng / Nhóm SP', 'Product Category'), 'category')}
@@ -548,6 +586,7 @@ export default function SupplierDirectoryPanel({ user, onToast, onCreatePo }: Pr
                   {f(t('Dòng Sản Phẩm Chính (MAIN PRODUCT LINE)', 'Main Product Line'), 'main_product_line', { span2: true, textarea: true })}
                   {f(t('Thông Tin Ngân Hàng Chính (MAIN BANK)', 'Main Bank Info'), 'main_bank')}
                   {f(t('Phát hành Cổ Phiếu (IPO)', 'IPO Info'), 'ipo_info')}
+                  {f(t('Ghi Chú (Địa chỉ sáp nhập, điều khoản giao hàng...)', 'Notes (Merged address, lead time...)'), 'notes', { span2: true, textarea: true })}
                 </div>
               </div>
 
@@ -591,10 +630,13 @@ export default function SupplierDirectoryPanel({ user, onToast, onCreatePo }: Pr
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {f(t('Email/Fax Nhận Đơn (RECEIPT OF ORDER)', 'Receipt of Order (Email/Fax)'), 'receipt_of_order', { span2: true })}
+                    {f(t('Kênh Đặt Hàng (mail / zalo)', 'Order Channel'), 'order_channel', { placeholder: 'mail / zalo' })}
+                    {f(t('Yêu Cầu HSD (PRODUCT expiration date)', 'Product Expiration Requirement'), 'shelf_life_req', { placeholder: 'Không thời hạn / 80% / 85%' })}
                     {f(t('Phân Phối / Giao Hàng (DELIVERY)', 'Delivery Terms'), 'delivery_terms')}
                     {f(t('Điều Khoản TT (PAYMENT TERM)', 'Payment Term'), 'payment_terms', { placeholder: 'VD: 50_50, NET30' })}
                     {f(t('Hình Thức TT (PAYMENT MODE)', 'Payment Mode'), 'payment_mode')}
-                    {f(t('Số Hợp Đồng (Contract No.)', 'Contract No.'), 'contract_no')}
+                    {f(t('Số Hợp Đồng (CONTRACT CODE)', 'Contract Code'), 'contract_no')}
+                    {f(t('Ngày Ký HĐ (SIGNED DATE)', 'Contract Signed Date'), 'contract_signed_date', { placeholder: 'DD/MM/YYYY' })}
                   </div>
                 </div>
 
