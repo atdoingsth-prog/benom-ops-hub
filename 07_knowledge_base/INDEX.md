@@ -30,6 +30,7 @@ status: active
 | `CS-010` | Thêm bảng DB / Audit entity mới nhưng quên cập nhật Backup, System Status & Filter UI | High | `app/server/index.mjs`, `AuditLogModal.tsx`, `BackupHealthModal.tsx` | [CS-010-backup-and-audit-schema-drift.md](./incidents/CS-010-backup-and-audit-schema-drift.md) |
 | `CS-011` | KPI Tổng Quan lệch Báo cáo 3PL POS do đọc từ bảng `orders` thay vì `delivery_tracking` & lỗi sync `fee = 0` | Medium | `app/server/index.mjs`, `DashboardView.tsx`, `DeliveryTrackingView.tsx` | [CS-011-dashboard-vs-3pl-report-kpi-drift.md](./incidents/CS-011-dashboard-vs-3pl-report-kpi-drift.md) |
 | `CS-012` | Double-fetch mount ở Aging/3PL, trùng mã `SUP-*` khi import NCC & tải dư payload FIFO | High | `app/server/index.mjs`, `AgingStockPanel.tsx`, `SupplierDirectoryPanel.tsx`, `DeliveryTrackingView.tsx` | [CS-012-aging-double-fetch-and-supplier-import-collision.md](./incidents/CS-012-aging-double-fetch-and-supplier-import-collision.md) |
+| `CS-013` | Upload CSV 9005/3001/POS chậm > 60s, thiếu `clearServerCache()` ở 3PL, double-fetch ở `SalesView`/`SalesPerformancePanel` | High | `db.mjs`, `warehouse.mjs`, `delivery3pl.mjs`, `sales.mjs`, `csvPrecompact.ts`, `SalesView.tsx` | [CS-013-csv-upload-bulk-and-sales-perf-audit.md](./incidents/CS-013-csv-upload-bulk-and-sales-perf-audit.md) |
 
 ---
 

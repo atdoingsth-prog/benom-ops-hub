@@ -2,7 +2,7 @@ import { Router } from 'express';
 import fs from 'node:fs';
 import readline from 'node:readline';
 import * as XLSX from 'xlsx';
-import { dbAll, dbBatch, dbGet, dbRun } from '../db.mjs';
+import { dbAll, dbBatch, dbBulkWrite, dbGet, dbRun } from '../db.mjs';
 import { requireAnyPerm, requirePerm } from '../auth.mjs';
 import { getServerCache, setServerCache } from '../lib/cache.mjs';
 import {
@@ -239,7 +239,7 @@ async function buildDeliveryReport(monthFilter) {
 
 async function parseTransactionDetailCsvStream(filePath) {
   const rl = readline.createInterface({
-    input: fs.createReadStream(filePath, { encoding: 'utf8', highWaterMark: 64 * 1024 }),
+    input: fs.createReadStream(filePath, { encoding: 'utf8', highWaterMark: 128 * 1024 }),
     crlfDelay: Infinity,
   });
   let lineNo = 0;
@@ -271,31 +271,30 @@ async function parseTransactionDetailCsvStream(filePath) {
     const div = (cols[iDiv] || '').trim();
     if (!slipNo || div === 'Delete') continue;
 
-    const isoDay = parseSalesDayToIso(cols[iDay]);
-    const month = isoDay ? isoDay.slice(0, 7) : '';
-    const store = (cols[iStore] || '3001').trim();
-    const l1 = (cols[iL1] || '').trim();
-    const name = (cols[iName] || '').trim();
-    const qty = num(cols[iQty]);
-    const amtExcl = num(cols[iExcl]);
-    const amtIncl = num(cols[iIncl]);
-
     let cur = slipMap.get(slipNo);
     if (!cur) {
+      const isoDay = parseSalesDayToIso(cols[iDay]);
       cur = {
         slip_no: slipNo,
-        sales_month: month,
+        sales_month: isoDay ? isoDay.slice(0, 7) : '',
         sales_day: isoDay,
-        store_code: store,
+        store_code: (cols[iStore] || '3001').trim(),
         delivery_cust_pay: 0,
         install_cust_pay: 0,
         net_sales_excl_tax: 0,
         gross_sales_incl_tax: 0,
         has_furniture: 0,
         items: [],
+        extraItems: 0,
       };
       slipMap.set(slipNo, cur);
     }
+
+    const l1 = (cols[iL1] || '').trim();
+    const name = (cols[iName] || '').trim();
+    const qty = num(cols[iQty]);
+    const amtExcl = num(cols[iExcl]);
+    const amtIncl = num(cols[iIncl]);
 
     cur.net_sales_excl_tax += amtExcl;
     cur.gross_sales_incl_tax += amtIncl;
@@ -308,14 +307,15 @@ async function parseTransactionDetailCsvStream(filePath) {
         cur.install_cust_pay += amtIncl;
       }
     } else if (name && qty !== 0) {
-      cur.items.push(`${name} (x${qty})`);
+      if (cur.items.length < 4) cur.items.push(`${name} (x${qty})`);
+      else cur.extraItems++;
     }
   }
 
   if (lineNo < 2) throw new Error('File transaction_detail CSV trống');
   return Array.from(slipMap.values()).map(s => ({
     ...s,
-    items_summary: s.items.slice(0, 4).join(', ') + (s.items.length > 4 ? ` (+${s.items.length - 4})` : ''),
+    items_summary: s.items.join(', ') + (s.extraItems > 0 ? ` (+${s.extraItems})` : ''),
   }));
 }
 
@@ -476,40 +476,25 @@ delivery3plRouter.post('/api/delivery-tracking/upload-pos', requirePerm('deliver
   try {
     const slips = await parseTransactionDetailCsvStream(filePath);
     const monthsFound = new Set();
-    const posSql = `INSERT OR REPLACE INTO pos_slips (slip_no,sales_month,sales_day,store_code,delivery_cust_pay,install_cust_pay,net_sales_excl_tax,gross_sales_incl_tax,has_furniture,items_summary) VALUES (?,?,?,?,?,?,?,?,?,?)`;
-
-    for (let i = 0; i < slips.length; i += 100) {
-      const chunk = slips.slice(i, i + 100).map(s => {
-        if (s.sales_month) monthsFound.add(s.sales_month);
-        return {
-          sql: posSql,
-          args: [s.slip_no, s.sales_month, s.sales_day, s.store_code, s.delivery_cust_pay, s.install_cust_pay, s.net_sales_excl_tax, s.gross_sales_incl_tax, s.has_furniture, s.items_summary],
-        };
-      });
-      await dbBatch(chunk);
-    }
+    const posCols = ['slip_no', 'sales_month', 'sales_day', 'store_code', 'delivery_cust_pay', 'install_cust_pay', 'net_sales_excl_tax', 'gross_sales_incl_tax', 'has_furniture', 'items_summary'];
+    const posRows = slips.map(s => {
+      if (s.sales_month) monthsFound.add(s.sales_month);
+      return [s.slip_no, s.sales_month, s.sales_day, s.store_code, s.delivery_cust_pay, s.install_cust_pay, s.net_sales_excl_tax, s.gross_sales_incl_tax, s.has_furniture, s.items_summary];
+    });
+    await dbBulkWrite('pos_slips', posCols, posRows, { mode: 'INSERT OR REPLACE' });
 
     const deliverySlips = slips.filter(s => s.delivery_cust_pay !== 0 || s.install_cust_pay !== 0);
-    const trackSql = `
-      INSERT INTO delivery_tracking (slip_no,sales_month,sales_day,store_code,delivery_cust_pay,install_cust_pay,net_sales_excl_tax,items_summary)
-      VALUES (?,?,?,?,?,?,?,?)
-      ON CONFLICT(slip_no) DO UPDATE SET
-        sales_month=excluded.sales_month,
-        sales_day=excluded.sales_day,
-        delivery_cust_pay=excluded.delivery_cust_pay,
-        install_cust_pay=excluded.install_cust_pay,
-        net_sales_excl_tax=excluded.net_sales_excl_tax,
-        items_summary=excluded.items_summary,
-        updated_at=datetime('now', '+7 hours')
-    `;
-    for (let i = 0; i < deliverySlips.length; i += 100) {
-      const chunk = deliverySlips.slice(i, i + 100).map(s => ({
-        sql: trackSql,
-        args: [s.slip_no, s.sales_month, s.sales_day, s.store_code, s.delivery_cust_pay, s.install_cust_pay, s.net_sales_excl_tax, s.items_summary],
-      }));
-      await dbBatch(chunk);
-    }
+    const trackCols = ['slip_no', 'sales_month', 'sales_day', 'store_code', 'delivery_cust_pay', 'install_cust_pay', 'net_sales_excl_tax', 'items_summary'];
+    await dbBulkWrite(
+      'delivery_tracking',
+      trackCols,
+      deliverySlips.map(s => [s.slip_no, s.sales_month, s.sales_day, s.store_code, s.delivery_cust_pay, s.install_cust_pay, s.net_sales_excl_tax, s.items_summary]),
+      {
+        conflictSuffix: `ON CONFLICT(slip_no) DO UPDATE SET sales_month=excluded.sales_month, sales_day=excluded.sales_day, delivery_cust_pay=excluded.delivery_cust_pay, install_cust_pay=excluded.install_cust_pay, net_sales_excl_tax=excluded.net_sales_excl_tax, items_summary=excluded.items_summary, updated_at=datetime('now', '+7 hours')`,
+      }
+    );
 
+    clearServerCache();
     const sortedMonths = Array.from(monthsFound).sort();
     await logAudit(req, 'UPLOAD_POS_CSV', '3PL', sortedMonths.join(',') || 'POS', `Nạp POS CSV: ${slips.length} hóa đơn (${deliverySlips.length} đơn có giao/lắp)`);
     res.json({

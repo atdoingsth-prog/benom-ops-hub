@@ -20,6 +20,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
   const { t, pName } = useI18n();
   const canOpenWarehouse = canDo(user, 'warehouse', 'view');
   const canUploadErp = canDo(user, 'warehouse', 'approve');
+  const canOpenMerchandise = canDo(user, 'merchandise', 'view');
   const canOpenSales = canDo(user, 'sales', 'view');
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -111,7 +112,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
         </div>
         {canOpenWarehouse && (
           <button
-            onClick={() => onNavigate('warehouse')}
+            onClick={() => onNavigate('warehouse', { subTab: canUploadErp ? 'erp' : 'wh9005' })}
             className="self-start sm:self-auto px-3.5 py-2 rounded-lg bg-[#3B281A] text-[#F8F4EC] text-xs font-semibold hover:bg-[#563C28] cursor-pointer"
           >
             {canUploadErp ? t('+ Nạp file ERP CSV / Toàn Nhất mới', '+ Import ERP CSV / Warehouse Slips') : t('Mở Kho Vận & ERP', 'Open Warehouse & ERP')}
@@ -155,7 +156,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
 
         <button
           type="button"
-          onClick={() => onNavigate('warehouse', { subTab: 'slips' })}
+          onClick={() => onNavigate('warehouse', { subTab: 'wh9005', wh9005Sub: 'stock' })}
           className={`text-left bg-white rounded-xl p-4 border shadow-xs hover:border-[#3B281A]/40 transition-colors cursor-pointer ${isOverCap ? 'border-[#9A2B26]' : 'border-[#E6DDD1]'}`}
         >
           <div className="flex items-center justify-between text-xs text-[#6e5543] font-medium">
@@ -510,15 +511,17 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                 <ArrowRightLeft className="w-5 h-5 text-[#224B85]" />
                 <h2 className="font-bold text-[#3B281A] text-sm">{t('Đề Xuất Châm Hàng 9005 → 3001', 'Store Replenishment 9005 → 3001')} ({replenishAlerts.length} SKU)</h2>
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => onNavigate('merchandise', { subTab: 'planning' })}
-                  className="text-[11px] px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-300 text-amber-900 font-semibold hover:bg-amber-100 inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <PackagePlus className="w-3 h-3" /> {t('Đặt hàng NCC →', 'Order PO →')}
-                </button>
-              </div>
+              {canOpenMerchandise && (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('merchandise', { subTab: 'planning' })}
+                    className="text-[11px] px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-300 text-amber-900 font-semibold hover:bg-amber-100 inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <PackagePlus className="w-3 h-3" /> {t('Đặt hàng NCC →', 'Order PO →')}
+                  </button>
+                </div>
+              )}
             </div>
             {replenishAlerts.length === 0 ? (
               <div className="text-xs text-[#234E36] py-2">{t('Tồn kho các mã bán chạy tại Store 3001 đang ổn định.', 'Best-seller stock levels at Store 3001 are healthy.')}</div>
@@ -570,22 +573,24 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => onNavigate('merchandise', { subTab: 'planning' })}
-            className="px-3.5 py-2 rounded-lg bg-[#3B281A] text-white text-xs font-semibold hover:bg-[#563C28] inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <PackagePlus className="w-3.5 h-3.5" /> {t('Mở Kế hoạch Tồn an toàn →', 'Open Safety Stock Plan →')}
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('merchandise', { subTab: 'orders' })}
-            className="px-3.5 py-2 rounded-lg bg-[#FAF7F2] border border-[#D6BCA5] text-[#3B281A] text-xs font-semibold hover:bg-[#EFE7DC] inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <ShoppingBag className="w-3.5 h-3.5" /> {t('Quản lý Đơn Đặt Hàng (PO) →', 'Manage Purchase Orders →')}
-          </button>
-        </div>
+        {canOpenMerchandise && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => onNavigate('merchandise', { subTab: 'planning' })}
+              className="px-3.5 py-2 rounded-lg bg-[#3B281A] text-white text-xs font-semibold hover:bg-[#563C28] inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <PackagePlus className="w-3.5 h-3.5" /> {t('Mở Kế hoạch Tồn an toàn →', 'Open Safety Stock Plan →')}
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('merchandise', { subTab: 'orders' })}
+              className="px-3.5 py-2 rounded-lg bg-[#FAF7F2] border border-[#D6BCA5] text-[#3B281A] text-xs font-semibold hover:bg-[#EFE7DC] inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <ShoppingBag className="w-3.5 h-3.5" /> {t('Quản lý Đơn Đặt Hàng (PO) →', 'Manage Purchase Orders →')}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Moved to Sales & Insight: Compact Executive Gateway for Best-Sellers, Slow-Moving & Margin Analytics */}

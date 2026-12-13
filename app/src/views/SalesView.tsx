@@ -150,7 +150,7 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
   const [perfInitialView, setPerfInitialView] = useState<SalesPerfViewMode | undefined>(undefined);
   const [perfIntentNonce, setPerfIntentNonce] = useState(0);
   const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [searchQ, setSearchQ] = useState('');
   const [outcomeFilter, setOutcomeFilter] = useState('ALL');
   const [followupFilter, setFollowupFilter] = useState('ALL');
@@ -180,8 +180,10 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
   };
 
   useEffect(() => {
-    load();
-  }, []);
+    if (subTab === 'insight' && !data) {
+      load();
+    }
+  }, [subTab]);
 
   // Handle cross-module deep-links from Dashboard (`subTab: 'performance'`) or Dispatch (`openInvoice`)
   useEffect(() => {
@@ -396,7 +398,7 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
       <div className="inline-flex flex-wrap rounded-xl bg-white border border-[#E6DDD1] p-1 gap-1">
         {[
           { id: 'performance', icon: TrendingUp, label: t('Phân tích Bán hàng, Giá & Lợi nhuận', 'Sales, Price & Margin Analytics') },
-          { id: 'insight', icon: Users, label: t(`Customer Insight 5W+1H (${stats.total_tracked})`, `Customer Insight 5W+1H (${stats.total_tracked})`) },
+          { id: 'insight', icon: Users, label: `${t('Customer Insight 5W+1H', 'Customer Insight 5W+1H')}${data ? ` (${stats.total_tracked})` : ''}` },
         ].map(tb => {
           const Icon = tb.icon;
           const active = subTab === tb.id;
@@ -429,8 +431,13 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
         </Suspense>
       )}
 
-      {/* KPI Strip (Customer Insight tabs only) */}
-      {subTab !== 'performance' && (
+      {/* KPI Strip + Unified Workspace (Customer Insight tab only) */}
+      {subTab === 'insight' && loading && !data && (
+        <div className="bg-white rounded-xl border border-[#E6DDD1] p-8 text-center text-xs text-[#6e5543]">
+          {t('Đang tải dữ liệu Customer Insight 5W+1H...', 'Loading 5W+1H Customer Insight...')}
+        </div>
+      )}
+      {subTab !== 'performance' && !(loading && !data) && (
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="bg-white rounded-xl p-4 border border-[#E6DDD1]">
           <div className="text-[11px] font-medium text-[#6e5543]">{t('Độ phủ Insight Hành trình', 'Insight Coverage')}</div>

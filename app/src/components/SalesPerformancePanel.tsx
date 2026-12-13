@@ -125,7 +125,6 @@ export default function SalesPerformancePanel({ user, onToast, onNavigate, initi
       .then((res: any) => {
         if (!active) return;
         setData(res);
-        if (!period && res?.period) setPeriod(res.period);
       })
       .catch((e: any) => {
         if (active) onToast(e.message, 'err');

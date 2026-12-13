@@ -126,12 +126,14 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
     if (!file) return;
     setUploading(true);
     try {
-      const res = await apiUpload('/api/delivery-tracking/upload-pos', file);
+      const { precompactPosTransactionCsv } = await import('../lib/csvPrecompact');
+      const prep = await precompactPosTransactionCsv(file);
+      const res = await apiUpload('/api/delivery-tracking/upload-pos', prep.file);
       const uploadedMonths: string[] = Array.isArray(res.months) ? [...res.months].sort() : [];
       const targetMonth = uploadedMonths.length ? uploadedMonths[uploadedMonths.length - 1] : 'LATEST';
       onToast(`Đã nạp ${res.total_pos_slips} hóa đơn POS (${targetMonth !== 'LATEST' ? fmtMonth(targetMonth) : 'mới nhất'}) • Tự động tách ${res.auto_tracked_delivery_slips} đơn có phí giao/lắp!`);
       setMonth(targetMonth);
-      await load(targetMonth);
+      await load(targetMonth, true);
     } catch (err: any) {
       onToast(err.message, 'err');
     } finally {

@@ -127,8 +127,12 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
     if (!file) return;
     setErpUploading(true);
     try {
-      const res = await apiUpload('/api/erp/upload', file);
+      const { precompactErpCsv } = await import('../lib/csvPrecompact');
+      const prep = await precompactErpCsv(file);
+      const url = prep.rawLines > 0 ? `/api/erp/upload?raw_lines=${prep.rawLines}` : '/api/erp/upload';
+      const res = await apiUpload(url, prep.file);
       setErpResult(res);
+      setWh9005Meta(null);
       onToast(t(`Đã nạp ${res.imported_skus} SKU benom cho Store ${res.store_code} (${res.target_month})!`, `Imported ${res.imported_skus} benom SKUs for Store ${res.store_code} (${res.target_month})!`));
     } catch (e: any) {
       onToast(e.message, 'err');
@@ -442,7 +446,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
                 {erpUploading ? t('Đang xử lý & lọc SKU benom...', 'Processing & filtering benom SKUs...') : t('Nhấn để chọn file InventoryPLU_*.csv', 'Click to select InventoryPLU_*.csv')}
               </div>
               <div className="text-xs text-[#6e5543] mt-1">{t('Hỗ trợ file dung lượng lớn (tối đa 150 MB — đọc stream chống tràn RAM)', 'Supports large CSV files (up to 150 MB — streamed parser)')}</div>
-              <input type="file" accept=".csv" className="hidden" onChange={e => handleErpFile(e.target.files?.[0])} />
+              <input type="file" accept=".csv" className="hidden" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; handleErpFile(f); }} />
             </label>
           ) : (
             <div className="p-5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">

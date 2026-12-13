@@ -63,6 +63,47 @@ export async function dbBatch(statements) {
   return getClient().batch(statements, 'write');
 }
 
+/**
+ * High-throughput multi-row bulk writer optimized for Turso Cloud HTTPS & Local SQLite.
+ * Packs up to `rowsPerStmt` (~400 rows / <=10,000 bind params) per SQL INSERT and up to `stmtsPerBatch` (4)
+ * statements per single `dbBatch()` transaction (~1,600 rows per network round-trip).
+ */
+export async function dbBulkWrite(table, columns, rows, opts = {}) {
+  if (!rows || rows.length === 0) return 0;
+  const colCount = columns.length;
+  const mode = opts.mode || 'INSERT';
+  const conflictSuffix = opts.conflictSuffix ? ` ${opts.conflictSuffix.trim()}` : '';
+  const maxParamsPerStmt = Math.max(colCount, Number(opts.maxParamsPerStmt) || 10000);
+  const rowsPerStmt = Math.max(1, Math.min(400, Math.floor(maxParamsPerStmt / colCount)));
+  const stmtsPerBatch = Math.max(1, Number(opts.stmtsPerBatch) || 4);
+  const rowPlaceholder = `(${columns.map(() => '?').join(',')})`;
+  const colList = columns.join(',');
+
+  const stmts = [];
+  for (let i = 0; i < rows.length; i += rowsPerStmt) {
+    const slice = rows.slice(i, i + rowsPerStmt);
+    const valuesSql = Array.from({ length: slice.length }, () => rowPlaceholder).join(',');
+    const args = [];
+    for (const r of slice) {
+      for (let c = 0; c < colCount; c++) args.push(r[c] !== undefined ? r[c] : null);
+    }
+    stmts.push({
+      sql: `${mode} INTO ${table} (${colList}) VALUES ${valuesSql}${conflictSuffix}`,
+      args,
+    });
+  }
+
+  for (let i = 0; i < stmts.length; i += stmtsPerBatch) {
+    const chunk = stmts.slice(i, i + stmtsPerBatch);
+    if (chunk.length === 1) {
+      await dbRun(chunk[0].sql, chunk[0].args);
+    } else {
+      await dbBatch(chunk);
+    }
+  }
+  return rows.length;
+}
+
 const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -760,6 +801,8 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_pos_weekly_week ON pos_weekly_sales(store_code, week_key)`,
   `CREATE INDEX IF NOT EXISTS idx_pos_weekly_bc ON pos_weekly_sales(barcode)`,
   `CREATE INDEX IF NOT EXISTS idx_pos_weekly_month ON pos_weekly_sales(sales_month)`,
+  `CREATE INDEX IF NOT EXISTS idx_pos_slips_month ON pos_slips(sales_month, sales_day DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_erp_store_month ON erp_snapshots(store_code, target_month)`,
 ];
 
 const SCHEMA_VERSION = '2026-12-13-v2';

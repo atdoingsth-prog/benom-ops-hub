@@ -1,9 +1,10 @@
 import { Router } from 'express';
 import * as XLSX from 'xlsx';
-import { dbAll, dbBatch, dbGet, dbRun } from '../db.mjs';
+import { dbAll, dbBulkWrite, dbGet, dbRun } from '../db.mjs';
 import { requirePerm } from '../auth.mjs';
 import { getServerCache, setServerCache } from '../lib/cache.mjs';
 import {
+  batchQueryByIds,
   clearServerCache,
   getVnIsoDate,
   logAudit,
@@ -383,13 +384,13 @@ async function buildHydratedInsightsDataset() {
   const orderItemsMap = new Map();
 
   if (invoices.length > 0) {
-    const ph = invoices.map(() => '?').join(',');
     const [orders, posSlips, dtRows, handovers] = await Promise.all([
-      dbAll(`SELECT id, invoice_no, order_date, delivery_date, customer_name, customer_phone, address, carrier, source_warehouse, pic_sales, channel, status, require_install, ktv1_name, ktv2_name FROM orders WHERE invoice_no IN (${ph})`, invoices),
-      dbAll(`SELECT slip_no, sales_month, sales_day, net_sales_excl_tax, gross_sales_incl_tax, items_summary FROM pos_slips WHERE slip_no IN (${ph})`, invoices),
-      dbAll(`SELECT slip_no, fee_3pl, area, carrier_3pl, delivery_cust_pay, install_cust_pay FROM delivery_tracking WHERE slip_no IN (${ph})`, invoices),
-      dbAll(`SELECT id, doc_no, doc_type, invoice_no, handover_date, csat_rating, csat_comment, status FROM handovers WHERE invoice_no IN (${ph}) ORDER BY id DESC`, invoices),
+      batchQueryByIds(`SELECT id, invoice_no, order_date, delivery_date, customer_name, customer_phone, address, carrier, source_warehouse, pic_sales, channel, status, require_install, ktv1_name, ktv2_name FROM orders WHERE invoice_no IN`, invoices),
+      batchQueryByIds(`SELECT slip_no, sales_month, sales_day, net_sales_excl_tax, gross_sales_incl_tax, items_summary FROM pos_slips WHERE slip_no IN`, invoices),
+      batchQueryByIds(`SELECT slip_no, fee_3pl, area, carrier_3pl, delivery_cust_pay, install_cust_pay FROM delivery_tracking WHERE slip_no IN`, invoices),
+      batchQueryByIds(`SELECT id, doc_no, doc_type, invoice_no, handover_date, csat_rating, csat_comment, status FROM handovers WHERE invoice_no IN`, invoices),
     ]);
+    handovers.sort((a, b) => Number(b.id) - Number(a.id));
 
     for (const o of orders) orderMap.set(o.invoice_no, o);
     for (const p of posSlips) posMap.set(p.slip_no, p);
@@ -400,8 +401,7 @@ async function buildHydratedInsightsDataset() {
 
     const orderIds = orders.map(o => o.id).filter(Boolean);
     if (orderIds.length > 0) {
-      const idPh = orderIds.map(() => '?').join(',');
-      const oItems = await dbAll(`SELECT order_id, barcode, product_name, qty FROM order_items WHERE order_id IN (${idPh})`, orderIds);
+      const oItems = await batchQueryByIds(`SELECT order_id, barcode, product_name, qty FROM order_items WHERE order_id IN`, orderIds);
       for (const it of oItems) {
         const arr = orderItemsMap.get(it.order_id) || [];
         arr.push(it);
@@ -771,26 +771,17 @@ salesRouter.post('/api/sales/insights/import-csv', requirePerm('sales', 'export'
   }
   const actor = req.user?.full_name || req.user?.email || '';
   const invs = parsed.map(p => p.invoice_no);
-  const ph = invs.map(() => '?').join(',');
   const [ordDates, posDates, existingRows] = await Promise.all([
-    dbAll(`SELECT invoice_no, delivery_date, order_date, address FROM orders WHERE invoice_no IN (${ph})`, invs),
-    dbAll(`SELECT slip_no, sales_day FROM pos_slips WHERE slip_no IN (${ph})`, invs),
-    dbAll(`SELECT invoice_no FROM customer_insights WHERE invoice_no IN (${ph})`, invs),
+    batchQueryByIds(`SELECT invoice_no, delivery_date, order_date, address FROM orders WHERE invoice_no IN`, invs),
+    batchQueryByIds(`SELECT slip_no, sales_day FROM pos_slips WHERE slip_no IN`, invs),
+    batchQueryByIds(`SELECT invoice_no FROM customer_insights WHERE invoice_no IN`, invs),
   ]);
   const ordMap = new Map(ordDates.map(o => [o.invoice_no, o]));
   const posMap = new Map(posDates.map(p => [p.slip_no, p]));
   const existingSet = new Set(existingRows.map(e => e.invoice_no));
 
-  const sql = `
-    INSERT INTO customer_insights (invoice_no, ${CI_FIELDS.join(',')}, updated_at)
-    VALUES (?, ${CI_FIELDS.map(() => '?').join(',')}, datetime('now', '+7 hours'))
-    ON CONFLICT(invoice_no) DO UPDATE SET
-      ${CI_FIELDS.map(f => `${f}=excluded.${f}`).join(', ')},
-      updated_at=datetime('now', '+7 hours')
-  `;
-
   let inserted = 0, updated = 0;
-  const stmts = parsed.map(p => {
+  const rows = parsed.map(p => {
     const o = ordMap.get(p.invoice_no);
     const ps = posMap.get(p.invoice_no);
     const row = {
@@ -801,12 +792,12 @@ salesRouter.post('/api/sales/insights/import-csv', requirePerm('sales', 'export'
     };
     if (existingSet.has(p.invoice_no)) updated++;
     else inserted++;
-    return { sql, args: [p.invoice_no, ...CI_FIELDS.map(f => row[f] ?? '')] };
+    return [p.invoice_no, ...CI_FIELDS.map(f => row[f] ?? '')];
   });
 
-  for (let i = 0; i < stmts.length; i += 100) {
-    await dbBatch(stmts.slice(i, i + 100));
-  }
+  await dbBulkWrite('customer_insights', ['invoice_no', ...CI_FIELDS], rows, {
+    conflictSuffix: `ON CONFLICT(invoice_no) DO UPDATE SET ${CI_FIELDS.map(f => `${f}=excluded.${f}`).join(', ')}, updated_at=datetime('now', '+7 hours')`,
+  });
   clearServerCache();
   await logAudit(req, 'IMPORT_CUSTOMER_INSIGHTS_CSV', 'CUSTOMER_INSIGHT', 'CSV', `Nạp CSV Customer Insight 5W+1H: thêm ${inserted}, cập nhật ${updated} đơn`);
   res.json({ ok: true, total: parsed.length, inserted, updated });

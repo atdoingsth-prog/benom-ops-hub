@@ -2,7 +2,7 @@ import { Router } from 'express';
 import fs from 'node:fs';
 import readline from 'node:readline';
 import * as XLSX from 'xlsx';
-import { dbAll, dbBatch, dbGet, dbRun } from '../db.mjs';
+import { dbAll, dbBatch, dbBulkWrite, dbGet, dbRun } from '../db.mjs';
 import { requirePerm } from '../auth.mjs';
 import { getServerCache, setServerCache } from '../lib/cache.mjs';
 import { isMailerConfigured, sendTransactionalEmail } from '../mailer.mjs';
@@ -575,37 +575,32 @@ warehouseRouter.post('/api/slips/:id/send-email', requirePerm('warehouse', 'upda
 }));
 
 // ─── ERP STREAMING CSV UPLOAD & TOÀN NHẤT 3-WAY RECONCILE ─────
+const ERP_COLS = [
+  'target_month', 'store_code', 'barcode', 'product_name', 'supplier_code',
+  'open_qty', 'income_qty', 'sales_qty', 'sales_amt', 'cogs', 'movement_qty',
+  'return_qty', 'adj_qty', 'close_qty', 'close_cst', 'loss_qty',
+  'category_code', 'layer1', 'layer2', 'layer3', 'layer4',
+];
+
 warehouseRouter.post('/api/erp/upload', requirePerm('warehouse', 'approve'), uploadDisk.single('file'), wrap(async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'Chưa chọn file CSV' });
   const filePath = req.file.path;
-  const insertSql = `INSERT INTO erp_snapshots (target_month,store_code,barcode,product_name,supplier_code,open_qty,income_qty,sales_qty,sales_amt,cogs,movement_qty,return_qty,adj_qty,close_qty,close_cst,loss_qty,category_code,layer1,layer2,layer3,layer4) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`;
   const stripZ = (v) => { const s = String(v || '').trim(); return s ? s.replace(/^0+/, '') || '0' : ''; };
 
   try {
     const rl = readline.createInterface({
-      input: fs.createReadStream(filePath, { encoding: 'utf8', highWaterMark: 64 * 1024 }),
+      input: fs.createReadStream(filePath, { encoding: 'utf8', highWaterMark: 128 * 1024 }),
       crlfDelay: Infinity,
     });
 
     let lineNo = 0;
     let idx = null;
+    let minRequiredCols = 0;
     let detectedMonth = '';
     let detectedStore = '';
-    let deletedOld = false;
-    let importedCount = 0;
     let totalRawLines = 0;
-    let batch = [];
-
-    const flushBatch = async () => {
-      if (batch.length === 0) return;
-      if (!deletedOld && detectedMonth && detectedStore) {
-        await dbRun(`DELETE FROM erp_snapshots WHERE target_month = ? AND store_code = ?`, [detectedMonth, detectedStore]);
-        deletedOld = true;
-      }
-      await dbBatch(batch.map(args => ({ sql: insertSql, args })));
-      importedCount += batch.length;
-      batch = [];
-    };
+    const activeRows = [];
+    const distinctPairs = new Map();
 
     for await (const rawLine of rl) {
       lineNo++;
@@ -618,12 +613,13 @@ warehouseRouter.post('/api/erp/upload', requirePerm('warehouse', 'approve'), upl
           rl.close();
           return res.status(400).json({ error: 'File không đúng chuẩn 69 cột ERP Kohnan (thiếu Barcode / Close Qty)' });
         }
+        minRequiredCols = Math.max(idx['Barcode'], idx['Close Qty']) + 1;
         continue;
       }
       if (!rawLine) continue;
       totalRawLines++;
       const r = fastCsvLine(rawLine);
-      if (r.length < 25) continue;
+      if (r.length < minRequiredCols) continue;
       const oq = num(r[idx['Open Qty']]), iq = num(r[idx['Income Qty']]), sq = num(r[idx['Sales Qty']]),
             sa = num(r[idx['Sales Amt']]), cq = num(r[idx['Close Qty']]), mq = num(r[idx['Movement Qty']]);
       if (oq === 0 && iq === 0 && sq === 0 && sa === 0 && cq === 0 && mq === 0) continue;
@@ -632,6 +628,10 @@ warehouseRouter.post('/api/erp/upload', requirePerm('warehouse', 'approve'), upl
       const rowStore = (r[idx['Store Code']] || detectedStore).trim();
       if (!detectedMonth && rowMonth) detectedMonth = rowMonth;
       if (!detectedStore && rowStore) detectedStore = rowStore;
+      if (rowMonth && rowStore) {
+        const pk = `${rowMonth}:${rowStore}`;
+        if (!distinctPairs.has(pk)) distinctPairs.set(pk, [rowMonth, rowStore]);
+      }
 
       const catCode = idx['Category Code'] !== undefined ? String(r[idx['Category Code']] || '').trim() : '';
       const l1 = idx['Layer1'] !== undefined ? stripZ(r[idx['Layer1']]) : (catCode.length >= 4 ? stripZ(catCode.slice(2, 4)) : '');
@@ -639,7 +639,7 @@ warehouseRouter.post('/api/erp/upload', requirePerm('warehouse', 'approve'), upl
       const l3 = idx['Layer3'] !== undefined ? stripZ(r[idx['Layer3']]) : (catCode.length >= 8 ? stripZ(catCode.slice(6, 8)) : '');
       const l4 = idx['Layer4'] !== undefined ? stripZ(r[idx['Layer4']]) : (catCode.length >= 10 ? stripZ(catCode.slice(8, 10)) : '');
 
-      batch.push([
+      activeRows.push([
         rowMonth,
         rowStore,
         (r[idx['Barcode']] || '').trim(),
@@ -649,22 +649,29 @@ warehouseRouter.post('/api/erp/upload', requirePerm('warehouse', 'approve'), upl
         num(r[idx['Adj Qty']]), cq, num(r[idx['Close Cst']]), num(r[idx['Loss Qty']]),
         catCode, l1, l2, l3, l4,
       ]);
-
-      if (batch.length >= 100) {
-        await flushBatch();
-      }
     }
 
     if (lineNo < 2) {
       return res.status(400).json({ error: 'File CSV trống' });
     }
-    await flushBatch();
+
+    if (distinctPairs.size > 0) {
+      await dbBatch(
+        Array.from(distinctPairs.values()).map(([m, s]) => ({
+          sql: `DELETE FROM erp_snapshots WHERE target_month = ? AND store_code = ?`,
+          args: [m, s],
+        }))
+      );
+    }
+    await dbBulkWrite('erp_snapshots', ERP_COLS, activeRows);
     clearServerCache();
 
+    const importedCount = activeRows.length;
+    const reportedRawLines = Math.max(totalRawLines, Number(req.query.raw_lines) || 0);
     if (detectedMonth && detectedStore) {
-      await logAudit(req, 'UPLOAD_ERP_CSV', 'ERP', `${detectedStore}-${detectedMonth}`, `Nạp ERP CSV Store ${detectedStore} (${detectedMonth}): ${importedCount} SKU hoạt động / ${totalRawLines} dòng gốc`);
+      await logAudit(req, 'UPLOAD_ERP_CSV', 'ERP', `${detectedStore}-${detectedMonth}`, `Nạp ERP CSV Store ${detectedStore} (${detectedMonth}): ${importedCount} SKU hoạt động / ${reportedRawLines} dòng gốc`);
     }
-    res.json({ ok: true, target_month: detectedMonth, store_code: detectedStore, imported_skus: importedCount, total_raw_lines: totalRawLines });
+    res.json({ ok: true, target_month: detectedMonth, store_code: detectedStore, imported_skus: importedCount, total_raw_lines: reportedRawLines });
   } finally {
     fs.promises.unlink(filePath).catch(() => {});
   }
@@ -1828,36 +1835,24 @@ warehouseRouter.post('/api/warehouse/aging-stock/import', requirePerm('warehouse
         catByKey.set(`${ec.store_code}:${ec.target_month}:${ec.barcode}`, ec);
       }
     }
-    const sql = `
-      INSERT INTO stock_aging_items (
-        report_month, store_code, barcode, product_name, category_code, layer1,
-        close_qty, close_cst, qty_le3, qty_4_6, qty_le6, qty_7_12, qty_13_24, qty_25_36, qty_gt36,
-        amt_le3, amt_4_6, amt_le6, amt_7_12, amt_13_24, amt_25_36, amt_gt36, buckets_json, source
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'imported')
-      ON CONFLICT(report_month, store_code, barcode) DO UPDATE SET
-        product_name=excluded.product_name, category_code=excluded.category_code, layer1=excluded.layer1,
-        close_qty=excluded.close_qty, close_cst=excluded.close_cst,
-        qty_le3=excluded.qty_le3, qty_4_6=excluded.qty_4_6, qty_le6=excluded.qty_le6,
-        qty_7_12=excluded.qty_7_12, qty_13_24=excluded.qty_13_24, qty_25_36=excluded.qty_25_36, qty_gt36=excluded.qty_gt36,
-        amt_le3=excluded.amt_le3, amt_4_6=excluded.amt_4_6, amt_le6=excluded.amt_le6,
-        amt_7_12=excluded.amt_7_12, amt_13_24=excluded.amt_13_24, amt_25_36=excluded.amt_25_36, amt_gt36=excluded.amt_gt36,
-        buckets_json=excluded.buckets_json, source='imported', updated_at=datetime('now', '+7 hours')
-    `;
-    for (let i = 0; i < parsed.length; i += 100) {
-      await dbBatch(parsed.slice(i, i + 100).map(r => {
-        const meta = catByKey.get(`${r.store_code}:${r.report_month}:${r.barcode}`);
-        return {
-          sql,
-          args: [
-            r.report_month, r.store_code, r.barcode, r.product_name,
-            meta?.category_code || '', stripZero(meta?.layer1 || ''),
-            r.close_qty, r.close_cst,
-            r.qty_le3, r.qty_4_6, r.qty_le6, r.qty_7_12, r.qty_13_24, r.qty_25_36, r.qty_gt36,
-            r.amt_le3, r.amt_4_6, r.amt_le6, r.amt_7_12, r.amt_13_24, r.amt_25_36, r.amt_gt36, r.buckets_json,
-          ],
-        };
-      }));
-    }
+    const itemCols = [
+      'report_month', 'store_code', 'barcode', 'product_name', 'category_code', 'layer1',
+      'close_qty', 'close_cst', 'qty_le3', 'qty_4_6', 'qty_le6', 'qty_7_12', 'qty_13_24', 'qty_25_36', 'qty_gt36',
+      'amt_le3', 'amt_4_6', 'amt_le6', 'amt_7_12', 'amt_13_24', 'amt_25_36', 'amt_gt36', 'buckets_json', 'source',
+    ];
+    const itemRows = parsed.map(r => {
+      const meta = catByKey.get(`${r.store_code}:${r.report_month}:${r.barcode}`);
+      return [
+        r.report_month, r.store_code, r.barcode, r.product_name,
+        meta?.category_code || '', stripZero(meta?.layer1 || ''),
+        r.close_qty, r.close_cst,
+        r.qty_le3, r.qty_4_6, r.qty_le6, r.qty_7_12, r.qty_13_24, r.qty_25_36, r.qty_gt36,
+        r.amt_le3, r.amt_4_6, r.amt_le6, r.amt_7_12, r.amt_13_24, r.amt_25_36, r.amt_gt36, r.buckets_json, 'imported',
+      ];
+    });
+    await dbBulkWrite('stock_aging_items', itemCols, itemRows, {
+      conflictSuffix: `ON CONFLICT(report_month, store_code, barcode) DO UPDATE SET product_name=excluded.product_name, category_code=excluded.category_code, layer1=excluded.layer1, close_qty=excluded.close_qty, close_cst=excluded.close_cst, qty_le3=excluded.qty_le3, qty_4_6=excluded.qty_4_6, qty_le6=excluded.qty_le6, qty_7_12=excluded.qty_7_12, qty_13_24=excluded.qty_13_24, qty_25_36=excluded.qty_25_36, qty_gt36=excluded.qty_gt36, amt_le3=excluded.amt_le3, amt_4_6=excluded.amt_4_6, amt_le6=excluded.amt_le6, amt_7_12=excluded.amt_7_12, amt_13_24=excluded.amt_13_24, amt_25_36=excluded.amt_25_36, amt_gt36=excluded.amt_gt36, buckets_json=excluded.buckets_json, source='imported', updated_at=datetime('now', '+7 hours')`,
+    });
     const catAggMap = new Map();
     for (const r of parsed) {
       if (r.close_qty === 0 && r.close_cst === 0) continue;
@@ -1882,32 +1877,31 @@ warehouseRouter.post('/api/warehouse/aging-stock/import', requirePerm('warehouse
       cRow.amt_le3 += r._exact.le3; cRow.amt_4_6 += r._exact.b46; cRow.amt_le6 += r._exact.le3 + r._exact.b46;
       cRow.amt_7_12 += r._exact.b712; cRow.amt_13_24 += r._exact.b1324; cRow.amt_25_36 += r._exact.b2536; cRow.amt_gt36 += r._exact.gt36;
     }
+    const delPairs = [];
     for (const mVal of monthsSet) {
       for (const sVal of storesSet) {
-        await dbRun(`DELETE FROM stock_aging_snapshots WHERE report_month = ? AND store_code = ?`, [mVal, sVal]);
+        delPairs.push({ sql: `DELETE FROM stock_aging_snapshots WHERE report_month = ? AND store_code = ?`, args: [mVal, sVal] });
       }
     }
+    if (delPairs.length > 0) await dbBatch(delPairs);
     const catList = Array.from(catAggMap.values());
-    const catSql = `
-      INSERT INTO stock_aging_snapshots (
-        report_month, store_code, category_code, layer1, layer2, layer3, layer4,
-        close_qty, close_cst, qty_le3, qty_4_6, qty_le6, qty_7_12, qty_13_24, qty_25_36, qty_gt36,
-        amt_le3, amt_4_6, amt_le6, amt_7_12, amt_13_24, amt_25_36, amt_gt36, source
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'imported')
-    `;
-    for (let i = 0; i < catList.length; i += 100) {
-      await dbBatch(catList.slice(i, i + 100).map(c => ({
-        sql: catSql,
-        args: [
-          c.report_month, c.store_code, c.category_code, c.layer1, c.layer2, c.layer3, c.layer4,
-          Math.round(c.close_qty), Math.round(c.close_cst),
-          Math.round(c.qty_le3), Math.round(c.qty_4_6), Math.round(c.qty_le6),
-          Math.round(c.qty_7_12), Math.round(c.qty_13_24), Math.round(c.qty_25_36), Math.round(c.qty_gt36),
-          Math.round(c.amt_le3), Math.round(c.amt_4_6), Math.round(c.amt_le6),
-          Math.round(c.amt_7_12), Math.round(c.amt_13_24), Math.round(c.amt_25_36), Math.round(c.amt_gt36),
-        ],
-      })));
-    }
+    const catCols = [
+      'report_month', 'store_code', 'category_code', 'layer1', 'layer2', 'layer3', 'layer4',
+      'close_qty', 'close_cst', 'qty_le3', 'qty_4_6', 'qty_le6', 'qty_7_12', 'qty_13_24', 'qty_25_36', 'qty_gt36',
+      'amt_le3', 'amt_4_6', 'amt_le6', 'amt_7_12', 'amt_13_24', 'amt_25_36', 'amt_gt36', 'source',
+    ];
+    await dbBulkWrite(
+      'stock_aging_snapshots',
+      catCols,
+      catList.map(c => [
+        c.report_month, c.store_code, c.category_code, c.layer1, c.layer2, c.layer3, c.layer4,
+        Math.round(c.close_qty), Math.round(c.close_cst),
+        Math.round(c.qty_le3), Math.round(c.qty_4_6), Math.round(c.qty_le6),
+        Math.round(c.qty_7_12), Math.round(c.qty_13_24), Math.round(c.qty_25_36), Math.round(c.qty_gt36),
+        Math.round(c.amt_le3), Math.round(c.amt_4_6), Math.round(c.amt_le6),
+        Math.round(c.amt_7_12), Math.round(c.amt_13_24), Math.round(c.amt_25_36), Math.round(c.amt_gt36), 'imported',
+      ])
+    );
     importedRows = parsed.length;
   } else {
     if (!reportMonth) return res.status(400).json({ error: 'Vui lòng chọn tháng báo cáo (YYYYMM) cho sheet Category.' });
@@ -1923,25 +1917,17 @@ warehouseRouter.post('/api/warehouse/aging-stock/import', requirePerm('warehouse
         reportMonth, storeCode, catCode, stripZero(c[2]), stripZero(c[3]), stripZero(c[4]), stripZero(c[5]),
         parseAgingCellNum(c[6]), parseAgingCellNum(c[7]) * 1e6,
         parseAgingCellNum(c[8]), parseAgingCellNum(c[9]), parseAgingCellNum(c[10]), parseAgingCellNum(c[11]), parseAgingCellNum(c[12]),
-        parseAgingCellNum(c[13]) * 1e6, parseAgingCellNum(c[14]) * 1e6, parseAgingCellNum(c[15]) * 1e6, parseAgingCellNum(c[16]) * 1e6, parseAgingCellNum(c[17]) * 1e6,
+        parseAgingCellNum(c[13]) * 1e6, parseAgingCellNum(c[14]) * 1e6, parseAgingCellNum(c[15]) * 1e6, parseAgingCellNum(c[16]) * 1e6, parseAgingCellNum(c[17]) * 1e6, 'imported',
       ]);
     }
-    const sql = `
-      INSERT INTO stock_aging_snapshots (
-        report_month, store_code, category_code, layer1, layer2, layer3, layer4,
-        close_qty, close_cst, qty_le6, qty_7_12, qty_13_24, qty_25_36, qty_gt36,
-        amt_le6, amt_7_12, amt_13_24, amt_25_36, amt_gt36, source
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'imported')
-      ON CONFLICT(report_month, store_code, category_code) DO UPDATE SET
-        layer1=excluded.layer1, layer2=excluded.layer2, layer3=excluded.layer3, layer4=excluded.layer4,
-        close_qty=excluded.close_qty, close_cst=excluded.close_cst,
-        qty_le6=excluded.qty_le6, qty_7_12=excluded.qty_7_12, qty_13_24=excluded.qty_13_24, qty_25_36=excluded.qty_25_36, qty_gt36=excluded.qty_gt36,
-        amt_le6=excluded.amt_le6, amt_7_12=excluded.amt_7_12, amt_13_24=excluded.amt_13_24, amt_25_36=excluded.amt_25_36, amt_gt36=excluded.amt_gt36,
-        source='imported', updated_at=datetime('now', '+7 hours')
-    `;
-    for (let i = 0; i < parsed.length; i += 100) {
-      await dbBatch(parsed.slice(i, i + 100).map(args => ({ sql, args })));
-    }
+    const catSheetCols = [
+      'report_month', 'store_code', 'category_code', 'layer1', 'layer2', 'layer3', 'layer4',
+      'close_qty', 'close_cst', 'qty_le6', 'qty_7_12', 'qty_13_24', 'qty_25_36', 'qty_gt36',
+      'amt_le6', 'amt_7_12', 'amt_13_24', 'amt_25_36', 'amt_gt36', 'source',
+    ];
+    await dbBulkWrite('stock_aging_snapshots', catSheetCols, parsed, {
+      conflictSuffix: `ON CONFLICT(report_month, store_code, category_code) DO UPDATE SET layer1=excluded.layer1, layer2=excluded.layer2, layer3=excluded.layer3, layer4=excluded.layer4, close_qty=excluded.close_qty, close_cst=excluded.close_cst, qty_le6=excluded.qty_le6, qty_7_12=excluded.qty_7_12, qty_13_24=excluded.qty_13_24, qty_25_36=excluded.qty_25_36, qty_gt36=excluded.qty_gt36, amt_le6=excluded.amt_le6, amt_7_12=excluded.amt_7_12, amt_13_24=excluded.amt_13_24, amt_25_36=excluded.amt_25_36, amt_gt36=excluded.amt_gt36, source='imported', updated_at=datetime('now', '+7 hours')`,
+    });
     importedRows = parsed.length;
   }
 
@@ -2030,20 +2016,13 @@ warehouseRouter.post('/api/warehouse/purchase-receipts/import', requirePerm('war
 
     if (lineIndex === 0) return res.status(400).json({ error: 'File CSV trống.' });
 
-    const sql = `
-      INSERT INTO erp_purchase_receipts (
-        store_code, slip_no, line_no, division, purchased_date, po_no, order_date,
-        supplier_code, supplier_name, barcode, item_name, qty, unit_price, amount
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-      ON CONFLICT(store_code, slip_no, line_no, barcode) DO UPDATE SET
-        division=excluded.division, purchased_date=excluded.purchased_date, po_no=excluded.po_no,
-        order_date=excluded.order_date, supplier_code=excluded.supplier_code, supplier_name=excluded.supplier_name,
-        item_name=excluded.item_name, qty=excluded.qty, unit_price=excluded.unit_price, amount=excluded.amount,
-        updated_at=datetime('now', '+7 hours')
-    `;
-    for (let i = 0; i < rows.length; i += 100) {
-      await dbBatch(rows.slice(i, i + 100).map(args => ({ sql, args })));
-    }
+    const prCols = [
+      'store_code', 'slip_no', 'line_no', 'division', 'purchased_date', 'po_no', 'order_date',
+      'supplier_code', 'supplier_name', 'barcode', 'item_name', 'qty', 'unit_price', 'amount',
+    ];
+    await dbBulkWrite('erp_purchase_receipts', prCols, rows, {
+      conflictSuffix: `ON CONFLICT(store_code, slip_no, line_no, barcode) DO UPDATE SET division=excluded.division, purchased_date=excluded.purchased_date, po_no=excluded.po_no, order_date=excluded.order_date, supplier_code=excluded.supplier_code, supplier_name=excluded.supplier_name, item_name=excluded.item_name, qty=excluded.qty, unit_price=excluded.unit_price, amount=excluded.amount, updated_at=datetime('now', '+7 hours')`,
+    });
 
     clearServerCache();
     await logAudit(req, 'IMPORT_PURCHASE_RECEIPTS', 'AGING_STOCK', `${minDate || 'CSV'}..${maxDate || ''}`, `Nạp PurchasSlipDetail CSV: ${rows.length} dòng phiếu nhập PO`);
