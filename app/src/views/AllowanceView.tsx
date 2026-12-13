@@ -46,8 +46,9 @@ export default function AllowanceView({ user, onToast, onNavigate, navIntent, on
     localStorage.setItem('benom_allow_scope', s);
   };
 
-  const load = async (m: string, s: string, force = false) => {
-    setLoading(true);
+  const load = async (m: string, s: string, force = false, opts?: { silent?: boolean }) => {
+    const silent = Boolean(opts?.silent);
+    if (!silent) setLoading(true);
     try {
       const res = await apiGet(`/api/allowance?month=${encodeURIComponent(m)}&scope=${encodeURIComponent(s)}`, { cacheMs: 25000, force });
       setData(res);
@@ -58,7 +59,7 @@ export default function AllowanceView({ user, onToast, onNavigate, navIntent, on
     } catch (e: any) {
       onToast(e.message, 'err');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -102,7 +103,7 @@ export default function AllowanceView({ user, onToast, onNavigate, navIntent, on
     try {
       await apiSend('/api/allowance/lock', 'POST', { month: m, scope, notes });
       onToast(`Đã KHÓA kỳ phụ cấp ${fmtMonth(m)}! Các đơn trong kỳ đã được bảo vệ chống sửa đổi.`);
-      await load(m, scope);
+      await load(m, scope, true, { silent: true });
     } catch (e: any) {
       onToast(e.message, 'err');
     } finally {
@@ -119,7 +120,7 @@ export default function AllowanceView({ user, onToast, onNavigate, navIntent, on
     try {
       await apiSend(`/api/allowance/lock/${encodeURIComponent(m)}?reason=${encodeURIComponent(reason.trim())}`, 'DELETE');
       onToast(`Đã mở khóa kỳ ${fmtMonth(m)} (đã ghi Audit Trail).`);
-      await load(m, scope);
+      await load(m, scope, true, { silent: true });
     } catch (e: any) {
       onToast(e.message, 'err');
     } finally {

@@ -81,13 +81,14 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast, o
     onConsumeAgingIntent?.();
   }, [agingIntent?.nonce]);
 
-  const load = async (m = month, st = storeFilter, force = false) => {
+  const load = async (m = month, st = storeFilter, force = false, opts?: { silent?: boolean }) => {
+    const silent = Boolean(opts?.silent);
     const needItems = viewMode === 'barcode';
     const reqKey = `${m}:${st}`;
     if (!force && lastFetchedKeyRef.current === reqKey && (!needItems || itemsLoaded)) {
       return;
     }
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const qs = new URLSearchParams({ store: st, include_items: needItems ? '1' : '0' });
       if (m) qs.set('month', m);
@@ -97,11 +98,11 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast, o
       setData(res);
       setItemsLoaded(needItems || Array.isArray(res.items));
       if (!m && res.report_month) setMonth(res.report_month);
-      setVisibleLimit(50);
+      if (!silent) setVisibleLimit(50);
     } catch (e: any) {
       onToast(e.message, 'err');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -145,7 +146,7 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast, o
         `Imported ${res.imported_rows} Aging Stock rows (${res.store_code || 'Store'} • ${fmtMonth(res.report_month)})!`
       ));
       if (res.report_month) setMonth(res.report_month);
-      await load(res.report_month || month, storeFilter, true);
+      await load(res.report_month || month, storeFilter, true, { silent: true });
     } catch (err: any) {
       onToast(err.message, 'err');
     } finally {
@@ -164,7 +165,7 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast, o
         `Đã nạp ${res.imported_rows} dòng PurchaseSlipDetail (${res.min_date} → ${res.max_date})!`,
         `Imported ${res.imported_rows} PurchaseSlipDetail rows (${res.min_date} → ${res.max_date})!`
       ));
-      await load(month, storeFilter, true);
+      await load(month, storeFilter, true, { silent: true });
     } catch (err: any) {
       onToast(err.message, 'err');
     } finally {

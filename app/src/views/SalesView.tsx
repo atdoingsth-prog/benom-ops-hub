@@ -165,8 +165,9 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
 
-  const load = async (force = false) => {
-    setLoading(true);
+  const load = async (force = false, opts?: { silent?: boolean }) => {
+    const silent = Boolean(opts?.silent);
+    if (!silent) setLoading(true);
     try {
       const res = await apiGet('/api/sales/insights', { cacheMs: 30000, force });
       setData(res);
@@ -175,7 +176,7 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
       onToast(e.message, 'err');
       return null;
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -246,7 +247,7 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
         sales_followup_status: 'done',
       });
       onToast(t(`Đã đánh dấu hoàn tất Follow-up đơn ${item.invoice_no}!`, `Marked follow-up done for ${item.invoice_no}!`));
-      await load(true);
+      await load(true, { silent: true });
     } catch (e: any) {
       onToast(e.message, 'err');
     }
@@ -260,7 +261,7 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
     try {
       const res = await apiUpload('/api/sales/insights/import-csv', file);
       onToast(t(`Đã nạp CSV Customer Insight: thêm ${res.inserted}, cập nhật ${res.updated} đơn!`, `Imported Customer Insights: ${res.inserted} added, ${res.updated} updated!`));
-      await load(true);
+      await load(true, { silent: true });
     } catch (err: any) {
       onToast(err.message, 'err');
     } finally {
@@ -938,7 +939,7 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
             record={editingRecord}
             canEdit={canEdit}
             onClose={() => setEditingRecord(null)}
-            onSaved={() => load(true)}
+            onSaved={() => load(true, { silent: true })}
             onToast={onToast}
           />
         )}

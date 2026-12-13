@@ -20,6 +20,59 @@ interface Props {
 
 const CARRIERS = ['', 'Ahamove', 'Xanh SM', '247 Express', 'Sagawa', 'Toàn Nhất Logistics', 'Nhất Tín Logistics', 'Kỹ thuật Benom', 'Benom staff', 'Lalamove', 'Viettel Post', 'Khác'];
 
+function recompute3plSummary(rows: any[]) {
+  const pivotMap = new Map<string, any>();
+  let gCount = 0, gFee = 0, gDel = 0, gInst = 0, gSales = 0;
+
+  for (const r of rows) {
+    const key = String(r.carrier_3pl || '').trim() || 'Chưa phân bổ 3PL';
+    const p = pivotMap.get(key) || {
+      carrier_3pl: key,
+      slip_count: 0,
+      sum_fee: 0,
+      sum_delivery_cust: 0,
+      sum_install_cust: 0,
+      sum_net_sales: 0,
+    };
+    const fee = Number(r.fee_3pl) || 0;
+    const del = Number(r.delivery_cust_pay) || 0;
+    const inst = Number(r.install_cust_pay) || 0;
+    const sales = Number(r.net_sales_excl_tax) || 0;
+    p.slip_count += 1;
+    p.sum_fee += fee;
+    p.sum_delivery_cust += del;
+    p.sum_install_cust += inst;
+    p.sum_net_sales += sales;
+    pivotMap.set(key, p);
+
+    gCount += 1;
+    gFee += fee;
+    gDel += del;
+    gInst += inst;
+    gSales += sales;
+  }
+
+  const pivot = Array.from(pivotMap.values())
+    .sort((a, b) => b.sum_fee - a.sum_fee || b.slip_count - a.slip_count)
+    .map(p => ({
+      ...p,
+      fee_to_sales_pct: p.sum_net_sales > 0 ? Number(((p.sum_fee / p.sum_net_sales) * 100).toFixed(2)) : 0,
+      net_ship_gap: p.sum_delivery_cust - p.sum_fee,
+    }));
+
+  const grand_total = {
+    slip_count: gCount,
+    sum_fee: gFee,
+    sum_delivery_cust: gDel,
+    sum_install_cust: gInst,
+    sum_net_sales: gSales,
+    fee_to_sales_pct: gSales > 0 ? Number(((gFee / gSales) * 100).toFixed(2)) : 0,
+    net_ship_gap: gDel - gFee,
+  };
+
+  return { pivot, grand_total };
+}
+
 export default function DeliveryTrackingView({ user, onToast, onNavigate, navIntent, onConsumeIntent }: Props) {
   const { t, tr, pSummary } = useI18n();
   const canCreate = canDo(user, 'delivery3pl', 'create');
@@ -28,6 +81,8 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
   const canExport = canDo(user, 'delivery3pl', 'export');
   const canEdit = canUpdate;
   const [pushingSlip, setPushingSlip] = useState<string | null>(null);
+  const [savingSlip, setSavingSlip] = useState<string | null>(null);
+  const [savingAll, setSavingAll] = useState(false);
   const [detailSlipNo, setDetailSlipNo] = useState<string | null>(null);
   const [mergeModal, setMergeModal] = useState<{ open: boolean; masterKey?: string | null; childKeys?: string[] }>({ open: false });
   const [quickMergingKey, setQuickMergingKey] = useState<string | null>(null);
@@ -64,33 +119,40 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
     items_summary: '',
   });
 
-  const load = async (m = month, force = false) => {
-    setLoading(true);
+  const load = async (m = month, force = false, opts?: { silent?: boolean }) => {
+    const silent = Boolean(opts?.silent);
+    if (!silent) setLoading(true);
     try {
       const res = await apiGet(`/api/delivery-tracking?month=${encodeURIComponent(m)}`, { cacheMs: 25000, force });
       setData(res);
-      setVisibleLimit(50);
+      if (!silent) setVisibleLimit(50);
       // If requested LATEST (or resolved month differs from 'LATEST'), sync dropdown without triggering a duplicate 2nd fetch
       if (m === 'LATEST' && res.month && res.month !== 'LATEST') {
         resolvedMonthRef.current = res.month;
         setMonthState(res.month);
         localStorage.setItem('benom_3pl_month', res.month);
       }
-      const initEdits: Record<string, any> = {};
-      for (const r of (res.rows || [])) {
-        initEdits[r.slip_no] = {
-          carrier_3pl: r.carrier_3pl || '',
-          fee_3pl: r.fee_3pl || 0,
-          area: r.area || 'HCM',
-          note: r.note || '',
-          dirty: false,
-        };
-      }
-      setEdits(initEdits);
+      setEdits(prev => {
+        const next: Record<string, any> = {};
+        for (const r of (res.rows || [])) {
+          if (silent && prev[r.slip_no]?.dirty) {
+            next[r.slip_no] = prev[r.slip_no];
+          } else {
+            next[r.slip_no] = {
+              carrier_3pl: r.carrier_3pl || '',
+              fee_3pl: r.fee_3pl || 0,
+              area: r.area || 'HCM',
+              note: r.note || '',
+              dirty: false,
+            };
+          }
+        }
+        return next;
+      });
     } catch (e: any) {
       onToast(e.message, 'err');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -151,26 +213,93 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
   const saveRow = async (slipNo: string) => {
     const ed = edits[slipNo];
     if (!ed) return;
+    const payload = {
+      carrier_3pl: ed.carrier_3pl || '',
+      fee_3pl: Number(ed.fee_3pl) || 0,
+      area: ed.area || 'HCM',
+      note: ed.note || '',
+    };
+    setSavingSlip(slipNo);
     try {
-      await apiSend(`/api/delivery-tracking/${encodeURIComponent(slipNo)}`, 'PUT', {
-        carrier_3pl: ed.carrier_3pl,
-        fee_3pl: Number(ed.fee_3pl) || 0,
-        area: ed.area,
-        note: ed.note,
+      await apiSend(`/api/delivery-tracking/${encodeURIComponent(slipNo)}`, 'PUT', payload);
+      setData((prev: any) => {
+        if (!prev?.rows) return prev;
+        const nextRows = prev.rows.map((r: any) => (r.slip_no === slipNo ? { ...r, ...payload } : r));
+        const { pivot, grand_total } = recompute3plSummary(nextRows);
+        return { ...prev, rows: nextRows, pivot, grand_total };
       });
-      onToast(`Đã lưu đơn ${slipNo}`);
-      await load(month);
+      setEdits(prev => ({
+        ...prev,
+        [slipNo]: { ...payload, dirty: false },
+      }));
+      onToast(t(`Đã lưu đơn ${slipNo}`, `Saved slip ${slipNo}`));
     } catch (e: any) {
       onToast(e.message, 'err');
+    } finally {
+      setSavingSlip(null);
+    }
+  };
+
+  const dirtySlipNos = useMemo(
+    () => Object.keys(edits).filter(k => edits[k]?.dirty),
+    [edits]
+  );
+
+  const saveAllDirty = async () => {
+    if (dirtySlipNos.length === 0) return;
+    setSavingAll(true);
+    try {
+      const updates: Record<string, any> = {};
+      await Promise.all(
+        dirtySlipNos.map(async (slipNo) => {
+          const ed = edits[slipNo];
+          const payload = {
+            carrier_3pl: ed.carrier_3pl || '',
+            fee_3pl: Number(ed.fee_3pl) || 0,
+            area: ed.area || 'HCM',
+            note: ed.note || '',
+          };
+          await apiSend(`/api/delivery-tracking/${encodeURIComponent(slipNo)}`, 'PUT', payload);
+          updates[slipNo] = payload;
+        })
+      );
+      setData((prev: any) => {
+        if (!prev?.rows) return prev;
+        const nextRows = prev.rows.map((r: any) => (updates[r.slip_no] ? { ...r, ...updates[r.slip_no] } : r));
+        const { pivot, grand_total } = recompute3plSummary(nextRows);
+        return { ...prev, rows: nextRows, pivot, grand_total };
+      });
+      setEdits(prev => {
+        const next = { ...prev };
+        for (const slipNo of Object.keys(updates)) {
+          next[slipNo] = { ...updates[slipNo], dirty: false };
+        }
+        return next;
+      });
+      onToast(t(`Đã lưu ${dirtySlipNos.length} dòng thay đổi!`, `Saved ${dirtySlipNos.length} changed rows!`));
+    } catch (e: any) {
+      onToast(e.message, 'err');
+    } finally {
+      setSavingAll(false);
     }
   };
 
   const deleteRow = async (slipNo: string) => {
-    if (!confirm(`Xóa hóa đơn ${slipNo} khỏi bảng theo dõi giao hàng?`)) return;
+    if (!confirm(t(`Xóa hóa đơn ${slipNo} khỏi bảng theo dõi giao hàng?`, `Delete slip ${slipNo} from tracking table?`))) return;
     try {
       await apiSend(`/api/delivery-tracking/${encodeURIComponent(slipNo)}`, 'DELETE');
-      onToast(`Đã xóa đơn ${slipNo}`);
-      await load(month);
+      setData((prev: any) => {
+        if (!prev?.rows) return prev;
+        const nextRows = prev.rows.filter((r: any) => r.slip_no !== slipNo);
+        const { pivot, grand_total } = recompute3plSummary(nextRows);
+        return { ...prev, rows: nextRows, pivot, grand_total };
+      });
+      setEdits(prev => {
+        const next = { ...prev };
+        delete next[slipNo];
+        return next;
+      });
+      onToast(t(`Đã xóa đơn ${slipNo}`, `Deleted slip ${slipNo}`));
     } catch (e: any) {
       onToast(e.message, 'err');
     }
@@ -197,7 +326,7 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
         }
         return;
       }
-      await load(month);
+      await load(month, true, { silent: true });
     } catch (e: any) {
       onToast(e.message, 'err');
     } finally {
@@ -236,7 +365,7 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
       onToast(`Đã thêm hóa đơn ${newSlip.slip_no}${res.matched_pos ? ' (khớp doanh thu POS tự động)' : ''}!`);
       setShowAdd(false);
       setPosQuery('');
-      await load(month);
+      await load(month, true, { silent: true });
     } catch (err: any) {
       onToast(err.message, 'err');
     }
@@ -252,7 +381,7 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
         also_merge_orders: true,
       });
       onToast(`Đã gộp bill ${s.child_slip_no} vào đơn chính ${s.master_slip_no}!`);
-      await load(month, true);
+      await load(month, true, { silent: true });
     } catch (e: any) {
       onToast(e.message, 'err');
     } finally {
@@ -545,14 +674,29 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
               <div className="font-bold text-sm text-[#3B281A] flex items-center gap-1.5">
                 <Truck className="w-4 h-4" /> {t('Chi Tiết Từng Hóa Đơn Giao Hàng', 'Delivery Slip Breakdown')} ({filteredRows.length})
               </div>
-              <div className="relative w-64">
-                <Search className="w-3.5 h-3.5 text-[#6e5543] absolute left-3 top-2.5" />
-                <input
-                  value={searchQ}
-                  onChange={e => setSearchQ(e.target.value)}
-                  placeholder={t('Lọc No Slip, 3PL, sản phẩm...', 'Filter Slip No., 3PL, product...')}
-                  className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs"
-                />
+              <div className="flex flex-wrap items-center gap-2">
+                {canUpdate && dirtySlipNos.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={savingAll}
+                    onClick={saveAllDirty}
+                    className="px-3 py-1.5 rounded-lg bg-[#234E36] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#1b3d2a] cursor-pointer disabled:opacity-60 shadow-sm"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    {savingAll
+                      ? t('Đang lưu...', 'Saving...')
+                      : t(`Lưu tất cả thay đổi (${dirtySlipNos.length})`, `Save all changes (${dirtySlipNos.length})`)}
+                  </button>
+                )}
+                <div className="relative w-64">
+                  <Search className="w-3.5 h-3.5 text-[#6e5543] absolute left-3 top-2.5" />
+                  <input
+                    value={searchQ}
+                    onChange={e => setSearchQ(e.target.value)}
+                    placeholder={t('Lọc No Slip, 3PL, sản phẩm...', 'Filter Slip No., 3PL, product...')}
+                    className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs"
+                  />
+                </div>
               </div>
             </div>
 
@@ -693,15 +837,18 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
                           <td className="py-2 px-2 text-center whitespace-nowrap space-x-1">
                             {canUpdate && (
                               <button
+                                type="button"
+                                disabled={savingSlip === r.slip_no}
                                 onClick={() => saveRow(r.slip_no)}
-                                className={`p-1.5 rounded-lg cursor-pointer ${ed.dirty ? 'bg-[#234E36] text-white' : 'bg-[#F8F4EC] text-[#3B281A] hover:bg-[#EFE7DC]'}`}
-                                title={t('Lưu dòng này', 'Save row')}
+                                className={`p-1.5 rounded-lg cursor-pointer disabled:opacity-50 ${ed.dirty ? 'bg-[#234E36] text-white shadow-sm' : 'bg-[#F8F4EC] text-[#3B281A] hover:bg-[#EFE7DC]'}`}
+                                title={t('Lưu dòng này (không tải lại trang)', 'Save row (no page reload)')}
                               >
                                 <Check className="w-3.5 h-3.5" />
                               </button>
                             )}
                             {canDelete && (
                               <button
+                                type="button"
                                 onClick={() => deleteRow(r.slip_no)}
                                 className="p-1.5 rounded-lg bg-red-50 text-[#9A2B26] hover:bg-red-100 cursor-pointer"
                                 title={t('Xóa khỏi bảng theo dõi', 'Delete from tracking table')}

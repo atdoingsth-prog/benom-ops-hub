@@ -84,14 +84,15 @@ export default function SupplierDirectoryPanel({ user, onToast, onCreatePo }: Pr
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
 
-  const load = async (force = false) => {
-    setLoading(true);
+  const load = async (force = false, opts?: { silent?: boolean }) => {
+    const silent = Boolean(opts?.silent);
+    if (!silent) setLoading(true);
     try {
       setRows(await apiGet('/api/merchandise/suppliers?summary=1', { cacheMs: 45000, force }));
     } catch (e: any) {
       onToast(e.message, 'err');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -171,7 +172,7 @@ export default function SupplierDirectoryPanel({ user, onToast, onCreatePo }: Pr
         onToast(t(`Đã lưu hồ sơ NCC ${editingSupplier.name}!`, `Saved supplier ${editingSupplier.name}!`));
       }
       setEditingSupplier(null);
-      await load(true);
+      await load(true, { silent: true });
     } catch (err: any) {
       onToast(err.message, 'err');
     } finally {
@@ -183,8 +184,8 @@ export default function SupplierDirectoryPanel({ user, onToast, onCreatePo }: Pr
     if (!confirm(t(`Xóa Nhà Cung Cấp ${r.name} (${r.code})?`, `Delete supplier ${r.name} (${r.code})?`))) return;
     try {
       await apiSend(`/api/merchandise/suppliers/${encodeURIComponent(r.code)}`, 'DELETE');
+      setRows(prev => prev.filter(item => item.code !== r.code));
       onToast(t(`Đã xóa NCC ${r.name}`, `Deleted supplier ${r.name}`));
-      await load(true);
     } catch (err: any) {
       onToast(err.message, 'err');
     }
@@ -201,7 +202,7 @@ export default function SupplierDirectoryPanel({ user, onToast, onCreatePo }: Pr
         `Nạp CSV thành công: thêm mới ${res.inserted}, cập nhật ${res.updated} NCC!`,
         `CSV imported: ${res.inserted} added, ${res.updated} updated!`
       ));
-      await load(true);
+      await load(true, { silent: true });
     } catch (err: any) {
       onToast(err.message, 'err');
     } finally {
