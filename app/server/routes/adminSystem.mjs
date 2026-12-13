@@ -47,6 +47,8 @@ adminSystemRouter.get('/api/admin/system-status', requirePerm('system', 'export'
     ['stock_aging_items', 'Aging Stock (Barcode)'],
     ['erp_purchase_receipts', 'Lịch sử Phiếu Nhập ERP (PO)'],
     ['shipping_tariffs', 'Bảng cước 3PL'],
+    ['customer_insights', 'Sales Customer Insight (5W+1H)'],
+    ['pos_weekly_sales', 'Doanh số POS theo Tuần (SKU)'],
     ['audit_logs', 'Nhật ký kiểm toán'],
     ['users', 'Tài khoản người dùng'],
   ];
@@ -83,7 +85,7 @@ adminSystemRouter.get('/api/admin/backup', requirePerm('system', 'export'), wrap
     spare_parts, spare_part_logs, support_logs,
     product_guides, pos_slips, delivery_tracking,
     erp_snapshots, shipping_tariffs, purchase_orders,
-    purchase_order_items, stock_aging_snapshots, stock_aging_items, erp_purchase_receipts, audit_logs,
+    purchase_order_items, stock_aging_snapshots, stock_aging_items, erp_purchase_receipts, customer_insights, pos_weekly_sales, audit_logs,
   ] = await Promise.all([
     dbAll('SELECT id, email, full_name, role, department, permissions_json, active, created_at FROM users ORDER BY id ASC'),
     dbAll('SELECT * FROM products ORDER BY barcode ASC'),
@@ -119,6 +121,8 @@ adminSystemRouter.get('/api/admin/backup', requirePerm('system', 'export'), wrap
     dbAll('SELECT * FROM stock_aging_snapshots ORDER BY report_month DESC, store_code, category_code'),
     dbAll('SELECT * FROM stock_aging_items ORDER BY report_month DESC, store_code, barcode'),
     dbAll('SELECT * FROM erp_purchase_receipts ORDER BY purchased_date DESC, id DESC'),
+    dbAll('SELECT * FROM customer_insights ORDER BY id ASC'),
+    dbAll('SELECT * FROM pos_weekly_sales ORDER BY week_key DESC, barcode ASC'),
     dbAll('SELECT * FROM audit_logs ORDER BY id DESC LIMIT 1000'),
   ]);
 
@@ -130,7 +134,7 @@ adminSystemRouter.get('/api/admin/backup', requirePerm('system', 'export'), wrap
     spare_parts, spare_part_logs, support_logs,
     product_guides, pos_slips, delivery_tracking,
     erp_snapshots, shipping_tariffs, purchase_orders,
-    purchase_order_items, stock_aging_snapshots, stock_aging_items, erp_purchase_receipts, audit_logs,
+    purchase_order_items, stock_aging_snapshots, stock_aging_items, erp_purchase_receipts, customer_insights, pos_weekly_sales, audit_logs,
   };
   const rowCounts = Object.fromEntries(Object.entries(tables).map(([k, v]) => [k, v.length]));
   const totalRows = Object.values(rowCounts).reduce((a, b) => a + b, 0);

@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { BookOpen, Camera, CheckCircle2, Edit3, Eraser, MapPin, Phone, Printer, Star, Trash2, X } from 'lucide-react';
+import { BookOpen, Camera, CheckCircle2, ChevronDown, ChevronUp, Edit3, Eraser, MapPin, Phone, Printer, Sparkles, Star, Trash2, X } from 'lucide-react';
 import { apiGet, apiSend } from '../api';
 import { compressImageFile } from '../utils/imageCompress';
 import { useI18n } from '../i18n';
 import KtvListPicker, { KtvEntry, StaffItem } from './KtvListPicker';
+import { FRICTION_TAGS, HOUSING_OPTIONS } from '../constants/customerInsight';
 
 interface Props {
   handover: any;
@@ -32,7 +33,7 @@ function initKtvsFromHandover(h: any): KtvEntry[] {
 }
 
 export default function HandoverModal({ handover, staffList, readOnly = false, onStaffAdded, onClose, onSaved, onPrint, onDelete }: Props) {
-  const { t, pName } = useI18n();
+  const { lang, t, pName } = useI18n();
   const initialInstallMode = handover.install_mode || (handover.doc_type === 'BM-05' ? 'Sản phẩm không cần lắp đặt' : 'Kỹ thuật Benom lắp đặt');
   const [staff, setStaff] = useState<StaffItem[]>(staffList || []);
   const [items, setItems] = useState<any[]>(Array.isArray(handover.items) ? handover.items : []);
@@ -73,6 +74,43 @@ export default function HandoverModal({ handover, staffList, readOnly = false, o
   const [showGuides, setShowGuides] = useState(false);
   const [matchedGuides, setMatchedGuides] = useState<any[]>([]);
   const [loadingGuides, setLoadingGuides] = useState(false);
+  const [showInsightCapture, setShowInsightCapture] = useState(false);
+  const [insightLoaded, setInsightLoaded] = useState(false);
+  const [insightForm, setInsightForm] = useState({
+    journey_outcome: 'smooth',
+    friction_tags: [] as string[],
+    housing_type: 'Chưa rõ',
+    w_why: '',
+    w_how: '',
+    ci_space_function: '',
+    ci_product_review: '',
+    sales_followup_status: 'pending',
+    sales_followup_note: '',
+  });
+
+  const toggleInsightCapture = async () => {
+    const next = !showInsightCapture;
+    setShowInsightCapture(next);
+    if (next && !insightLoaded && handover.invoice_no) {
+      setInsightLoaded(true);
+      try {
+        const res = await apiGet(`/api/sales/insights/by-invoice/${encodeURIComponent(handover.invoice_no)}`);
+        if (res?.insight) {
+          setInsightForm({
+            journey_outcome: res.insight.journey_outcome || 'smooth',
+            friction_tags: Array.isArray(res.insight.friction_tags) ? res.insight.friction_tags : [],
+            housing_type: res.insight.housing_type || 'Chưa rõ',
+            w_why: res.insight.w_why || '',
+            w_how: res.insight.w_how || '',
+            ci_space_function: res.insight.ci_space_function || '',
+            ci_product_review: res.insight.ci_product_review || '',
+            sales_followup_status: res.insight.sales_followup_status || 'pending',
+            sales_followup_note: res.insight.sales_followup_note || '',
+          });
+        }
+      } catch { /* ignore if user lacks sales permission */ }
+    }
+  };
 
   const toggleGuides = async () => {
     const next = !showGuides;
@@ -215,6 +253,15 @@ export default function HandoverModal({ handover, staffList, readOnly = false, o
         photos_json: JSON.stringify(photos),
       };
       await apiSend(`/api/handovers/${handover.id}`, 'PUT', payload);
+      if (handover.invoice_no && (showInsightCapture || insightLoaded)) {
+        await apiSend(`/api/sales/insights/${encodeURIComponent(handover.invoice_no)}`, 'PUT', {
+          ...insightForm,
+          journey_date: form.handover_date,
+          w_where: form.address,
+          sentiment_score: form.csat_rating,
+          source: 'handover',
+        }).catch(() => {});
+      }
       onSaved();
       onClose();
     } catch (err: any) {
@@ -576,6 +623,110 @@ export default function HandoverModal({ handover, staffList, readOnly = false, o
               className="w-full px-3 py-2 rounded-lg border border-[#D6BCA5] bg-white text-xs disabled:bg-gray-50"
             />
           </div>
+
+          {/* 30-second Post-Delivery 5W+1H & Customer Insight Quick Capture */}
+          {handover.invoice_no && (
+            <div className="rounded-xl border border-[#224B85]/30 bg-blue-50/40 overflow-hidden">
+              <button
+                type="button"
+                onClick={toggleInsightCapture}
+                className="w-full px-4 py-2.5 flex items-center justify-between text-xs font-bold text-[#224B85] hover:bg-blue-50 cursor-pointer"
+              >
+                <span className="flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4" />
+                  {t('Ghi nhận nhanh 30s: Hành trình 5W & Customer Insight (Gửi về Sales)', 'Quick 30s Capture: 5W Journey & Customer Insight (Syncs to Sales)')}
+                </span>
+                {showInsightCapture ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              </button>
+              {showInsightCapture && (
+                <div className="p-4 pt-2 border-t border-blue-200/60 space-y-2.5 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="text-[11px] font-semibold text-[#3B281A]">{t('Trạng thái giao lắp', 'Execution Outcome')}</label>
+                      <select
+                        disabled={readOnly}
+                        value={insightForm.journey_outcome}
+                        onChange={e => setInsightForm(p => ({ ...p, journey_outcome: e.target.value }))}
+                        className="w-full mt-1 px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white"
+                      >
+                        <option value="smooth">{t('Suôn sẻ', 'Smooth')}</option>
+                        <option value="minor_friction">{t('Có trở ngại nhẹ', 'Minor Friction')}</option>
+                        <option value="incident">{t('Phát sinh sự cố', 'Incident')}</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-[#3B281A]">{t('Loại không gian / Nhà ở', 'Housing Type')}</label>
+                      <select
+                        disabled={readOnly}
+                        value={insightForm.housing_type}
+                        onChange={e => setInsightForm(p => ({ ...p, housing_type: e.target.value }))}
+                        className="w-full mt-1 px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white"
+                      >
+                        {HOUSING_OPTIONS.map(o => <option key={o.value} value={o.value}>{lang === 'en' ? o.labelEn : o.labelVi}</option>)}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="text-[11px] font-semibold text-[#3B281A] mb-1">{t('Tick nhanh trở ngại gặp phải (nếu có):', 'Quick Friction Tags (if any):')}</div>
+                    <div className="flex flex-wrap gap-1">
+                      {FRICTION_TAGS.map(ft => {
+                        const active = insightForm.friction_tags.includes(ft.code);
+                        return (
+                          <button
+                            key={ft.code}
+                            type="button"
+                            disabled={readOnly}
+                            onClick={() => setInsightForm(p => {
+                              const nextTags = active ? p.friction_tags.filter(c => c !== ft.code) : [...p.friction_tags, ft.code];
+                              return {
+                                ...p,
+                                friction_tags: nextTags,
+                                journey_outcome: nextTags.length > 0 && p.journey_outcome === 'smooth' ? 'minor_friction' : p.journey_outcome,
+                              };
+                            })}
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border cursor-pointer ${
+                              active ? 'bg-[#9A2B26] text-white border-[#9A2B26]' : 'bg-white text-[#3B281A] border-[#D6BCA5]'
+                            }`}
+                          >
+                            {active ? '✓ ' : '+ '}{lang === 'en' ? ft.labelEn : ft.labelVi}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      disabled={readOnly}
+                      value={insightForm.w_why}
+                      onChange={e => setInsightForm(p => ({ ...p, w_why: e.target.value }))}
+                      placeholder={t('Vấn đề & tâm lý khách tại chỗ (5W Why)...', 'On-site issue & customer attitude...')}
+                      className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white"
+                    />
+                    <input
+                      disabled={readOnly}
+                      value={insightForm.ci_product_review}
+                      onChange={e => setInsightForm(p => ({ ...p, ci_product_review: e.target.value }))}
+                      placeholder={t('Phản hồi SP / Không gian nhà khách...', 'Product & space observation...')}
+                      className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white"
+                    />
+                  </div>
+
+                  <label className="flex items-center gap-2 text-[11px] font-semibold text-[#224B85] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      disabled={readOnly}
+                      checked={insightForm.sales_followup_status === 'pending'}
+                      onChange={e => setInsightForm(p => ({ ...p, sales_followup_status: e.target.checked ? 'pending' : 'none' }))}
+                      className="w-3.5 h-3.5 accent-[#224B85]"
+                    />
+                    {t('Đẩy vào Hàng đợi Sales Follow-up (hỏi thêm hành vi/nguồn mua sau 24h)', 'Flag for 24h Sales Follow-up Queue')}
+                  </label>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Signature Pad */}
           <div>

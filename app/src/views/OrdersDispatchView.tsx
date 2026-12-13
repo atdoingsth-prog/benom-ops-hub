@@ -816,6 +816,15 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                         ) : (
                           <span className="text-[10px] text-[#6e5543]">{t('Chưa có BB', 'No doc')}</span>
                         )}
+                        {onNavigate && canDo(user, 'sales', 'view') && (
+                          <button
+                            onClick={() => onNavigate('sales', { openInvoice: o.invoice_no })}
+                            className="ml-1 px-2 py-1 rounded bg-blue-50 border border-blue-200 text-[#224B85] hover:bg-blue-100 text-[10px] font-semibold cursor-pointer align-middle"
+                            title={t('Xem / Ghi Customer Insight 5W+1H', 'Open 5W+1H Customer Insight')}
+                          >
+                            Insight
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}

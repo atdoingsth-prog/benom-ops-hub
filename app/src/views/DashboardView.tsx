@@ -1,6 +1,6 @@
-import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  AlertTriangle, ArrowRightLeft, BarChart3, CheckCircle2, ChevronDown, ChevronUp, Flame,
+  AlertTriangle, ArrowRightLeft, BarChart3, CheckCircle2, Flame,
   PackagePlus, ShieldAlert, ShoppingBag, Star, Store, TrendingUp, Truck, Warehouse
 } from 'lucide-react';
 import {
@@ -9,9 +9,6 @@ import {
 } from 'recharts';
 import { apiGet, AuthUser, canDo, fmtMonth, fmtNum, fmtVnd, NavIntent } from '../api';
 import { useI18n } from '../i18n';
-import type { PurchaseSeason } from '../components/SupplierOrderModal';
-
-const SupplierOrderModal = lazy(() => import('../components/SupplierOrderModal'));
 
 interface Props {
   user: AuthUser;
@@ -21,41 +18,13 @@ interface Props {
 
 export default function DashboardView({ user, onToast, onNavigate }: Props) {
   const { t, pName } = useI18n();
-  const canEdit = canDo(user, 'merchandise', 'update');
   const canOpenWarehouse = canDo(user, 'warehouse', 'view');
   const canUploadErp = canDo(user, 'warehouse', 'approve');
+  const canOpenSales = canDo(user, 'sales', 'view');
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
   const [sup3001Metric, setSup3001Metric] = useState<'cost_m' | 'qty'>('cost_m');
-
-  // On-demand Store 3001 Slow-Moving (90 / 60 / 30 days) — hidden until opened
-  const [slowDays, setSlowDays] = useState<90 | 60 | 30>(90);
-  const [showSlowTable, setShowSlowTable] = useState(false);
-  const [showSlowAll, setShowSlowAll] = useState(false);
-  const [slowByDays, setSlowByDays] = useState<Record<string, { total: { count: number; total_cost: number }; months: string[]; items: any[] }>>({});
-  const [loadingSlow, setLoadingSlow] = useState(false);
-
-  // On-demand Store 3001 Best-Sellers (90 / 60 / 30 days, sort by revenue or qty) — hidden until opened
-  const [bestDays, setBestDays] = useState<90 | 60 | 30>(90);
-  const [bestSort, setBestSort] = useState<'sales_amt' | 'sales_qty'>('sales_amt');
-  const [showBestTable, setShowBestTable] = useState(false);
-  const [showBestAll, setShowBestAll] = useState(false);
-  const [bestByKey, setBestByKey] = useState<Record<string, { total: { count: number; total_qty: number; total_sales_amt: number }; months: string[]; items: any[] }>>({});
-  const [loadingBest, setLoadingBest] = useState(false);
-
-  // Default seasonality for quick supplier PO modal opened from Best-Sellers
-  const defaultSeason: PurchaseSeason = useMemo(() => {
-    const m = new Date(Date.now() + 7 * 3600000).getUTCMonth() + 1;
-    if (m === 11) return 'PEAK_BF';
-    if (m === 12 || m === 1) return 'PEAK_TET';
-    return 'NORMAL';
-  }, []);
-  const [supplierModal, setSupplierModal] = useState<{
-    supplierName: string;
-    supplierCode?: string;
-    focusBarcode?: string;
-  } | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -76,90 +45,6 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
 
   const openStore3001Stock = (supplier = 'ALL') => {
     onNavigate('warehouse', { subTab: 'store3001', store3001Sub: 'stock', selectedSupplier: supplier });
-  };
-
-  const fetchSlowMoving = async (days: 90 | 60 | 30, limit: number) => {
-    const key = `${days}:${limit}`;
-    if (slowByDays[key]) return;
-    setLoadingSlow(true);
-    try {
-      const res = await apiGet(`/api/dashboard/slow-moving?days=${days}&limit=${limit}`, { cacheMs: 60000 });
-      setSlowByDays(prev => ({
-        ...prev,
-        [key]: { total: res.total || { count: 0, total_cost: 0 }, months: res.months || [], items: res.items || [] },
-      }));
-    } catch (e: any) {
-      onToast(e.message, 'err');
-    } finally {
-      setLoadingSlow(false);
-    }
-  };
-
-  const handleSlowDaysChange = (days: 90 | 60 | 30) => {
-    setSlowDays(days);
-    const needLimit = showSlowAll ? 50 : 6;
-    if (days !== 90 || showSlowAll) {
-      fetchSlowMoving(days, needLimit);
-    }
-  };
-
-  const toggleSlowMoving = () => {
-    const next = !showSlowAll;
-    setShowSlowAll(next);
-    if (next) {
-      fetchSlowMoving(slowDays, 50);
-    }
-  };
-
-  const fetchBestSellers = async (days: 90 | 60 | 30, sort: 'sales_amt' | 'sales_qty', limit: number) => {
-    const key = `${days}:${sort}:${limit}`;
-    if (bestByKey[key]) return;
-    setLoadingBest(true);
-    try {
-      const res = await apiGet(`/api/dashboard/best-sellers?days=${days}&sort=${sort}&limit=${limit}`, { cacheMs: 60000 });
-      setBestByKey(prev => ({
-        ...prev,
-        [key]: {
-          total: res.total || { count: 0, total_qty: 0, total_sales_amt: 0 },
-          months: res.months || [],
-          items: res.items || [],
-        },
-      }));
-    } catch (e: any) {
-      onToast(e.message, 'err');
-    } finally {
-      setLoadingBest(false);
-    }
-  };
-
-  const handleBestDaysChange = (days: 90 | 60 | 30) => {
-    setBestDays(days);
-    const needLimit = showBestAll ? 50 : 6;
-    if (days !== 90 || bestSort !== 'sales_amt' || showBestAll) {
-      fetchBestSellers(days, bestSort, needLimit);
-    }
-  };
-
-  const handleBestSortChange = (sort: 'sales_amt' | 'sales_qty') => {
-    setBestSort(sort);
-    const needLimit = showBestAll ? 50 : 6;
-    if (bestDays !== 90 || sort !== 'sales_amt' || showBestAll) {
-      fetchBestSellers(bestDays, sort, needLimit);
-    }
-  };
-
-  const toggleBestSellers = () => {
-    const next = !showBestAll;
-    setShowBestAll(next);
-    if (next) {
-      fetchBestSellers(bestDays, bestSort, 50);
-    }
-  };
-
-  const formatMonthSpan = (months: string[] | undefined) => {
-    if (!months || months.length === 0) return '';
-    if (months.length === 1) return fmtMonth(months[0]);
-    return `${fmtMonth(months[0])}–${fmtMonth(months[months.length - 1])}`;
   };
 
   const trendChart = useMemo(() => (data?.store3001Trend || []).map((r: any) => ({
@@ -201,7 +86,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
     return <div className="p-8 text-center text-[#6e5543] text-sm">{t('Đang tải dữ liệu vận hành benom...', 'Loading benom operations data...')}</div>;
   }
 
-  const { orderStats, tracking3plStats, wh9005, wh3001, negativeStock, replenishAlerts, slowMoving, slowMovingTotal, slowMovingMonths, bestSellers, bestSellersTotal, bestSellersMonths, ticketStats, qcStats, csatStats } = data;
+  const { orderStats, tracking3plStats, wh9005, wh3001, negativeStock, replenishAlerts, slowMovingTotal, bestSellersTotal, ticketStats, qcStats, csatStats } = data;
   const t3 = tracking3plStats || {
     slip_count: orderStats.total_orders,
     total_3pl_cost: orderStats.total_3pl_cost,
@@ -211,26 +96,8 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
   };
   const otifPct = orderStats.total_orders > 0 ? Math.round((orderStats.done_orders / orderStats.total_orders) * 100) : 0;
   const isOverCap = wh9005.total_area_m2 >= 285;
-
-  // Resolve active Slow-Moving dataset (90/60/30 days, Top 6 or Top 50)
-  const activeSlowData =
-    slowByDays[`${slowDays}:50`] ||
-    (showSlowAll ? null : slowByDays[`${slowDays}:6`]) ||
-    (slowDays === 90 ? { total: slowMovingTotal, months: slowMovingMonths || [], items: slowMoving || [] } : null);
-  const displayedSlow = activeSlowData ? (showSlowAll ? activeSlowData.items : activeSlowData.items.slice(0, 6)) : [];
-  const activeSlowTotal = activeSlowData?.total || slowMovingTotal || { count: 0, total_cost: 0 };
-  const activeSlowMonths = activeSlowData?.months || [];
-
-  // Resolve active Best-Sellers dataset (90/60/30 days, Revenue or Qty, Top 6 or Top 50)
-  const activeBestData =
-    bestByKey[`${bestDays}:${bestSort}:50`] ||
-    (showBestAll ? null : bestByKey[`${bestDays}:${bestSort}:6`]) ||
-    (bestDays === 90 && bestSort === 'sales_amt'
-      ? { total: bestSellersTotal || { count: 0, total_qty: 0, total_sales_amt: 0 }, months: bestSellersMonths || [], items: bestSellers || [] }
-      : null);
-  const displayedBest = activeBestData ? (showBestAll ? activeBestData.items : activeBestData.items.slice(0, 6)) : [];
-  const activeBestTotal = activeBestData?.total || bestSellersTotal || { count: 0, total_qty: 0, total_sales_amt: 0 };
-  const activeBestMonths = activeBestData?.months || [];
+  const bestSummary = bestSellersTotal || { count: 0, total_qty: 0, total_sales_amt: 0 };
+  const slowSummary = slowMovingTotal || { count: 0, total_cost: 0 };
 
   return (
     <div className="space-y-6">
@@ -721,240 +588,40 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
         </div>
       </div>
 
-      {/* Best-Selling Products at Store 3001 (90 / 60 / 30 days) — Collapsed by default */}
-      <div className="bg-white rounded-xl p-5 border border-[#E6DDD1]">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex items-start gap-2">
+      {/* Moved to Sales & Insight: Compact Executive Gateway for Best-Sellers, Slow-Moving & Margin Analytics */}
+      {canOpenSales && (
+        <div className="bg-white rounded-xl p-5 border border-[#E6DDD1] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-start gap-2.5">
             <Flame className="w-5 h-5 text-[#234E36] shrink-0 mt-0.5" />
             <div>
               <h2 className="font-bold text-[#3B281A] text-sm">
-                {t(`Danh Sách Hàng Bán Chạy ${bestDays} Ngày Tại Store 3001`, `Store 3001 Best-Sellers (${bestDays} Days)`)} ({fmtNum(activeBestTotal.count)} SKU • {fmtNum(activeBestTotal.total_qty)} {t('sp', 'pcs')} • {fmtVnd(activeBestTotal.total_sales_amt)})
+                {t('Phân Tích Bán Chạy, Hàng Chậm & Lợi Nhuận (Đã tách sang Sales & Insight)', 'Best-Sellers, Slow-Moving & Margin Intelligence (Moved to Sales & Insight)')}
               </h2>
-              <p className="text-[11px] text-[#6e5543]">
-                {activeBestMonths.length > 0 ? `${t('Kỳ ERP', 'ERP Period')} ${formatMonthSpan(activeBestMonths)} • ` : ''}
-                {t('Chỉ tính sản phẩm nội thất/gia dụng (đã lọc bỏ mã phí dịch vụ) — ưu tiên giữ tồn trưng bày & châm hàng từ Kho 9005.', 'Excludes service fees — prioritize floor display stock & replenishment from DC 9005.')}
+              <p className="text-xs text-[#6e5543] mt-0.5">
+                {t(
+                  `90 ngày gần nhất: ${fmtNum(bestSummary.count)} SKU bán chạy (${fmtNum(bestSummary.total_qty)} sp • ${fmtVnd(bestSummary.total_sales_amt)}) • ${fmtNum(slowSummary.count)} SKU chậm luân chuyển (${fmtVnd(slowSummary.total_cost)} vốn đọng). So sánh chuyên sâu theo Tuần / Tháng / Quý / Năm tại phân hệ Sales & Insight.`,
+                  `Last 90 days: ${fmtNum(bestSummary.count)} Best-Sellers (${fmtNum(bestSummary.total_qty)} pcs • ${fmtVnd(bestSummary.total_sales_amt)}) • ${fmtNum(slowSummary.count)} Slow-Moving (${fmtVnd(slowSummary.total_cost)} tied capital). Explore Weekly / Monthly / Quarterly / Yearly price & margin comparisons inside Sales & Insight.`
+                )}
               </p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <div className="inline-flex rounded-lg border border-[#D6BCA5] bg-[#FAF7F2] p-0.5 text-[11px]">
-              {([30, 60, 90] as const).map(d => (
-                <button
-                  key={d}
-                  onClick={() => { setShowBestTable(true); handleBestDaysChange(d); }}
-                  className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
-                    bestDays === d ? 'bg-[#234E36] text-white' : 'text-[#6e5543] hover:text-[#3B281A]'
-                  }`}
-                >
-                  {d} {t('ngày', 'days')}
-                </button>
-              ))}
-            </div>
-            {showBestTable && (
-              <>
-                <div className="inline-flex rounded-lg border border-[#E6DDD1] bg-white p-0.5 text-[11px]">
-                  <button
-                    onClick={() => handleBestSortChange('sales_amt')}
-                    className={`px-2 py-1 rounded-md font-semibold cursor-pointer ${bestSort === 'sales_amt' ? 'bg-[#3B281A] text-white' : 'text-[#6e5543]'}`}
-                  >
-                    {t('Doanh số', 'Revenue')}
-                  </button>
-                  <button
-                    onClick={() => handleBestSortChange('sales_qty')}
-                    className={`px-2 py-1 rounded-md font-semibold cursor-pointer ${bestSort === 'sales_qty' ? 'bg-[#3B281A] text-white' : 'text-[#6e5543]'}`}
-                  >
-                    {t('SL bán', 'Qty Sold')}
-                  </button>
-                </div>
-                <button
-                  onClick={toggleBestSellers}
-                  disabled={loadingBest}
-                  className="text-xs font-semibold text-[#224B85] hover:underline cursor-pointer disabled:opacity-60"
-                >
-                  {loadingBest ? t('Đang tải...', 'Loading...') : showBestAll ? t('Thu gọn (Top 6)', 'Show Top 6') : t('Xem Top 50 bán chạy', 'View Top 50')}
-                </button>
-              </>
-            )}
             <button
               type="button"
-              onClick={() => setShowBestTable(v => !v)}
-              className="px-3 py-1.5 rounded-lg bg-[#234E36] text-white text-xs font-semibold hover:bg-[#1a3c29] inline-flex items-center gap-1 cursor-pointer"
+              onClick={() => onNavigate('sales', { subTab: 'performance', salesPerfView: 'bestsellers' })}
+              className="px-3.5 py-2 rounded-lg bg-[#234E36] text-white text-xs font-semibold hover:bg-[#1a3c29] inline-flex items-center gap-1.5 cursor-pointer"
             >
-              {showBestTable ? <><ChevronUp className="w-3.5 h-3.5" /> {t('Ẩn bảng', 'Hide')}</> : <><ChevronDown className="w-3.5 h-3.5" /> {t('Mở bảng chi tiết', 'Open Table')}</>}
+              <Flame className="w-3.5 h-3.5" /> {t('Phân tích Bán chạy & Lợi nhuận →', 'Best-Sellers & Margin Analytics →')}
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('sales', { subTab: 'performance', salesPerfView: 'slowmoving' })}
+              className="px-3.5 py-2 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <AlertTriangle className="w-3.5 h-3.5" /> {t('Hàng chậm & Clearance →', 'Slow-Moving & Clearance →')}
             </button>
           </div>
         </div>
-        {showBestTable && (
-        <div className="overflow-x-auto mt-3">
-          <table className="w-full text-xs text-left">
-            <thead>
-              <tr className="border-b border-[#E6DDD1] text-[#6e5543] bg-[#F8F4EC]">
-                <th className="py-2 px-2 text-center w-9">#</th>
-                <th className="py-2 px-3">Barcode</th>
-                <th className="py-2 px-3">{t('Tên sản phẩm', 'Product Name')}</th>
-                <th className="py-2 px-3">{t('NCC', 'Supplier')}</th>
-                <th className="py-2 px-3 text-right">{t(`SL bán (${bestDays}N)`, `Sold (${bestDays}D)`)}</th>
-                <th className="py-2 px-3 text-right">{t(`Doanh số (${bestDays}N)`, `Sales (${bestDays}D)`)}</th>
-                <th className="py-2 px-3 text-right">{t('Tồn 3001', '3001 Stock')}</th>
-                <th className="py-2 px-3 text-right">{t('Tồn 9005', '9005 Stock')}</th>
-                <th className="py-2 px-2 text-right">{t('Châm / Đặt hàng', 'Replenish / Order')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#F0E9DF]">
-              {loadingBest && displayedBest.length === 0 ? (
-                <tr><td colSpan={9} className="py-6 text-center text-[#6e5543]">{t(`Đang tải danh sách hàng bán chạy ${bestDays} ngày...`, `Loading ${bestDays}-day best sellers...`)}</td></tr>
-              ) : displayedBest.length === 0 ? (
-                <tr><td colSpan={9} className="py-6 text-center text-[#6e5543]">{t(`Chưa có dữ liệu bán hàng trong kỳ ${bestDays} ngày.`, `No sales data in the last ${bestDays} days.`)}</td></tr>
-              ) : displayedBest.map((it: any, idx: number) => {
-                const lowStoreStock = Number(it.stock_3001 || 0) <= 1;
-                const canReplenish = lowStoreStock && Number(it.stock_9005 || 0) > 0;
-                const monthlyRate = Number(it.sold_qty || 0) / Math.max(1, bestDays / 30);
-                const combinedStock = Number(it.stock_3001 || 0) + Number(it.stock_9005 || 0);
-                const shouldOrder = Number(it.stock_9005 || 0) === 0 || combinedStock <= Math.max(2, Math.ceil(monthlyRate * 1.2));
-                return (
-                  <tr key={it.barcode} className="hover:bg-[#FAF7F2]">
-                    <td className="py-2 px-2 text-center">
-                      <span className={`inline-flex items-center justify-center w-5 h-5 rounded-full text-[10px] font-bold ${
-                        idx < 3 ? 'bg-[#234E36] text-white' : 'bg-[#EFE7DC] text-[#3B281A]'
-                      }`}>
-                        {idx + 1}
-                      </span>
-                    </td>
-                    <td className="py-2 px-3 font-mono text-[11px]">{it.barcode}</td>
-                    <td className="py-2 px-3 font-medium text-[#3B281A]">{pName(it.barcode, it.product_name)}</td>
-                    <td className="py-2 px-3 text-[#6e5543]">{it.supplier}</td>
-                    <td className="py-2 px-3 text-right font-bold text-[#234E36]">{fmtNum(it.sold_qty)}</td>
-                    <td className="py-2 px-3 text-right font-bold text-[#3B281A] whitespace-nowrap">{fmtVnd(it.sales_amt)}</td>
-                    <td className={`py-2 px-3 text-right font-semibold ${lowStoreStock ? 'text-[#9A2B26]' : 'text-[#3B281A]'}`}>
-                      {fmtNum(it.stock_3001)}
-                    </td>
-                    <td className="py-2 px-3 text-right font-semibold text-[#224B85]">{fmtNum(it.stock_9005)}</td>
-                    <td className="py-2 px-2 text-right whitespace-nowrap space-x-1">
-                      {canOpenWarehouse && canReplenish && (
-                        <button
-                          onClick={() => onNavigate('warehouse', { subTab: 'store3001', store3001Sub: 'alerts' })}
-                          className="px-2 py-1 rounded bg-[#224B85] text-white text-[10px] font-semibold hover:bg-[#1a3a68] cursor-pointer"
-                        >
-                          + XK 9005→3001
-                        </button>
-                      )}
-                      {shouldOrder ? (
-                        <button
-                          type="button"
-                          onClick={() => setSupplierModal({ supplierName: it.supplier || 'Chưa rõ NCC', focusBarcode: it.barcode })}
-                          className="px-2 py-1 rounded bg-[#3B281A] text-white text-[10px] font-semibold hover:bg-[#563C28] inline-flex items-center gap-0.5 cursor-pointer"
-                          title={t('Mở thông tin Nhà Cung Cấp để đặt hàng', 'Open supplier info to order PO')}
-                        >
-                          <ShoppingBag className="w-2.5 h-2.5" /> {t('Đặt hàng', 'Order')}
-                        </button>
-                      ) : (!canOpenWarehouse || !canReplenish) ? (
-                        <span className="text-[10px] text-[#6e5543]">—</span>
-                      ) : null}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-        )}
-      </div>
-
-      {/* Slow-Moving 90 / 60 / 30 days at Store 3001 — Collapsed by default */}
-      <div className="bg-white rounded-xl p-5 border border-[#E6DDD1]">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex items-start gap-2">
-            <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-            <div>
-              <h2 className="font-bold text-[#3B281A] text-sm">
-                {t(`Danh Sách Chậm Luân Chuyển ${slowDays} Ngày Tại Store 3001`, `Store 3001 Slow-Moving SKUs (${slowDays} Days)`)} ({fmtNum(activeSlowTotal.count)} SKU • {t('Vốn đọng:', 'Tied Capital:')} {fmtVnd(activeSlowTotal.total_cost)})
-              </h2>
-              <p className="text-[11px] text-[#6e5543]">
-                {activeSlowMonths.length > 0 ? `${t('Kỳ ERP', 'ERP Period')} ${formatMonthSpan(activeSlowMonths)} • ` : ''}
-                {t(`Các mã còn tồn kho nhưng doanh số ${slowDays === 30 ? '1 tháng' : slowDays === 60 ? '2 tháng' : '3 tháng'} gần nhất = 0 — đề xuất Sale/Clearance.`, `SKUs in stock with 0 sales in last ${slowDays} days — consider markdown/clearance.`)}
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <div className="inline-flex rounded-lg border border-[#D6BCA5] bg-[#FAF7F2] p-0.5 text-[11px]">
-              {([30, 60, 90] as const).map(d => (
-                <button
-                  key={d}
-                  onClick={() => { setShowSlowTable(true); handleSlowDaysChange(d); }}
-                  className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
-                    slowDays === d ? 'bg-amber-600 text-white' : 'text-[#6e5543] hover:text-[#3B281A]'
-                  }`}
-                >
-                  {d} {t('ngày', 'days')}
-                </button>
-              ))}
-            </div>
-            {showSlowTable && (
-              <button
-                onClick={toggleSlowMoving}
-                disabled={loadingSlow}
-                className="text-xs font-semibold text-[#224B85] hover:underline cursor-pointer disabled:opacity-60"
-              >
-                {loadingSlow ? t('Đang tải...', 'Loading...') : showSlowAll ? t('Thu gọn (Top 6)', 'Show Top 6') : t('Xem Top 50 mã vốn cao nhất', 'View Top 50 by Value')}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setShowSlowTable(v => !v)}
-              className="px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 inline-flex items-center gap-1 cursor-pointer"
-            >
-              {showSlowTable ? <><ChevronUp className="w-3.5 h-3.5" /> {t('Ẩn bảng', 'Hide')}</> : <><ChevronDown className="w-3.5 h-3.5" /> {t('Mở bảng chi tiết', 'Open Table')}</>}
-            </button>
-          </div>
-        </div>
-        {showSlowTable && (
-        <div className="overflow-x-auto mt-3">
-          <table className="w-full text-xs text-left">
-            <thead>
-              <tr className="border-b border-[#E6DDD1] text-[#6e5543] bg-[#F8F4EC]">
-                <th className="py-2 px-3">Barcode</th>
-                <th className="py-2 px-3">{t('Tên sản phẩm', 'Product Name')}</th>
-                <th className="py-2 px-3">{t('NCC', 'Supplier')}</th>
-                <th className="py-2 px-3 text-right">{t('Tồn 3001', '3001 Stock')}</th>
-                <th className="py-2 px-3 text-right">{t('Tồn 9005', '9005 Stock')}</th>
-                <th className="py-2 px-3 text-right">{t('Giá trị vốn đọng', 'Tied Inventory Value')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#F0E9DF]">
-              {loadingSlow && displayedSlow.length === 0 ? (
-                <tr><td colSpan={6} className="py-6 text-center text-[#6e5543]">{t(`Đang tải danh sách chậm luân chuyển ${slowDays} ngày...`, `Loading ${slowDays}-day slow-moving SKUs...`)}</td></tr>
-              ) : displayedSlow.length === 0 ? (
-                <tr><td colSpan={6} className="py-6 text-center text-[#234E36]">{t(`Không có mã chậm luân chuyển trong kỳ ${slowDays} ngày!`, `No slow-moving SKUs in the last ${slowDays} days!`)}</td></tr>
-              ) : displayedSlow.map((it: any) => (
-                <tr key={it.barcode} className="hover:bg-[#FAF7F2]">
-                  <td className="py-2 px-3 font-mono text-[11px]">{it.barcode}</td>
-                  <td className="py-2 px-3 font-medium text-[#3B281A]">{pName(it.barcode, it.product_name)}</td>
-                  <td className="py-2 px-3 text-[#6e5543]">{it.supplier}</td>
-                  <td className="py-2 px-3 text-right font-semibold">{fmtNum(it.close_qty)}</td>
-                  <td className={`py-2 px-3 text-right font-semibold ${Number(it.stock_9005) > 0 ? 'text-[#224B85]' : 'text-[#a38f7e]'}`}>{fmtNum(it.stock_9005 || 0)}</td>
-                  <td className="py-2 px-3 text-right font-semibold text-[#9A2B26]">{fmtVnd(it.close_cst)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        )}
-      </div>
-
-      {/* Lazy Supplier Info Popup for Purchase Ordering */}
-      {supplierModal && (
-        <Suspense fallback={null}>
-          <SupplierOrderModal
-            supplierName={supplierModal.supplierName}
-            supplierCode={supplierModal.supplierCode}
-            focusBarcode={supplierModal.focusBarcode}
-            season={defaultSeason}
-            canEdit={canEdit}
-            onClose={() => setSupplierModal(null)}
-            onToast={onToast}
-            onCreatePo={prefill => onNavigate('merchandise', { subTab: 'orders', prefillNewPo: prefill })}
-          />
-        </Suspense>
       )}
     </div>
   );

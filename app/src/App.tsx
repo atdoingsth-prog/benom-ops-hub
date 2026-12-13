@@ -26,6 +26,7 @@ const AllowanceView = lazy(() => import('./views/AllowanceView'));
 const WarehouseErpView = lazy(() => import('./views/WarehouseErpView'));
 const WarrantyQcView = lazy(() => import('./views/WarrantyQcView'));
 const MasterDataView = lazy(() => import('./views/MasterDataView'));
+const SalesView = lazy(() => import('./views/SalesView'));
 
 const PrintModal = lazy(() => import('./components/PrintModal'));
 const ShareUsersModal = lazy(() => import('./components/ShareUsersModal'));
@@ -45,6 +46,7 @@ function ViewFallback() {
 
 const NAV_ITEMS = [
   { id: 'dashboard', group: 'overview', labelVi: 'Tổng quan', labelEn: 'Dashboard', shortVi: 'Tổng quan', shortEn: 'Home', icon: LayoutDashboard },
+  { id: 'sales', group: 'sales', labelVi: 'Sales & Insight', labelEn: 'Sales & Insight', shortVi: 'Sales', shortEn: 'Sales', icon: Users },
   { id: 'orders', group: 'ops', labelVi: 'Điều phối', labelEn: 'Dispatch', shortVi: 'Điều phối', shortEn: 'Dispatch', icon: Truck },
   { id: 'warehouse', group: 'ops', labelVi: 'Kho vận & ERP', labelEn: 'Warehouse & ERP', shortVi: 'Kho', shortEn: 'Warehouse', icon: Warehouse },
   { id: 'delivery3pl', group: 'ops', labelVi: 'Báo cáo 3PL (POS)', labelEn: '3PL Report (POS)', shortVi: '3PL', shortEn: '3PL', icon: BarChart3 },
@@ -56,6 +58,7 @@ const NAV_ITEMS = [
 
 const NAV_GROUPS = [
   { id: 'overview', labelVi: 'Tổng quan', labelEn: 'Overview' },
+  { id: 'sales', labelVi: 'Sales & Khách hàng', labelEn: 'Sales & Customer' },
   { id: 'ops', labelVi: 'Vận hành & Logistics', labelEn: 'Operations & Logistics' },
   { id: 'product', labelVi: 'Product & Merchandise', labelEn: 'Product & Merchandise' },
   { id: 'quality', labelVi: 'Chất lượng & Hậu mãi', labelEn: 'QC & After-Sales' },
@@ -407,6 +410,15 @@ export default function App() {
         <div className="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8">
           <Suspense fallback={<ViewFallback />}>
             {tab === 'dashboard' && canDo(user, 'dashboard', 'view') && <DashboardView user={user} onToast={showToast} onNavigate={navigateTo} />}
+            {tab === 'sales' && canDo(user, 'sales', 'view') && (
+              <SalesView
+                user={user}
+                onToast={showToast}
+                onNavigate={navigateTo}
+                navIntent={tab === 'sales' ? navIntent : null}
+                onConsumeIntent={() => setNavIntent(null)}
+              />
+            )}
             {tab === 'merchandise' && canDo(user, 'merchandise', 'view') && (
               <MerchandiseView
                 user={user}

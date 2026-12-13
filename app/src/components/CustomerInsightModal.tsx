@@ -1,0 +1,349 @@
+import React, { useState } from 'react';
+import {
+  AlertTriangle, CheckCircle2, ClipboardList, Compass, Home, MessageSquareHeart,
+  Save, Sparkles, Star, Tag, User, X
+} from 'lucide-react';
+import { apiSend, fmtVnd } from '../api';
+import { useI18n } from '../i18n';
+import {
+  CHANNEL_OPTIONS,
+  DRIVER_OPTIONS,
+  FRICTION_TAGS,
+  HOUSING_OPTIONS,
+  OUTCOME_META,
+  SEGMENT_OPTIONS,
+} from '../constants/customerInsight';
+
+interface Props {
+  record: any;
+  canEdit: boolean;
+  onClose: () => void;
+  onSaved: (saved: any) => void;
+  onToast: (msg: string, tone?: 'ok' | 'err') => void;
+}
+
+export default function CustomerInsightModal({ record, canEdit, onClose, onSaved, onToast }: Props) {
+  const { lang, t, pSummary } = useI18n();
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({
+    invoice_no: String(record.invoice_no || ''),
+    journey_date: String(record.journey_date || ''),
+    w_who: String(record.w_who || '• 9005 Partner\n• Sales Team\n• Internal Team'),
+    w_what: String(record.w_what || '• Tạo phiếu xuất kho\n• Điều phối giao hàng\n• Giao, lắp đặt & nghiệm thu'),
+    w_where: String(record.w_where || record.order_address || ''),
+    w_why: String(record.w_why || ''),
+    w_how: String(record.w_how || ''),
+    ci_demographics: String(record.ci_demographics || ''),
+    ci_occupation: String(record.ci_occupation || ''),
+    ci_buying_behavior: String(record.ci_buying_behavior || ''),
+    ci_space_function: String(record.ci_space_function || ''),
+    ci_product_review: String(record.ci_product_review || ''),
+    journey_outcome: String(record.journey_outcome || (record.has_content ? 'smooth' : 'smooth')),
+    friction_tags: Array.isArray(record.friction_tags) ? record.friction_tags : [],
+    acquisition_channel: String(record.acquisition_channel || 'Chưa rõ'),
+    housing_type: String(record.housing_type || 'Chưa rõ'),
+    customer_segment: String(record.customer_segment || 'Chưa rõ'),
+    decision_driver: String(record.decision_driver || 'Chưa rõ'),
+    sentiment_score: Number(record.sentiment_score || 5) || 5,
+    upsell_potential: String(record.upsell_potential || 'Normal'),
+    sales_followup_status: String(record.sales_followup_status || 'none'),
+    sales_followup_note: String(record.sales_followup_note || ''),
+  });
+
+  const toggleTag = (code: string) => {
+    if (!canEdit) return;
+    setForm(prev => {
+      const has = prev.friction_tags.includes(code);
+      const nextTags = has ? prev.friction_tags.filter((c: string) => c !== code) : [...prev.friction_tags, code];
+      let nextOutcome = prev.journey_outcome;
+      if (nextTags.length > 0 && (nextOutcome === 'smooth' || nextOutcome === 'pending')) {
+        nextOutcome = 'minor_friction';
+      }
+      return { ...prev, friction_tags: nextTags, journey_outcome: nextOutcome };
+    });
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form.invoice_no.trim()) {
+      onToast(t('Thiếu số hóa đơn.', 'Missing invoice number.'), 'err');
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await apiSend(`/api/sales/insights/${encodeURIComponent(form.invoice_no)}`, 'PUT', form);
+      onToast(t(`Đã lưu Customer Insight đơn ${form.invoice_no}!`, `Saved Customer Insight for ${form.invoice_no}!`));
+      onSaved(res.insight);
+      onClose();
+    } catch (err: any) {
+      onToast(err.message, 'err');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const outMeta = OUTCOME_META[form.journey_outcome] || OUTCOME_META.smooth;
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+      <form
+        onSubmit={handleSave}
+        className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl max-h-[94vh] flex flex-col overflow-hidden border border-[#E6DDD1]"
+      >
+        {/* Header */}
+        <div className="px-5 py-3.5 bg-[#3B281A] text-[#F8F4EC] flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <Sparkles className="w-4 h-4 text-[#D6BCA5] shrink-0" />
+              <span className="font-mono font-bold text-sm">{form.invoice_no}</span>
+              {record.customer_name && <span className="text-sm font-semibold">— {record.customer_name}</span>}
+              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${outMeta.cls}`}>
+                {lang === 'en' ? outMeta.labelEn : outMeta.labelVi}
+              </span>
+            </div>
+            <div className="text-[11px] text-[#D6BCA5] truncate mt-0.5">
+              {form.journey_date ? `${t('Ngày giao:', 'Delivered:')} ${form.journey_date} • ` : ''}
+              {record.gross_sales_vnd > 0 ? `${fmtVnd(record.gross_sales_vnd)} • ` : ''}
+              {record.items_summary ? pSummary(record.items_summary) : t('Chưa có tóm tắt SP POS', 'No POS item summary')}
+            </div>
+          </div>
+          <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/15 cursor-pointer shrink-0">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="p-5 overflow-y-auto space-y-5 text-xs">
+          {/* Quick Structured Classification Strip (Post-Journey Tags) */}
+          <div className="p-4 rounded-xl bg-[#FAF7F2] border border-[#E6DDD1] space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E6DDD1] pb-2">
+              <div className="font-bold text-sm text-[#3B281A] flex items-center gap-1.5">
+                <Tag className="w-4 h-4 text-[#224B85]" />
+                {t('1. Phân loại nhanh sau hành trình (Chuẩn hóa dữ liệu)', '1. Post-Journey Structured Classification')}
+              </div>
+              <div className="flex items-center gap-1">
+                {[1, 2, 3, 4, 5].map(st => (
+                  <button
+                    key={st}
+                    type="button"
+                    disabled={!canEdit}
+                    onClick={() => setForm(p => ({ ...p, sentiment_score: st }))}
+                    className="p-0.5 cursor-pointer"
+                    title={`${st}/5`}
+                  >
+                    <Star className={`w-4 h-4 ${st <= form.sentiment_score ? 'fill-amber-500 text-amber-500' : 'text-stone-300'}`} />
+                  </button>
+                ))}
+                <span className="ml-1 font-bold text-[#3B281A]">{form.sentiment_score}/5</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+              <div>
+                <label className="text-[11px] font-semibold text-[#6e5543]">{t('Trạng thái hành trình', 'Journey Outcome')}</label>
+                <select
+                  disabled={!canEdit}
+                  value={form.journey_outcome}
+                  onChange={e => setForm(p => ({ ...p, journey_outcome: e.target.value }))}
+                  className="w-full mt-1 px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white"
+                >
+                  <option value="smooth">{t('Suôn sẻ', 'Smooth')}</option>
+                  <option value="minor_friction">{t('Có trở ngại nhẹ', 'Minor Friction')}</option>
+                  <option value="incident">{t('Phát sinh sự cố', 'Incident')}</option>
+                  <option value="pending">{t('Chờ bổ sung', 'Pending')}</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold text-[#6e5543]">{t('Kênh mua hàng', 'Acquisition Channel')}</label>
+                <select
+                  disabled={!canEdit}
+                  value={form.acquisition_channel}
+                  onChange={e => setForm(p => ({ ...p, acquisition_channel: e.target.value }))}
+                  className="w-full mt-1 px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white"
+                >
+                  {CHANNEL_OPTIONS.map(o => <option key={o.value} value={o.value}>{lang === 'en' ? o.labelEn : o.labelVi}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold text-[#6e5543]">{t('Loại không gian sống', 'Housing / Space')}</label>
+                <select
+                  disabled={!canEdit}
+                  value={form.housing_type}
+                  onChange={e => setForm(p => ({ ...p, housing_type: e.target.value }))}
+                  className="w-full mt-1 px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white"
+                >
+                  {HOUSING_OPTIONS.map(o => <option key={o.value} value={o.value}>{lang === 'en' ? o.labelEn : o.labelVi}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold text-[#6e5543]">{t('Phân khúc KH', 'Segment')}</label>
+                <select
+                  disabled={!canEdit}
+                  value={form.customer_segment}
+                  onChange={e => setForm(p => ({ ...p, customer_segment: e.target.value }))}
+                  className="w-full mt-1 px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white"
+                >
+                  {SEGMENT_OPTIONS.map(o => <option key={o.value} value={o.value}>{lang === 'en' ? o.labelEn : o.labelVi}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold text-[#6e5543]">{t('Động lực chốt đơn', 'Decision Driver')}</label>
+                <select
+                  disabled={!canEdit}
+                  value={form.decision_driver}
+                  onChange={e => setForm(p => ({ ...p, decision_driver: e.target.value }))}
+                  className="w-full mt-1 px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white"
+                >
+                  {DRIVER_OPTIONS.map(o => <option key={o.value} value={o.value}>{lang === 'en' ? o.labelEn : o.labelVi}</option>)}
+                </select>
+              </div>
+            </div>
+
+            {/* Friction Tag Chips */}
+            <div>
+              <div className="text-[11px] font-semibold text-[#6e5543] mb-1.5">
+                {t('Tag trở ngại vận hành (Tick nhanh nếu gặp phải):', 'Operational Friction Tags (Click to toggle):')}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {FRICTION_TAGS.map(ft => {
+                  const active = form.friction_tags.includes(ft.code);
+                  return (
+                    <button
+                      key={ft.code}
+                      type="button"
+                      disabled={!canEdit}
+                      onClick={() => toggleTag(ft.code)}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#9A2B26] text-white border-[#9A2B26]'
+                          : 'bg-white text-[#3B281A] border-[#D6BCA5] hover:bg-[#F8F4EC]'
+                      }`}
+                    >
+                      {active ? '✓ ' : '+ '}{lang === 'en' ? ft.labelEn : ft.labelVi}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Upsell & Sales Follow-up */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-[#E6DDD1]">
+              <div>
+                <label className="text-[11px] font-semibold text-[#6e5543]">{t('Tiềm năng Upsell / Repeat', 'Upsell Potential')}</label>
+                <select
+                  disabled={!canEdit}
+                  value={form.upsell_potential}
+                  onChange={e => setForm(p => ({ ...p, upsell_potential: e.target.value }))}
+                  className="w-full mt-1 px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white"
+                >
+                  <option value="High">{t('High (Rất cao / KH trung thành / B2B)', 'High (Repeat / B2B)')}</option>
+                  <option value="Medium">{t('Medium (Nhà mới / Có nhu cầu tiếp)', 'Medium (New Home)')}</option>
+                  <option value="Normal">{t('Normal (Tiêu chuẩn)', 'Normal')}</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold text-[#6e5543]">{t('Trạng thái Sales Follow-up', 'Sales Follow-up Status')}</label>
+                <select
+                  disabled={!canEdit}
+                  value={form.sales_followup_status}
+                  onChange={e => setForm(p => ({ ...p, sales_followup_status: e.target.value }))}
+                  className="w-full mt-1 px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white"
+                >
+                  <option value="none">{t('Không cần follow-up thêm', 'No Follow-up Needed')}</option>
+                  <option value="pending">{t('Cần Sales liên hệ / bổ sung', 'Pending Sales Follow-up')}</option>
+                  <option value="done">{t('Sales đã follow-up xong', 'Follow-up Completed')}</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold text-[#6e5543]">{t('Ghi chú hành động Sales', 'Sales Follow-up Note')}</label>
+                <input
+                  disabled={!canEdit}
+                  value={form.sales_followup_note}
+                  onChange={e => setForm(p => ({ ...p, sales_followup_note: e.target.value }))}
+                  placeholder={t('VD: Gửi HD lắp đặt / Hẹn khoan tường / Hỏi feedback...', 'Next action for Sales...')}
+                  className="w-full mt-1 px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* 5W + 1H Operational Journey & 5 Customer Insight Pillars */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* Left: 5W+1H */}
+            <div className="p-4 rounded-xl bg-[#F8F4EC] border border-[#E6DDD1] space-y-3">
+              <h3 className="font-bold text-sm text-[#3B281A] flex items-center gap-1.5 border-b border-[#D6BCA5] pb-2">
+                <Compass className="w-4 h-4 text-[#9A2B26]" />
+                2. {t('Hành trình Giao lắp 5W+1H', '5W+1H Operational Journey')}
+              </h3>
+              <div>
+                <label className="text-[11px] font-semibold text-[#6e5543]">{t('1. Who (Các bên tham gia)', '1. Who (Stakeholders)')}</label>
+                <textarea rows={2} disabled={!canEdit} value={form.w_who} onChange={e => setForm(p => ({ ...p, w_who: e.target.value }))} className="w-full mt-1 px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white" />
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold text-[#6e5543]">{t('2. What (Quy trình thực hiện)', '2. What (Process Steps)')}</label>
+                <textarea rows={2} disabled={!canEdit} value={form.w_what} onChange={e => setForm(p => ({ ...p, w_what: e.target.value }))} className="w-full mt-1 px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white" />
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold text-[#6e5543]">{t('3. Where (Các điểm chạm & Địa chỉ)', '3. Where (Touchpoints & Address)')}</label>
+                <textarea rows={2} disabled={!canEdit} value={form.w_where} onChange={e => setForm(p => ({ ...p, w_where: e.target.value }))} className="w-full mt-1 px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white" />
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold text-[#6e5543]">{t('4. Why (Vấn đề phát sinh, Tâm lý KH & Bài học)', '4. Why (Issues, Sentiment & Lessons)')}</label>
+                <textarea rows={3} disabled={!canEdit} value={form.w_why} onChange={e => setForm(p => ({ ...p, w_why: e.target.value }))} placeholder={t('Mô tả vấn đề phát sinh (nếu có), phản ứng tâm lý khách & kết quả xử lý...', 'Issues, customer attitude, resolution...')} className="w-full mt-1 px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white" />
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold text-[#6e5543]">{t('5. How (Giải pháp tối ưu / Next Steps)', '5. How (Operational Improvements)')}</label>
+                <textarea rows={3} disabled={!canEdit} value={form.w_how} onChange={e => setForm(p => ({ ...p, w_how: e.target.value }))} placeholder={t('Đề xuất cải tiến vận hành cho các đơn tương tự...', 'Improvement actions for future deliveries...')} className="w-full mt-1 px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white" />
+              </div>
+            </div>
+
+            {/* Right: 5 Customer Insight Pillars */}
+            <div className="p-4 rounded-xl bg-white border border-[#E6DDD1] space-y-3">
+              <h3 className="font-bold text-sm text-[#224B85] flex items-center gap-1.5 border-b border-[#E6DDD1] pb-2">
+                <User className="w-4 h-4 text-[#224B85]" />
+                3. {t('Chân dung Khách hàng (Customer Insight)', '5 Customer Insight Pillars')}
+              </h3>
+              <div>
+                <label className="text-[11px] font-semibold text-[#6e5543]">{t('Nhân khẩu học & Gia đình (Nhà cửa, độ tuổi, thành viên)', 'Demographics & Family')}</label>
+                <textarea rows={2} disabled={!canEdit} value={form.ci_demographics} onChange={e => setForm(p => ({ ...p, ci_demographics: e.target.value }))} placeholder={t('VD: Chung cư 2PN / Nhà phố, gia đình trẻ hoặc độc thân, quốc tịch...', 'Housing, family size, age group...')} className="w-full mt-1 px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white" />
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold text-[#6e5543]">{t('Công việc & Ngành nghề', 'Occupation & Industry')}</label>
+                <textarea rows={2} disabled={!canEdit} value={form.ci_occupation} onChange={e => setForm(p => ({ ...p, ci_occupation: e.target.value }))} placeholder={t('VD: Thiết kế đồ họa, KOL, Airbnb Host, IT, Doanh nghiệp Nhật...', 'Job title, business type...')} className="w-full mt-1 px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white" />
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold text-[#6e5543]">{t('Hành vi mua sắm & Nguồn biết tới benom', 'Buying Behavior & Attribution')}</label>
+                <textarea rows={3} disabled={!canEdit} value={form.ci_buying_behavior} onChange={e => setForm(p => ({ ...p, ci_buying_behavior: e.target.value }))} placeholder={t('VD: So sánh Nitori/Muji, qua Instagram hay người quen giới thiệu, săn sale...', 'Comparison, channel, buying triggers...')} className="w-full mt-1 px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white" />
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold text-[#6e5543]">{t('Trải nghiệm Không gian & Công năng bài trí', 'Space & Functional Experience')}</label>
+                <textarea rows={2} disabled={!canEdit} value={form.ci_space_function} onChange={e => setForm(p => ({ ...p, ci_space_function: e.target.value }))} placeholder={t('VD: Phối hợp tone gỗ nâu với tường trắng, phòng nhỏ cần bàn có kệ...', 'Space layout, color harmony, fit...')} className="w-full mt-1 px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white" />
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold text-[#6e5543]">{t('Đánh giá về Sản phẩm (Chất liệu, màu sắc, đóng gói)', 'Product Review')}</label>
+                <textarea rows={3} disabled={!canEdit} value={form.ci_product_review} onChange={e => setForm(p => ({ ...p, ci_product_review: e.target.value }))} placeholder={t('VD: Khen gỗ chắc chắn, màu đẹp hoặc góp ý chi tiết kỹ thuật...', 'Product likes/dislikes...')} className="w-full mt-1 px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div className="px-5 py-3 bg-[#F8F4EC] border-t border-[#E6DDD1] flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg border border-[#D6BCA5] text-xs font-semibold cursor-pointer">
+            {t('Đóng', 'Close')}
+          </button>
+          {canEdit && (
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-5 py-2 rounded-lg bg-[#234E36] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#1b3d2a] cursor-pointer disabled:opacity-60"
+            >
+              <Save className="w-3.5 h-3.5" />
+              {saving ? t('Đang lưu...', 'Saving...') : t('Lưu Customer Insight', 'Save Insight')}
+            </button>
+          )}
+        </div>
+      </form>
+    </div>
+  );
+}

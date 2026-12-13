@@ -1,0 +1,1121 @@
+import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, BarChart3,
+  Building2, ChevronDown, ChevronRight, ChevronUp, Download, Flame,
+  HelpCircle, Layers, Search, ShoppingBag, TrendingUp, Warehouse
+} from 'lucide-react';
+import { apiDownload, apiGet, AuthUser, canDo, fmtNum, fmtVnd, NavIntent } from '../api';
+import { useI18n } from '../i18n';
+
+const SalesPerformanceChart = lazy(() => import('./SalesPerformanceChart'));
+
+export type SalesPerfViewMode = 'all' | 'bestsellers' | 'slowmoving' | 'rising' | 'declining';
+type Granularity = 'week' | 'month' | 'quarter' | 'year';
+type GroupBy = 'barcode' | 'category' | 'supplier';
+type SortKey =
+  | 'name' | 'qty' | 'qty_delta_pct' | 'avg_price' | 'price_delta_pct' | 'promo_gap_pct'
+  | 'cost' | 'cost_delta_pct' | 'rev' | 'rev_delta_pct' | 'profit' | 'profit_delta_pct'
+  | 'margin_pct' | 'margin_delta_pp' | 'rev_to_cost_pct' | 'rev_to_cost_delta_pp'
+  | 'stock_3001' | 'stock_9005' | 'inv_cost_3001' | 'gmroi_pct';
+
+interface Props {
+  user: AuthUser;
+  onToast: (msg: string, tone?: 'ok' | 'err') => void;
+  onNavigate?: (tab: string, intent?: NavIntent) => void;
+  initialView?: SalesPerfViewMode;
+  initialNonce?: number;
+}
+
+const BCG_META: Record<string, { vi: string; en: string; cls: string }> = {
+  STAR: { vi: '⭐ Ngôi sao', en: '⭐ Star', cls: 'bg-emerald-50 text-[#234E36] border-emerald-200' },
+  CASH_COW: { vi: '🐄 Bò sữa', en: '🐄 Cash Cow', cls: 'bg-blue-50 text-[#224B85] border-blue-200' },
+  QUESTION: { vi: '❓ Tiềm năng', en: '❓ Question', cls: 'bg-purple-50 text-purple-800 border-purple-200' },
+  DOG: { vi: '🐕 Cân nhắc bỏ', en: '🐕 Dog / Review', cls: 'bg-amber-50 text-amber-900 border-amber-200' },
+  SLOW_MOVING: { vi: '🧊 Tồn chậm (0 bán)', en: '🧊 Slow-Moving (0 sold)', cls: 'bg-rose-50 text-rose-800 border-rose-200' },
+  INACTIVE: { vi: '— Ngừng bán', en: '— Inactive', cls: 'bg-gray-100 text-gray-600 border-gray-200' },
+};
+
+function localizePeriodLabel(rawLabel: string, key: string, lang: 'vi' | 'en') {
+  if (lang !== 'en') return rawLabel;
+  if (key === 'LAST_90D') return 'Last 90 Days (3M)';
+  if (key === 'LAST_60D') return 'Last 60 Days (2M)';
+  if (key === 'LAST_30D') return 'Last 30 Days (1M)';
+  if (key === 'PREV_WINDOW') return 'Prior Window (same length)';
+  return rawLabel;
+}
+
+function DeltaBadge({ val, suffix = '%' }: { val: number; suffix?: string }) {
+  if (!Number.isFinite(val) || Math.abs(val) < 0.05) {
+    return <span className="text-[10px] text-[#8E7C6D] font-mono">0{suffix}</span>;
+  }
+  const pos = val > 0;
+  return (
+    <span className={`inline-flex items-center gap-0.5 text-[10px] font-mono font-bold ${pos ? 'text-[#234E36]' : 'text-rose-700'}`}>
+      {pos ? '▲' : '▼'} {pos ? '+' : ''}{val}{suffix}
+    </span>
+  );
+}
+
+export default function SalesPerformancePanel({ user, onToast, onNavigate, initialView, initialNonce }: Props) {
+  const { lang, t, pName } = useI18n();
+  const canExport = canDo(user, 'sales', 'export');
+
+  const [granularity, setGranularity] = useState<Granularity>('month');
+  const [period, setPeriod] = useState<string>(initialView === 'bestsellers' || initialView === 'slowmoving' ? 'LAST_90D' : '');
+  const [compare, setCompare] = useState<string>('prev');
+  const [groupBy, setGroupBy] = useState<GroupBy>('barcode');
+  const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
+  const [supplierFilter, setSupplierFilter] = useState<string>('ALL');
+  const [quickView, setQuickView] = useState<SalesPerfViewMode>(initialView || 'all');
+  const [bcgFilter, setBcgFilter] = useState<string>('ALL');
+  const [showBcgGuide, setShowBcgGuide] = useState<boolean>(true);
+  const [searchQ, setSearchQ] = useState<string>('');
+
+  const [sortKey, setSortKey] = useState<SortKey>(initialView === 'slowmoving' ? 'inv_cost_3001' : 'rev');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [showChart, setShowChart] = useState<boolean>(true);
+  const [visibleLimit, setVisibleLimit] = useState<number>(30);
+
+  // Inline barcode drill-down state for Supplier / Category rows
+  const [expandedKey, setExpandedKey] = useState<string | null>(null);
+  const [drilldownRows, setDrilldownRows] = useState<Record<string, any[]>>({});
+  const [drilldownLoading, setDrilldownLoading] = useState<string | null>(null);
+
+  const [data, setData] = useState<any>(null);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [exporting, setExporting] = useState<boolean>(false);
+
+  // Clear expanded drill-down whenever the query slice changes
+  useEffect(() => {
+    setExpandedKey(null);
+    setDrilldownRows({});
+  }, [granularity, period, compare, groupBy, categoryFilter, supplierFilter]);
+
+  // Sync deep-link from DashboardView (Best-Sellers / Slow-Moving)
+  useEffect(() => {
+    if (!initialView) return;
+    setQuickView(initialView);
+    if (initialView === 'bestsellers') {
+      setGranularity('month');
+      setPeriod('LAST_90D');
+      setGroupBy('barcode');
+      setSortKey('rev');
+      setSortDir('desc');
+    } else if (initialView === 'slowmoving') {
+      setGranularity('month');
+      setPeriod('LAST_90D');
+      setGroupBy('barcode');
+      setSortKey('inv_cost_3001');
+      setSortDir('desc');
+    }
+  }, [initialView, initialNonce]);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    const qs = new URLSearchParams({
+      granularity,
+      group_by: groupBy,
+      compare,
+      category: categoryFilter,
+      supplier: supplierFilter,
+    });
+    if (period) qs.set('period', period);
+    apiGet(`/api/sales/performance?${qs.toString()}`, { cacheMs: 30000 })
+      .then((res: any) => {
+        if (!active) return;
+        setData(res);
+        if (!period && res?.period) setPeriod(res.period);
+      })
+      .catch((e: any) => {
+        if (active) onToast(e.message, 'err');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, [granularity, period, compare, groupBy, categoryFilter, supplierFilter]);
+
+  const handleGranularityChange = (g: Granularity) => {
+    setGranularity(g);
+    setPeriod(''); // let server select default period for new granularity
+    setCompare('prev');
+    setVisibleLimit(30);
+  };
+
+  const toggleSort = (key: SortKey) => {
+    if (sortKey === key) {
+      setSortDir(d => (d === 'desc' ? 'asc' : 'desc'));
+    } else {
+      setSortKey(key);
+      setSortDir(key === 'name' ? 'asc' : 'desc');
+    }
+  };
+
+  // Toggle inline barcode breakdown when clicking a Supplier or Category row
+  const toggleRowDrilldown = async (rowKey: string) => {
+    if (groupBy === 'barcode') return;
+    if (expandedKey === rowKey) {
+      setExpandedKey(null);
+      return;
+    }
+    setExpandedKey(rowKey);
+    if (drilldownRows[rowKey]) return;
+    setDrilldownLoading(rowKey);
+    try {
+      const qs = new URLSearchParams({
+        granularity,
+        group_by: 'barcode',
+        compare,
+        category: groupBy === 'category' ? rowKey : categoryFilter,
+        supplier: groupBy === 'supplier' ? rowKey : supplierFilter,
+      });
+      if (period || data?.period) qs.set('period', period || data.period);
+      const res: any = await apiGet(`/api/sales/performance?${qs.toString()}`, { cacheMs: 30000 });
+      setDrilldownRows(prev => ({ ...prev, [rowKey]: res?.rows || [] }));
+    } catch (e: any) {
+      onToast(e.message, 'err');
+    } finally {
+      setDrilldownLoading(null);
+    }
+  };
+
+  const openFullBarcodeSlice = (rowKey: string) => {
+    if (groupBy === 'category') setCategoryFilter(rowKey);
+    if (groupBy === 'supplier') setSupplierFilter(rowKey);
+    setGroupBy('barcode');
+    setExpandedKey(null);
+    setVisibleLimit(50);
+  };
+
+  const filteredSortedRows = useMemo(() => {
+    const raw: any[] = data?.rows || [];
+    const q = searchQ.trim().toLowerCase();
+    const list = raw.filter(r => {
+      if (quickView === 'bestsellers' && r.qty <= 0) return false;
+      if (quickView === 'slowmoving' && !(r.qty <= 0 && r.stock_3001 > 0)) return false;
+      if (quickView === 'rising' && !(r.qty > 0 && r.rev_delta_pct > 10)) return false;
+      if (quickView === 'declining' && !(r.prev_rev > 0 && r.rev_delta_pct < -10)) return false;
+      if (bcgFilter !== 'ALL' && r.bcg_quadrant !== bcgFilter) return false;
+      if (!q) return true;
+      return (
+        String(r.barcode || '').toLowerCase().includes(q) ||
+        String(r.name || '').toLowerCase().includes(q) ||
+        String(r.name_en || '').toLowerCase().includes(q) ||
+        String(r.category || '').toLowerCase().includes(q) ||
+        String(r.supplier || '').toLowerCase().includes(q) ||
+        String(r.product_family || '').toLowerCase().includes(q)
+      );
+    });
+
+    list.sort((a, b) => {
+      if (sortKey === 'name') {
+        const av = String(a.name || a.key || '');
+        const bv = String(b.name || b.key || '');
+        return sortDir === 'asc' ? av.localeCompare(bv) : bv.localeCompare(av);
+      }
+      const av = Number(a[sortKey] || 0);
+      const bv = Number(b[sortKey] || 0);
+      return sortDir === 'asc' ? av - bv : bv - av;
+    });
+    return list;
+  }, [data?.rows, searchQ, quickView, bcgFilter, sortKey, sortDir]);
+
+  // Dynamic TOTAL and AVERAGE over currently filtered rows so user always gets exact stats for any slice
+  const sliceSummary = useMemo(() => {
+    const rows = filteredSortedRows;
+    let qty = 0, prevQty = 0, cost = 0, prevCost = 0, rev = 0, prevRev = 0, profit = 0, prevProfit = 0;
+    let s3001 = 0, s9005 = 0, inv3 = 0, inv9 = 0;
+    for (const r of rows) {
+      qty += r.qty || 0;
+      prevQty += r.prev_qty || 0;
+      cost += r.cost || 0;
+      prevCost += r.prev_cost || 0;
+      rev += r.rev || 0;
+      prevRev += r.prev_rev || 0;
+      profit += r.profit || 0;
+      prevProfit += r.prev_profit || 0;
+      s3001 += r.stock_3001 || 0;
+      s9005 += r.stock_9005 || 0;
+      inv3 += r.inv_cost_3001 || 0;
+      inv9 += r.inv_cost_9005 || 0;
+    }
+    const avgPrice = qty > 0 ? Math.round(rev / qty) : 0;
+    const prevAvgPrice = prevQty > 0 ? Math.round(prevRev / prevQty) : 0;
+    const marginPct = rev > 0 ? Number(((profit / rev) * 100).toFixed(1)) : 0;
+    const prevMarginPct = prevRev > 0 ? Number(((prevProfit / prevRev) * 100).toFixed(1)) : 0;
+    const revToCostPct = cost > 0 ? Number(((rev / cost) * 100).toFixed(1)) : 0;
+    const prevRevToCostPct = prevCost > 0 ? Number(((prevRev / prevCost) * 100).toFixed(1)) : 0;
+    const revToCostX = cost > 0 ? Number((rev / cost).toFixed(2)) : 0;
+    const totalInv = inv3 + inv9;
+    const gmroiPct = totalInv > 0 ? Number(((profit / totalInv) * 100).toFixed(1)) : 0;
+
+    const pctD = (c: number, p: number) => (Math.abs(p) < 0.001 ? (c > 0 ? 100 : 0) : Number((((c - p) / Math.abs(p)) * 100).toFixed(1)));
+
+    // Arithmetic average across rows (using selling rows if available, otherwise all filtered rows)
+    const active = rows.filter(r => r.qty > 0);
+    const base = active.length > 0 ? active : rows;
+    const n = base.length || 1;
+    const avgRow = {
+      count: base.length,
+      qty: Number((base.reduce((s, r) => s + (r.qty || 0), 0) / n).toFixed(1)),
+      avg_price: Math.round(base.reduce((s, r) => s + (r.avg_price || 0), 0) / n),
+      cost: Math.round(base.reduce((s, r) => s + (r.cost || 0), 0) / n),
+      rev: Math.round(base.reduce((s, r) => s + (r.rev || 0), 0) / n),
+      profit: Math.round(base.reduce((s, r) => s + (r.profit || 0), 0) / n),
+      margin_pct: Number((base.reduce((s, r) => s + (r.margin_pct || 0), 0) / n).toFixed(1)),
+      rev_to_cost_pct: Number((base.reduce((s, r) => s + (r.rev_to_cost_pct || 0), 0) / n).toFixed(1)),
+      rev_to_cost_x: Number((base.reduce((s, r) => s + (r.rev_to_cost_x || 0), 0) / n).toFixed(2)),
+      stock_3001: Number((base.reduce((s, r) => s + (r.stock_3001 || 0), 0) / n).toFixed(1)),
+      stock_9005: Number((base.reduce((s, r) => s + (r.stock_9005 || 0), 0) / n).toFixed(1)),
+      inv_cost_3001: Math.round(base.reduce((s, r) => s + (r.inv_cost_3001 || 0), 0) / n),
+      gmroi_pct: Number((base.reduce((s, r) => s + (r.gmroi_pct || 0), 0) / n).toFixed(1)),
+    };
+
+    return {
+      total: {
+        count: rows.length,
+        qty,
+        qty_delta_pct: pctD(qty, prevQty),
+        avg_price: avgPrice,
+        price_delta_pct: pctD(avgPrice, prevAvgPrice),
+        cost,
+        cost_delta_pct: pctD(cost, prevCost),
+        rev,
+        rev_delta_pct: pctD(rev, prevRev),
+        profit,
+        profit_delta_pct: pctD(profit, prevProfit),
+        margin_pct: marginPct,
+        margin_delta_pp: Number((marginPct - prevMarginPct).toFixed(1)),
+        rev_to_cost_pct: revToCostPct,
+        rev_to_cost_x: revToCostX,
+        rev_to_cost_delta_pp: Number((revToCostPct - prevRevToCostPct).toFixed(1)),
+        stock_3001: s3001,
+        stock_9005: s9005,
+        inv_cost_3001: inv3,
+        inv_cost_9005: inv9,
+        gmroi_pct: gmroiPct,
+      },
+      avg: avgRow,
+    };
+  }, [filteredSortedRows]);
+
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      const qs = new URLSearchParams({
+        granularity,
+        period: period || data?.period || '',
+        compare,
+        group_by: groupBy,
+        category: categoryFilter,
+        supplier: supplierFilter,
+      });
+      await apiDownload(`/api/sales/performance/export?${qs.toString()}`, `Benom_Sales_Margin_${granularity}_${period || 'current'}_${groupBy}.xlsx`);
+      onToast(t('Đã xuất báo cáo Excel Phân tích Bán hàng & Lợi nhuận!', 'Exported Sales & Margin Excel report!'));
+    } catch (e: any) {
+      onToast(e.message, 'err');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const SortTh = ({ k, label, sub, align = 'right' }: { k: SortKey; label: string; sub?: string; align?: 'left' | 'right' }) => {
+    const active = sortKey === k;
+    return (
+      <th
+        onClick={() => toggleSort(k)}
+        className={`py-2.5 px-2.5 cursor-pointer select-none hover:bg-[#EFE7DC]/70 transition whitespace-nowrap ${
+          align === 'left' ? 'text-left' : 'text-right'
+        } ${active ? 'text-[#224B85] bg-[#EFE7DC]/50' : 'text-[#6e5543]'}`}
+      >
+        <div className={`inline-flex items-center gap-1 ${align === 'right' ? 'justify-end' : ''}`}>
+          <div>
+            <div className="font-bold text-[11px] leading-tight">{label}</div>
+            {sub && <div className="text-[9px] font-normal opacity-80">{sub}</div>}
+          </div>
+          {active ? (
+            sortDir === 'desc' ? <ArrowDown className="w-3 h-3 shrink-0" /> : <ArrowUp className="w-3 h-3 shrink-0" />
+          ) : (
+            <ArrowUpDown className="w-3 h-3 opacity-35 shrink-0" />
+          )}
+        </div>
+      </th>
+    );
+  };
+
+  const bcgCounts = data?.bcg_counts || {};
+  const visibleRows = filteredSortedRows.slice(0, visibleLimit);
+
+  return (
+    <div className="space-y-4">
+      {/* Overview Period Bar (Simplified from 5 role lenses -> Overview only) */}
+      <div className="bg-white rounded-xl border border-[#E6DDD1] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex items-center gap-2">
+          <span className="px-3 py-1 rounded-lg bg-[#3B281A] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm">
+            <BarChart3 className="w-3.5 h-3.5" />
+            {t('Tổng quan (Overview)', 'Overview')}
+          </span>
+          <span className="text-[11px] text-[#6e5543]">
+            {t(
+              'Phân tích giá bán, doanh thu, chi phí, lợi nhuận & hiệu suất vốn đa kỳ',
+              'Multi-period selling price, revenue, cost, margin & inventory return'
+            )}
+          </span>
+        </div>
+        <div className="text-[11px] text-[#6e5543]">
+          {data?.period_label && (
+            <>
+              {t('Kỳ phân tích:', 'Period:')} <strong className="text-[#3B281A]">{localizePeriodLabel(data.period_label, data.period, lang)}</strong>
+              {data?.compare_label && (
+                <> vs <strong className="text-[#224B85]">{localizePeriodLabel(data.compare_label, data.compare, lang)}</strong></>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Control Bar: Granularity, Period A, Compare Period B, Group By, Filters, Export */}
+      <div className="bg-white rounded-xl border border-[#E6DDD1] p-3.5 space-y-3">
+        <div className="flex flex-wrap items-center gap-2.5 justify-between">
+          {/* Granularity */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg bg-[#F8F4EC] border border-[#E6DDD1] p-0.5">
+              {([
+                { id: 'week', label: t('Tuần', 'Week') },
+                { id: 'month', label: t('Tháng', 'Month') },
+                { id: 'quarter', label: t('Quý', 'Quarter') },
+                { id: 'year', label: t('Năm', 'Year') },
+              ] as const).map(g => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => handleGranularityChange(g.id)}
+                  className={`px-3 py-1.5 rounded-md text-xs font-bold transition cursor-pointer ${
+                    granularity === g.id ? 'bg-[#224B85] text-white shadow-sm' : 'text-[#6e5543] hover:text-[#3B281A]'
+                  }`}
+                >
+                  {g.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Period A */}
+            <select
+              aria-label="Period"
+              value={period || data?.period || ''}
+              onChange={e => setPeriod(e.target.value)}
+              className="px-2.5 py-1.5 rounded-lg border border-[#E6DDD1] bg-[#FAF7F2] text-xs font-semibold text-[#3B281A]"
+            >
+              {(data?.available_periods || []).map((p: any) => (
+                <option key={p.key} value={p.key}>{lang === 'en' ? (p.labelEn || p.label) : p.label}</option>
+              ))}
+            </select>
+
+            <span className="text-[11px] font-bold text-[#8E7C6D]">vs</span>
+
+            {/* Compare Period B */}
+            <select
+              aria-label="Compare period"
+              value={compare}
+              onChange={e => setCompare(e.target.value)}
+              className="px-2.5 py-1.5 rounded-lg border border-[#E6DDD1] bg-[#FAF7F2] text-xs font-semibold text-[#224B85]"
+            >
+              <option value="prev">{t('Kỳ liền trước (Prev)', 'Previous Period')}</option>
+              <option value="yoy">{t('Cùng kỳ năm trước (YoY)', 'Same Period Last Year (YoY)')}</option>
+              <option value="none">{t('Không so sánh', 'No Comparison')}</option>
+              {(data?.available_periods || [])
+                .filter((p: any) => p.key !== (period || data?.period) && !p.key.startsWith('LAST_'))
+                .map((p: any) => (
+                  <option key={p.key} value={p.key}>
+                    {t('So với', 'Compare')} {lang === 'en' ? (p.labelEn || p.label) : p.label}
+                  </option>
+                ))}
+            </select>
+          </div>
+
+          {/* Group By Dimension */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg bg-[#F8F4EC] border border-[#E6DDD1] p-0.5">
+              {([
+                { id: 'barcode', icon: ShoppingBag, label: t('Theo Barcode', 'By Barcode') },
+                { id: 'category', icon: Layers, label: t('Theo Ngành hàng', 'By Category') },
+                { id: 'supplier', icon: Building2, label: t('Theo NCC', 'By Supplier') },
+              ] as const).map(d => {
+                const Icon = d.icon;
+                return (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => { setGroupBy(d.id); setVisibleLimit(30); }}
+                    className={`px-2.5 py-1.5 rounded-md text-xs font-bold inline-flex items-center gap-1 transition cursor-pointer ${
+                      groupBy === d.id ? 'bg-[#3B281A] text-white' : 'text-[#6e5543] hover:text-[#3B281A]'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    {d.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {canExport && (
+              <button
+                type="button"
+                disabled={exporting}
+                onClick={handleExport}
+                className="px-3 py-1.5 rounded-lg bg-[#234E36] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#1b3d2a] cursor-pointer disabled:opacity-60"
+              >
+                <Download className="w-3.5 h-3.5" />
+                {exporting ? t('Đang xuất...', 'Exporting...') : t('Xuất Excel', 'Export Excel')}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Row 2: Quick Views, Category, Supplier, Search */}
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#EFE7DC]">
+          <div className="inline-flex flex-wrap gap-1">
+            {([
+              { id: 'all', label: t('Tất cả', 'All') },
+              { id: 'bestsellers', label: t('🔥 Bán chạy', '🔥 Best-Sellers') },
+              { id: 'slowmoving', label: t('⚠️ Tồn chậm (0 bán)', '⚠️ Slow-Moving') },
+              { id: 'rising', label: t('📈 Tăng >10%', '📈 Rising >10%') },
+              { id: 'declining', label: t('📉 Giảm >10%', '📉 Declining >10%') },
+            ] as const).map(v => (
+              <button
+                key={v.id}
+                type="button"
+                onClick={() => {
+                  setQuickView(v.id);
+                  setBcgFilter('ALL');
+                  if (v.id === 'slowmoving') { setSortKey('inv_cost_3001'); setSortDir('desc'); }
+                  else if (v.id === 'bestsellers') { setSortKey('rev'); setSortDir('desc'); }
+                  else if (v.id === 'rising') { setSortKey('rev_delta_pct'); setSortDir('desc'); }
+                  else if (v.id === 'declining') { setSortKey('rev_delta_pct'); setSortDir('asc'); }
+                  setVisibleLimit(30);
+                }}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                  quickView === v.id
+                    ? 'bg-[#3B281A] text-white border-[#3B281A]'
+                    : 'bg-white text-[#563C28] border-[#E6DDD1] hover:bg-[#FAF7F2]'
+                }`}
+              >
+                {v.label}
+              </button>
+            ))}
+          </div>
+
+          <select
+            aria-label="Category filter"
+            value={categoryFilter}
+            onChange={e => setCategoryFilter(e.target.value)}
+            className="px-2.5 py-1 rounded-lg border border-[#E6DDD1] text-xs bg-white text-[#3B281A]"
+          >
+            <option value="ALL">{t('Tất cả Ngành hàng', 'All Categories')}</option>
+            {(data?.filters?.categories || []).map((c: string) => (
+              <option key={c} value={c}>{c === 'Chưa phân loại' ? t('Chưa phân loại', 'Uncategorized') : c}</option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Supplier filter"
+            value={supplierFilter}
+            onChange={e => setSupplierFilter(e.target.value)}
+            className="px-2.5 py-1 rounded-lg border border-[#E6DDD1] text-xs bg-white text-[#3B281A] max-w-[200px]"
+          >
+            <option value="ALL">{t('Tất cả NCC', 'All Suppliers')}</option>
+            {(data?.filters?.suppliers || []).map((s: string) => (
+              <option key={s} value={s}>{s}</option>
+            ))}
+          </select>
+
+          <div className="relative flex-1 min-w-[180px]">
+            <Search className="w-3.5 h-3.5 text-[#8E7C6D] absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQ}
+              onChange={e => setSearchQ(e.target.value)}
+              placeholder={t('Tìm barcode, tên SP, ngành hàng, NCC...', 'Search barcode, product, category, supplier...')}
+              className="w-full pl-8 pr-3 py-1 rounded-lg border border-[#E6DDD1] text-xs bg-[#FAF7F2] focus:bg-white focus:outline-none focus:border-[#3B281A]"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowChart(s => !s)}
+            className="px-2.5 py-1 rounded-lg border border-[#E6DDD1] bg-[#FAF7F2] hover:bg-[#EFE7DC] text-[11px] font-semibold text-[#563C28] inline-flex items-center gap-1 cursor-pointer"
+          >
+            {showChart ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            {t('Biểu đồ xu hướng', 'Trend Chart')}
+          </button>
+        </div>
+
+        {/* BCG Quadrant Quick Filter Pills + Explanation Toggle */}
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span className="text-[#6e5543] font-semibold mr-1">{t('Phân loại BCG:', 'BCG Matrix:')}</span>
+            <button
+              type="button"
+              onClick={() => setBcgFilter('ALL')}
+              className={`px-2 py-0.5 rounded-full border font-semibold cursor-pointer ${
+                bcgFilter === 'ALL' ? 'bg-[#3B281A] text-white border-[#3B281A]' : 'bg-white text-[#6e5543] border-[#E6DDD1]'
+              }`}
+            >
+              {t('Tất cả', 'All')} ({data?.totals?.row_count || 0})
+            </button>
+            {(['STAR', 'CASH_COW', 'QUESTION', 'DOG', 'SLOW_MOVING'] as const).map(k => {
+              const m = BCG_META[k];
+              const active = bcgFilter === k;
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setBcgFilter(active ? 'ALL' : k)}
+                  className={`px-2 py-0.5 rounded-full border font-semibold cursor-pointer transition ${
+                    active ? 'ring-2 ring-[#3B281A] ' + m.cls : m.cls + ' opacity-85 hover:opacity-100'
+                  }`}
+                >
+                  {lang === 'en' ? m.en : m.vi} ({bcgCounts[k] || 0})
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setShowBcgGuide(s => !s)}
+              className="ml-auto px-2 py-0.5 rounded-full border border-[#D6BCA5] bg-[#FAF7F2] hover:bg-[#EFE7DC] text-[#563C28] font-semibold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <HelpCircle className="w-3 h-3" />
+              {showBcgGuide ? t('Ẩn giải thích BCG', 'Hide BCG guide') : t('Giải thích chỉ số BCG', 'Explain BCG numbers')}
+            </button>
+          </div>
+
+          {showBcgGuide && (() => {
+            const avgRev = Number(data?.bcg_thresholds?.avg_sold_rev || data?.averages?.rev || 0);
+            const marginBench = Number(data?.bcg_thresholds?.overall_margin_pct ?? data?.totals?.margin_pct ?? 0);
+            return (
+              <div className="rounded-xl bg-[#FAF7F2] border border-[#E6DDD1] p-3 space-y-2 text-[11px]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-bold text-[#3B281A]">
+                    {t('Cách đọc các con số trong Ma trận BCG (tính tự động theo kỳ đang chọn):', 'How BCG Matrix Numbers Are Calculated (dynamic for the active period):')}
+                  </div>
+                  <div className="text-[#6e5543]">
+                    {t('Ngưỡng phân loại:', 'Thresholds:')}{' '}
+                    <strong className="text-[#224B85] font-mono">{t('DT TB', 'Avg Rev')} = {fmtVnd(avgRev)}</strong> •{' '}
+                    <strong className="text-[#234E36] font-mono">{t('Biên LN chung', 'Overall Margin')} = {marginBench}%</strong>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                  <div className="rounded-lg bg-emerald-50/80 border border-emerald-200 p-2 space-y-0.5">
+                    <div className="font-bold text-[#234E36]">⭐ {t('Ngôi sao', 'Star')} ({bcgCounts.STAR || 0})</div>
+                    <div className="text-[10px] text-[#234E36]/90">
+                      {t(`DT ≥ ${fmtVnd(avgRev)} & LN/DT ≥ ${marginBench}%`, `Rev ≥ ${fmtVnd(avgRev)} & Margin ≥ ${marginBench}%`)}
+                    </div>
+                    <div className="text-[10px] text-[#3B281A]">
+                      {t('Chủ lực sinh lời cao → ưu tiên tồn kho & mở rộng.', 'High-margin winners → protect stock & scale.')}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-blue-50/80 border border-blue-200 p-2 space-y-0.5">
+                    <div className="font-bold text-[#224B85]">🐄 {t('Bò sữa', 'Cash Cow')} ({bcgCounts.CASH_COW || 0})</div>
+                    <div className="text-[10px] text-[#224B85]/90">
+                      {t(`DT ≥ ${fmtVnd(avgRev)} & LN/DT < ${marginBench}%`, `Rev ≥ ${fmtVnd(avgRev)} & Margin < ${marginBench}%`)}
+                    </div>
+                    <div className="text-[10px] text-[#3B281A]">
+                      {t('Bán chạy tạo dòng tiền → đàm phán giảm giá vốn NCC.', 'Strong cashflow volume → renegotiate COGS.')}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-purple-50/80 border border-purple-200 p-2 space-y-0.5">
+                    <div className="font-bold text-purple-800">❓ {t('Tiềm năng', 'Question')} ({bcgCounts.QUESTION || 0})</div>
+                    <div className="text-[10px] text-purple-800/90">
+                      {t(`DT < ${fmtVnd(avgRev)} & LN/DT ≥ ${marginBench}%`, `Rev < ${fmtVnd(avgRev)} & Margin ≥ ${marginBench}%`)}
+                    </div>
+                    <div className="text-[10px] text-[#3B281A]">
+                      {t('Biên lợi nhuận tốt nhưng bán ít → phù hợp chạy Ads / Bundle.', 'High margin, low volume → boost with Ads/Bundles.')}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-amber-50/80 border border-amber-200 p-2 space-y-0.5">
+                    <div className="font-bold text-amber-900">🐕 {t('Cân nhắc bỏ', 'Dog / Review')} ({bcgCounts.DOG || 0})</div>
+                    <div className="text-[10px] text-amber-900/90">
+                      {t(`DT < ${fmtVnd(avgRev)} & LN/DT < ${marginBench}%`, `Rev < ${fmtVnd(avgRev)} & Margin < ${marginBench}%`)}
+                    </div>
+                    <div className="text-[10px] text-[#3B281A]">
+                      {t('Bán chậm & biên thấp → cân nhắc ngừng nhập mới.', 'Low rev & low margin → review to discontinue.')}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-rose-50/80 border border-rose-200 p-2 space-y-0.5">
+                    <div className="font-bold text-rose-800">🧊 {t('Tồn chậm (0 bán)', 'Slow-Moving')} ({bcgCounts.SLOW_MOVING || 0})</div>
+                    <div className="text-[10px] text-rose-800/90">
+                      {t('SL bán = 0 & Tồn Store 3001 > 0', 'Qty sold = 0 & Store 3001 stock > 0')}
+                    </div>
+                    <div className="text-[10px] text-[#3B281A]">
+                      {t('Đang chôn vốn trưng bày → đảo kệ hoặc Flash Sale.', 'Tied floor capital → rotate display or markdown.')}
+                    </div>
+                  </div>
+                </div>
+                <div className="text-[10px] text-[#6e5543]">
+                  {t(
+                    'Lưu ý: Số trong ngoặc (…) là số lượng dòng (Barcode / Ngành hàng / NCC) thuộc từng nhóm ở kỳ đang chọn. Nhóm chưa bán và hết tồn sẽ không hiển thị vào 5 nhóm này nên tổng có thể nhỏ hơn "Tất cả".',
+                    'Note: Numbers in (…) count the lines (Barcodes / Categories / Suppliers) in each bucket for the active period. Inactive rows with zero sales and zero 3001 stock are excluded, so buckets may sum slightly below "All".'
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+        </div>
+      </div>
+
+      {/* KPI Summary Strip */}
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+        <div className="bg-white rounded-xl border border-[#E6DDD1] p-3.5">
+          <div className="text-[11px] font-semibold text-[#6e5543]">{t('Doanh thu (Revenue)', 'Revenue')}</div>
+          <div className="text-base sm:text-lg font-extrabold text-[#224B85] font-mono mt-1">{fmtVnd(sliceSummary.total.rev)}</div>
+          <div className="flex items-center justify-between mt-1">
+            <DeltaBadge val={sliceSummary.total.rev_delta_pct} />
+            <span className="text-[10px] text-[#6e5543]">{t('TB:', 'Avg:')} {fmtNum(Math.round(sliceSummary.avg.rev / 1e6 * 10) / 10)}M</span>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-xl border border-[#E6DDD1] p-3.5">
+          <div className="text-[11px] font-semibold text-[#6e5543]">{t('Chi phí vốn (COGS)', 'Cost of Goods')}</div>
+          <div className="text-base sm:text-lg font-extrabold text-[#7C5638] font-mono mt-1">{fmtVnd(sliceSummary.total.cost)}</div>
+          <div className="flex items-center justify-between mt-1">
+            <DeltaBadge val={sliceSummary.total.cost_delta_pct} />
+            <span className="text-[10px] text-[#6e5543]">
+              {sliceSummary.total.rev > 0 ? `${((sliceSummary.total.cost / sliceSummary.total.rev) * 100).toFixed(1)}% ${t('DT', 'Rev')}` : '—'}
+            </span>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-xl border border-[#E6DDD1] p-3.5">
+          <div className="text-[11px] font-semibold text-[#6e5543]">{t('Lợi nhuận gộp (Profit)', 'Gross Profit')}</div>
+          <div className="text-base sm:text-lg font-extrabold text-[#234E36] font-mono mt-1">{fmtVnd(sliceSummary.total.profit)}</div>
+          <div className="flex items-center justify-between mt-1">
+            <DeltaBadge val={sliceSummary.total.profit_delta_pct} />
+            <span className="text-[10px] font-bold text-[#234E36]">{t('LN/DT:', 'Margin:')} {sliceSummary.total.margin_pct}%</span>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-xl border border-[#E6DDD1] p-3.5">
+          <div className="text-[11px] font-semibold text-[#6e5543]">{t('Lợi nhuận / Doanh thu', 'Profit / Revenue %')}</div>
+          <div className="text-base sm:text-lg font-extrabold text-[#234E36] font-mono mt-1">{sliceSummary.total.margin_pct}%</div>
+          <div className="flex items-center justify-between mt-1">
+            <DeltaBadge val={sliceSummary.total.margin_delta_pp} suffix="pp" />
+            <span className="text-[10px] text-[#6e5543]">{t('TB:', 'Avg:')} {sliceSummary.avg.margin_pct}%</span>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-xl border border-[#E6DDD1] p-3.5">
+          <div className="text-[11px] font-semibold text-[#6e5543]">{t('Doanh thu / Chi phí', 'Revenue / Cost Ratio')}</div>
+          <div className="text-base sm:text-lg font-extrabold text-[#3B281A] font-mono mt-1">
+            {sliceSummary.total.rev_to_cost_pct}% <span className="text-xs font-bold text-[#224B85]">({sliceSummary.total.rev_to_cost_x}x)</span>
+          </div>
+          <div className="flex items-center justify-between mt-1">
+            <DeltaBadge val={sliceSummary.total.rev_to_cost_delta_pp} suffix="pp" />
+            <span className="text-[10px] text-[#6e5543]">{t('TB:', 'Avg:')} {sliceSummary.avg.rev_to_cost_x}x</span>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-xl border border-[#E6DDD1] p-3.5">
+          <div className="text-[11px] font-semibold text-[#6e5543]">{t('SL bán • Giá bán TB', 'Units • Avg Price')}</div>
+          <div className="text-base sm:text-lg font-extrabold text-[#3B281A] font-mono mt-1">
+            {fmtNum(sliceSummary.total.qty)} <span className="text-xs font-semibold text-[#6e5543]">{t('sp', 'pcs')}</span>
+          </div>
+          <div className="flex items-center justify-between mt-1">
+            <span className="text-[10px] font-mono font-bold text-[#C2410C]">{fmtVnd(sliceSummary.total.avg_price)}</span>
+            <span className="text-[10px] text-[#6e5543]">GMROI: {sliceSummary.total.gmroi_pct}%</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Lazy Multi-Period Trend Chart */}
+      {showChart && (
+        <Suspense fallback={<div className="bg-white rounded-xl border border-[#E6DDD1] p-6 text-center text-xs text-[#6e5543]">{t('Đang tải biểu đồ...', 'Loading trend chart...')}</div>}>
+          <SalesPerformanceChart
+            trend={data?.trend || []}
+            granularity={granularity}
+            activePeriod={localizePeriodLabel(data?.period_label || period, data?.period || period, lang)}
+            comparePeriod={localizePeriodLabel(data?.compare_label || '', data?.compare || '', lang)}
+          />
+        </Suspense>
+      )}
+
+      {/* Main Sortable Comparison Table with Pinned TOTAL & AVERAGE Rows */}
+      <div className="bg-white rounded-xl border border-[#E6DDD1] overflow-hidden">
+        <div className="px-4 py-3 border-b border-[#EFE7DC] flex flex-wrap items-center justify-between gap-2 bg-[#FAF7F2]">
+          <div>
+            <h3 className="font-bold text-sm text-[#3B281A] flex items-center gap-1.5">
+              {quickView === 'bestsellers' ? <Flame className="w-4 h-4 text-[#234E36]" /> : quickView === 'slowmoving' ? <AlertTriangle className="w-4 h-4 text-amber-600" /> : <TrendingUp className="w-4 h-4 text-[#224B85]" />}
+              {t(
+                `Bảng So sánh Giá bán, Doanh thu, Chi phí & Lợi nhuận (${filteredSortedRows.length} dòng)`,
+                `Price, Sales, Cost & Margin Comparison Table (${filteredSortedRows.length} rows)`
+              )}
+            </h3>
+            <p className="text-[11px] text-[#6e5543]">
+              {t(
+                'Nhấn vào bất kỳ tiêu đề cột nào để sắp xếp Tăng dần (↑) hoặc Giảm dần (↓). Hai dòng Tổng cộng & Trung bình tự động tính theo bộ lọc hiện tại.',
+                'Click any column header to sort Ascending (↑) or Descending (↓). Total & Average rows dynamically recalculate for the active slice.'
+              )}
+            </p>
+          </div>
+          <div className="text-[11px] text-[#6e5543] font-mono">
+            {t('Hiển thị', 'Showing')} <strong>{visibleRows.length}</strong> / <strong>{filteredSortedRows.length}</strong>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs border-collapse">
+            <thead>
+              <tr className="bg-[#F8F4EC] border-b border-[#E6DDD1]">
+                <SortTh k="name" label={groupBy === 'category' ? t('Ngành hàng', 'Category') : groupBy === 'supplier' ? t('Nhà cung cấp', 'Supplier') : t('Barcode / Sản phẩm', 'Barcode / Product')} align="left" />
+                <SortTh k="qty" label={t('SL bán', 'Qty')} sub="% • Δ%" />
+                <SortTh k="avg_price" label={t('Giá bán TB', 'Avg Price')} sub={t('Δ% vs kỳ trước', 'Δ% vs prior')} />
+                <SortTh k="cost" label={t('Chi phí (COGS)', 'Cost (COGS)')} sub="% • Δ%" />
+                <SortTh k="rev" label={t('Doanh thu', 'Revenue')} sub="% • Δ%" />
+                <SortTh k="profit" label={t('Lợi nhuận', 'Profit')} sub="% • Δ%" />
+                <SortTh k="margin_pct" label={t('LN / DT %', 'Profit/Rev %')} sub="Δpp" />
+                <SortTh k="rev_to_cost_pct" label={t('DT / CP', 'Rev / Cost')} sub="% • x" />
+                <SortTh k="stock_3001" label={t('Tồn 3001 / 9005', 'Stock 3001/9005')} sub={t('Vốn tồn 3001', '3001 Capital')} />
+                <SortTh k="gmroi_pct" label="GMROI %" sub="BCG" />
+                {groupBy === 'barcode' && <th className="py-2.5 px-2.5 text-right text-[11px] font-bold text-[#6e5543]">{t('Tác vụ', 'Action')}</th>}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#EFE7DC]">
+              {/* Pinned Row 1: TOTAL */}
+              <tr className="bg-[#3B281A]/8 font-bold border-b-2 border-[#D6BCA5]">
+                <td className="py-2.5 px-2.5 text-[#3B281A]">
+                  <div>∑ {t('TỔNG CỘNG (BỘ LỌC)', 'TOTAL (FILTERED)')}</div>
+                  <div className="text-[10px] font-normal text-[#6e5543]">{sliceSummary.total.count} {t('dòng', 'rows')}</div>
+                </td>
+                <td className="py-2.5 px-2.5 text-right font-mono">
+                  <div>{fmtNum(sliceSummary.total.qty)}</div>
+                  <DeltaBadge val={sliceSummary.total.qty_delta_pct} />
+                </td>
+                <td className="py-2.5 px-2.5 text-right font-mono whitespace-nowrap">
+                  <div>{fmtVnd(sliceSummary.total.avg_price)}</div>
+                  <DeltaBadge val={sliceSummary.total.price_delta_pct} />
+                </td>
+                <td className="py-2.5 px-2.5 text-right font-mono text-[#7C5638] whitespace-nowrap">
+                  <div>{fmtVnd(sliceSummary.total.cost)}</div>
+                  <DeltaBadge val={sliceSummary.total.cost_delta_pct} />
+                </td>
+                <td className="py-2.5 px-2.5 text-right font-mono text-[#224B85] whitespace-nowrap">
+                  <div>{fmtVnd(sliceSummary.total.rev)}</div>
+                  <DeltaBadge val={sliceSummary.total.rev_delta_pct} />
+                </td>
+                <td className="py-2.5 px-2.5 text-right font-mono text-[#234E36] whitespace-nowrap">
+                  <div>{fmtVnd(sliceSummary.total.profit)}</div>
+                  <DeltaBadge val={sliceSummary.total.profit_delta_pct} />
+                </td>
+                <td className="py-2.5 px-2.5 text-right font-mono text-[#234E36]">
+                  <div>{sliceSummary.total.margin_pct}%</div>
+                  <DeltaBadge val={sliceSummary.total.margin_delta_pp} suffix="pp" />
+                </td>
+                <td className="py-2.5 px-2.5 text-right font-mono text-[#3B281A]">
+                  <div>{sliceSummary.total.rev_to_cost_pct}%</div>
+                  <div className="text-[10px] text-[#224B85]">{sliceSummary.total.rev_to_cost_x}x</div>
+                </td>
+                <td className="py-2.5 px-2.5 text-right font-mono">
+                  <div>{fmtNum(sliceSummary.total.stock_3001)} / {fmtNum(sliceSummary.total.stock_9005)}</div>
+                  <div className="text-[10px] text-[#6e5543]">{fmtVnd(sliceSummary.total.inv_cost_3001)}</div>
+                </td>
+                <td className="py-2.5 px-2.5 text-right font-mono text-[#234E36]">
+                  {sliceSummary.total.gmroi_pct}%
+                </td>
+                {groupBy === 'barcode' && <td className="py-2.5 px-2.5 text-right text-[10px] text-[#6e5543]">—</td>}
+              </tr>
+
+              {/* Pinned Row 2: AVERAGE */}
+              <tr className="bg-blue-50/60 font-semibold border-b-2 border-blue-200/70">
+                <td className="py-2 px-2.5 text-[#224B85]">
+                  <div>x̄ {t('TRUNG BÌNH / DÒNG', 'AVERAGE / ROW')}</div>
+                  <div className="text-[10px] font-normal text-[#6e5543]">{t(`Tính trên ${sliceSummary.avg.count} dòng`, `Across ${sliceSummary.avg.count} lines`)}</div>
+                </td>
+                <td className="py-2 px-2.5 text-right font-mono text-[#3B281A]">{fmtNum(sliceSummary.avg.qty)}</td>
+                <td className="py-2 px-2.5 text-right font-mono text-[#C2410C] whitespace-nowrap">{fmtVnd(sliceSummary.avg.avg_price)}</td>
+                <td className="py-2 px-2.5 text-right font-mono text-[#7C5638] whitespace-nowrap">{fmtVnd(sliceSummary.avg.cost)}</td>
+                <td className="py-2 px-2.5 text-right font-mono text-[#224B85] whitespace-nowrap">{fmtVnd(sliceSummary.avg.rev)}</td>
+                <td className="py-2 px-2.5 text-right font-mono text-[#234E36] whitespace-nowrap">{fmtVnd(sliceSummary.avg.profit)}</td>
+                <td className="py-2 px-2.5 text-right font-mono text-[#234E36]">{sliceSummary.avg.margin_pct}%</td>
+                <td className="py-2 px-2.5 text-right font-mono text-[#3B281A]">
+                  {sliceSummary.avg.rev_to_cost_pct}% <span className="text-[10px] text-[#224B85]">({sliceSummary.avg.rev_to_cost_x}x)</span>
+                </td>
+                <td className="py-2 px-2.5 text-right font-mono text-[#6e5543]">
+                  {fmtNum(sliceSummary.avg.stock_3001)} / {fmtNum(sliceSummary.avg.stock_9005)}
+                </td>
+                <td className="py-2 px-2.5 text-right font-mono text-[#234E36]">{sliceSummary.avg.gmroi_pct}%</td>
+                {groupBy === 'barcode' && <td className="py-2 px-2.5 text-right text-[10px] text-[#6e5543]">—</td>}
+              </tr>
+
+              {loading ? (
+                <tr>
+                  <td colSpan={groupBy === 'barcode' ? 11 : 10} className="py-10 text-center text-[#6e5543]">
+                    {t('Đang tổng hợp dữ liệu bán hàng & lợi nhuận...', 'Computing sales & margin analytics...')}
+                  </td>
+                </tr>
+              ) : visibleRows.length === 0 ? (
+                <tr>
+                  <td colSpan={groupBy === 'barcode' ? 11 : 10} className="py-10 text-center text-[#6e5543]">
+                    {t('Không có dòng dữ liệu phù hợp với bộ lọc hiện tại.', 'No rows match the current filter.')}
+                  </td>
+                </tr>
+              ) : (
+                visibleRows.map((r: any) => {
+                  const bcg = BCG_META[r.bcg_quadrant] || BCG_META.DOG;
+                  const displayName = groupBy === 'barcode'
+                    ? pName(r.barcode, r.name, r.name_en)
+                    : r.name;
+                  const canExpand = groupBy !== 'barcode';
+                  const isExpanded = canExpand && expandedKey === r.key;
+                  const childRows = isExpanded ? (drilldownRows[r.key] || []) : [];
+                  const isLoadingChild = drilldownLoading === r.key;
+                  return (
+                    <React.Fragment key={r.key}>
+                    <tr
+                      onClick={() => { if (canExpand) toggleRowDrilldown(r.key); }}
+                      className={`transition ${
+                        canExpand ? 'cursor-pointer hover:bg-[#EFE7DC]/60' : 'hover:bg-[#FAF7F2]'
+                      } ${isExpanded ? 'bg-[#EFE7DC]/55 border-l-4 border-l-[#224B85]' : ''}`}
+                    >
+                      <td className="py-2.5 px-2.5 max-w-[260px]">
+                        <div className="flex items-center gap-1.5">
+                          {canExpand && (
+                            isExpanded
+                              ? <ChevronDown className="w-3.5 h-3.5 text-[#224B85] shrink-0" />
+                              : <ChevronRight className="w-3.5 h-3.5 text-[#8E7C6D] shrink-0" />
+                          )}
+                          <div className="font-semibold text-[#3B281A] truncate" title={displayName}>{displayName}</div>
+                        </div>
+                        <div className={`flex flex-wrap items-center gap-1.5 text-[10px] text-[#6e5543] mt-0.5 ${canExpand ? 'pl-5' : ''}`}>
+                          {groupBy === 'barcode' && <span className="font-mono bg-[#F8F4EC] px-1.5 py-0.5 rounded">{r.barcode}</span>}
+                          {groupBy !== 'category' && r.category && <span className="truncate max-w-[110px]">{r.category}</span>}
+                          {groupBy !== 'supplier' && r.supplier && <span className="text-[#8E7C6D] truncate max-w-[110px]">• {r.supplier}</span>}
+                          {groupBy !== 'barcode' && (
+                            <span className="font-mono text-[#224B85]">
+                              {r.active_sold_skus}/{r.sku_count} SKU{r.slow_skus > 0 ? ` • ${r.slow_skus} slow` : ''} • {isExpanded ? t('Thu gọn', 'Collapse') : t('Click xem barcode', 'Click for barcodes')}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+
+                      {/* Qty */}
+                      <td className="py-2.5 px-2.5 text-right font-mono">
+                        <div className="font-bold text-[#3B281A]">{fmtNum(r.qty)}</div>
+                        <div className="flex items-center justify-end gap-1">
+                          <span className="text-[10px] text-[#8E7C6D]">{r.qty_share_pct}%</span>
+                          <DeltaBadge val={r.qty_delta_pct} />
+                        </div>
+                      </td>
+
+                      {/* Avg Selling Price */}
+                      <td className="py-2.5 px-2.5 text-right font-mono whitespace-nowrap">
+                        <div className="font-bold text-[#3B281A]">{r.avg_price > 0 ? fmtVnd(r.avg_price) : '—'}</div>
+                        <div className="flex items-center justify-end gap-1">
+                          <DeltaBadge val={r.price_delta_pct} />
+                          {r.promo_gap_pct > 3 && (
+                            <span className="text-[9px] px-1 rounded bg-orange-50 text-orange-800 border border-orange-200" title={t('Chênh lệch so với giá niêm yết', 'Discount gap vs retail')}>
+                              -{r.promo_gap_pct}%
+                            </span>
+                          )}
+                        </div>
+                      </td>
+
+                      {/* Cost */}
+                      <td className="py-2.5 px-2.5 text-right font-mono whitespace-nowrap">
+                        <div className="text-[#7C5638] font-semibold">{fmtVnd(r.cost)}</div>
+                        <div className="flex items-center justify-end gap-1">
+                          <span className="text-[10px] text-[#8E7C6D]">{r.cost_share_pct}%</span>
+                          <DeltaBadge val={r.cost_delta_pct} />
+                        </div>
+                      </td>
+
+                      {/* Revenue */}
+                      <td className="py-2.5 px-2.5 text-right font-mono whitespace-nowrap">
+                        <div className="text-[#224B85] font-bold">{fmtVnd(r.rev)}</div>
+                        <div className="flex items-center justify-end gap-1">
+                          <span className="text-[10px] text-[#8E7C6D]">{r.rev_share_pct}%</span>
+                          <DeltaBadge val={r.rev_delta_pct} />
+                        </div>
+                      </td>
+
+                      {/* Profit */}
+                      <td className="py-2.5 px-2.5 text-right font-mono whitespace-nowrap">
+                        <div className={`font-bold ${r.profit >= 0 ? 'text-[#234E36]' : 'text-rose-700'}`}>{fmtVnd(r.profit)}</div>
+                        <div className="flex items-center justify-end gap-1">
+                          <span className="text-[10px] text-[#8E7C6D]">{r.profit_share_pct}%</span>
+                          <DeltaBadge val={r.profit_delta_pct} />
+                        </div>
+                      </td>
+
+                      {/* Margin % (Profit / Rev) */}
+                      <td className="py-2.5 px-2.5 text-right font-mono">
+                        <div className={`font-bold ${r.margin_pct >= 45 ? 'text-[#234E36]' : r.margin_pct >= 30 ? 'text-amber-700' : 'text-rose-700'}`}>
+                          {r.margin_pct}%
+                        </div>
+                        <DeltaBadge val={r.margin_delta_pp} suffix="pp" />
+                      </td>
+
+                      {/* Rev / Cost */}
+                      <td className="py-2.5 px-2.5 text-right font-mono">
+                        <div className="font-bold text-[#3B281A]">{r.rev_to_cost_pct}%</div>
+                        <div className="text-[10px] text-[#224B85] font-semibold">{r.rev_to_cost_x}x</div>
+                      </td>
+
+                      {/* Stock 3001 / 9005 */}
+                      <td className="py-2.5 px-2.5 text-right font-mono">
+                        <div className="font-semibold text-[#3B281A]">
+                          <span className={r.qty > 0 && r.stock_3001 <= 2 ? 'text-rose-700 font-bold' : ''}>{fmtNum(r.stock_3001)}</span>
+                          <span className="text-[#8E7C6D]"> / </span>
+                          <span className="text-[#224B85]">{fmtNum(r.stock_9005)}</span>
+                        </div>
+                        <div className="text-[10px] text-[#6e5543]">{r.inv_cost_3001 > 0 ? fmtVnd(r.inv_cost_3001) : '—'}</div>
+                      </td>
+
+                      {/* GMROI & BCG */}
+                      <td className="py-2.5 px-2.5 text-right">
+                        <div className="font-mono font-bold text-[#3B281A]">{r.gmroi_pct}%</div>
+                        <span className={`inline-block mt-0.5 px-1.5 py-0.5 rounded-full border text-[9px] font-bold whitespace-nowrap ${bcg.cls}`}>
+                          {lang === 'en' ? bcg.en : bcg.vi}
+                        </span>
+                      </td>
+
+                      {/* Quick Action Links */}
+                      {groupBy === 'barcode' && (
+                        <td className="py-2.5 px-2.5 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            {onNavigate && r.stock_9005 > 0 && r.qty > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => onNavigate('warehouse', { subTab: 'wh9005', wh9005Sub: 'slips' })}
+                                className="px-2 py-1 rounded-md bg-[#234E36] text-white text-[10px] font-semibold hover:bg-[#1b3d2a] cursor-pointer"
+                                title={t('Mở Phiếu xuất Kho DC 9005 → Store 3001', 'Open DC 9005 → Store 3001 Dispatch Slips')}
+                              >
+                                + XK 9005
+                              </button>
+                            )}
+                            {onNavigate && (
+                              <button
+                                type="button"
+                                onClick={() => onNavigate('warehouse', { subTab: 'aging', agingSearch: r.barcode })}
+                                className="px-2 py-1 rounded-md bg-[#F8F4EC] border border-[#E6DDD1] text-[#563C28] text-[10px] font-semibold hover:bg-[#EFE7DC] cursor-pointer"
+                                title={t('Xem tuổi tồn kho & lịch sử PO', 'Inspect Aging Stock & PO History')}
+                              >
+                                <Warehouse className="w-3 h-3 inline mr-0.5" />Aging
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                    {isExpanded && (
+                      <tr className="bg-[#FAF7F2]">
+                        <td colSpan={10} className="p-3 border-l-4 border-l-[#224B85]">
+                          <div className="bg-white rounded-xl border border-[#D6BCA5] overflow-hidden">
+                            <div className="px-3 py-2 bg-[#F8F4EC] border-b border-[#EFE7DC] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                              <div className="font-bold text-[#3B281A]">
+                                {t(
+                                  `Chi tiết Barcode thuộc ${groupBy === 'supplier' ? 'Nhà cung cấp' : 'Ngành hàng'}: ${r.name} (${childRows.length} SKU)`,
+                                  `Barcode Breakdown for ${groupBy === 'supplier' ? 'Supplier' : 'Category'}: ${r.name} (${childRows.length} SKUs)`
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={e => { e.stopPropagation(); openFullBarcodeSlice(r.key); }}
+                                className="px-2.5 py-1 rounded-lg bg-[#224B85] text-white font-semibold hover:bg-[#1a3a68] cursor-pointer"
+                              >
+                                {t('Mở toàn bảng Barcode này →', 'Open full Barcode table →')}
+                              </button>
+                            </div>
+                            {isLoadingChild ? (
+                              <div className="p-4 text-center text-xs text-[#6e5543]">
+                                {t('Đang tải chi tiết các dòng barcode...', 'Loading barcode rows...')}
+                              </div>
+                            ) : childRows.length === 0 ? (
+                              <div className="p-4 text-center text-xs text-[#6e5543]">
+                                {t('Không có barcode nào trong nhóm này.', 'No barcodes found in this group.')}
+                              </div>
+                            ) : (
+                              <div className="overflow-x-auto max-h-[360px] overflow-y-auto">
+                                <table className="w-full text-[11px] border-collapse">
+                                  <thead className="bg-[#FAF7F2] sticky top-0 border-b border-[#E6DDD1] text-[#6e5543]">
+                                    <tr>
+                                      <th className="py-1.5 px-2.5 text-left font-bold">{t('Barcode / Sản phẩm', 'Barcode / Product')}</th>
+                                      <th className="py-1.5 px-2 text-right font-bold">{t('SL', 'Qty')}</th>
+                                      <th className="py-1.5 px-2 text-right font-bold">{t('Giá bán TB', 'Avg Price')}</th>
+                                      <th className="py-1.5 px-2 text-right font-bold">{t('Chi phí', 'COGS')}</th>
+                                      <th className="py-1.5 px-2 text-right font-bold">{t('Doanh thu', 'Revenue')}</th>
+                                      <th className="py-1.5 px-2 text-right font-bold">{t('Lợi nhuận', 'Profit')}</th>
+                                      <th className="py-1.5 px-2 text-right font-bold">{t('LN/DT %', 'Margin %')}</th>
+                                      <th className="py-1.5 px-2 text-right font-bold">{t('DT/CP', 'Rev/Cost')}</th>
+                                      <th className="py-1.5 px-2 text-right font-bold">{t('Tồn 3001/9005', '3001/9005')}</th>
+                                      <th className="py-1.5 px-2 text-right font-bold">BCG</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-[#EFE7DC]">
+                                    {childRows.map((cr: any) => {
+                                      const cBcg = BCG_META[cr.bcg_quadrant] || BCG_META.DOG;
+                                      const cName = pName(cr.barcode, cr.name, cr.name_en);
+                                      return (
+                                        <tr key={cr.barcode} className="hover:bg-[#FAF7F2]">
+                                          <td className="py-1.5 px-2.5 max-w-[260px]">
+                                            <div className="font-semibold text-[#3B281A] truncate" title={cName}>{cName}</div>
+                                            <div className="font-mono text-[10px] text-[#6e5543]">
+                                              {cr.barcode}
+                                              {groupBy === 'supplier' && cr.category ? ` • ${cr.category}` : ''}
+                                              {groupBy === 'category' && cr.supplier ? ` • ${cr.supplier}` : ''}
+                                            </div>
+                                          </td>
+                                          <td className="py-1.5 px-2 text-right font-mono font-bold">{fmtNum(cr.qty)}</td>
+                                          <td className="py-1.5 px-2 text-right font-mono whitespace-nowrap">{cr.avg_price > 0 ? fmtVnd(cr.avg_price) : '—'}</td>
+                                          <td className="py-1.5 px-2 text-right font-mono whitespace-nowrap text-[#7C5638]">{fmtVnd(cr.cost)}</td>
+                                          <td className="py-1.5 px-2 text-right font-mono whitespace-nowrap font-bold text-[#224B85]">{fmtVnd(cr.rev)}</td>
+                                          <td className={`py-1.5 px-2 text-right font-mono whitespace-nowrap font-bold ${cr.profit >= 0 ? 'text-[#234E36]' : 'text-rose-700'}`}>{fmtVnd(cr.profit)}</td>
+                                          <td className="py-1.5 px-2 text-right font-mono font-bold">{cr.margin_pct}%</td>
+                                          <td className="py-1.5 px-2 text-right font-mono whitespace-nowrap">{cr.rev_to_cost_pct}% ({cr.rev_to_cost_x}x)</td>
+                                          <td className="py-1.5 px-2 text-right font-mono whitespace-nowrap">{fmtNum(cr.stock_3001)} / {fmtNum(cr.stock_9005)}</td>
+                                          <td className="py-1.5 px-2 text-right">
+                                            <span className={`inline-block px-1.5 py-0.5 rounded-full border text-[9px] font-bold whitespace-nowrap ${cBcg.cls}`}>
+                                              {lang === 'en' ? cBcg.en : cBcg.vi}
+                                            </span>
+                                          </td>
+                                        </tr>
+                                      );
+                                    })}
+                                  </tbody>
+                                </table>
+                              </div>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                    </React.Fragment>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Load More Pagination */}
+        {visibleLimit < filteredSortedRows.length && (
+          <div className="p-3 bg-[#FAF7F2] border-t border-[#EFE7DC] flex items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => setVisibleLimit(v => v + 50)}
+              className="px-4 py-1.5 rounded-lg bg-white border border-[#E6DDD1] text-xs font-semibold text-[#3B281A] hover:bg-[#EFE7DC] cursor-pointer"
+            >
+              {t(`Xem thêm 50 dòng (còn ${filteredSortedRows.length - visibleLimit})`, `Load 50 more (${filteredSortedRows.length - visibleLimit} left)`)}
+            </button>
+            <button
+              type="button"
+              onClick={() => setVisibleLimit(filteredSortedRows.length)}
+              className="px-3 py-1.5 rounded-lg bg-[#3B281A] text-white text-xs font-semibold hover:bg-[#563C28] cursor-pointer"
+            >
+              {t(`Hiện tất cả (${filteredSortedRows.length})`, `Show all (${filteredSortedRows.length})`)}
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

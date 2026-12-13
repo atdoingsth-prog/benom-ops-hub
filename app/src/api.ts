@@ -315,6 +315,9 @@ export interface NavIntent {
   openTicketNo?: string;
   openBm03No?: string;
   openBm04No?: string;
+  // Sales & Customer Insight ('sales')
+  openInvoice?: string;
+  salesPerfView?: 'all' | 'bestsellers' | 'slowmoving';
   // 3PL Report ('delivery3pl')
   open3plSlipNo?: string;
   delivery3plMonth?: string;

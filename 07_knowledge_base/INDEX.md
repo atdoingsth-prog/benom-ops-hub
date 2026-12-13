@@ -49,7 +49,9 @@ status: active
 | `Phase 10` | 2026-12-04 | Phiếu Kho 3 Công Đoạn (Tạo + ghi chú dòng → Kiểm đếm → Admin chốt khóa) & Quy cách đóng gói Stillie (2 kiện) / Raima (nguyên thùng CBM) | `e4a18e8` | [PHASE-10-SLIPS-3STAGE-PACKAGING-RECONCILE.md](./evolution/PHASE-10-SLIPS-3STAGE-PACKAGING-RECONCILE.md) |
 | `Phase 11` | 2026-12-05 | Báo giá Vận chuyển: Bỏ Xe Ba Gác khỏi Ahamove & Thay phụ cấp KTV bằng Biểu phí Lắp đặt/Vận chuyển KH (SP & Giá trị ĐH) | `a1fbdf5` | [PHASE-11-QUOTE-INSTALL-TARIFF.md](./evolution/PHASE-11-QUOTE-INSTALL-TARIFF.md) |
 | `Phase 12` | 2026-12-06 | Tái cấu trúc Master Data (648 SKU CSV + CRUD), Chuyển P_Handling & P_Install sang tab Allowance, Liên kết Aging Stock | Current Sprint | [PHASE-12-MASTER-DATA-REBUILD-ALLOWANCE-RATES-AGING-LINK.md](./evolution/PHASE-12-MASTER-DATA-REBUILD-ALLOWANCE-RATES-AGING-LINK.md) |
-| `Phase 13` | 2026-12-07 | Tách `index.mjs` thành 10 Domain Routers, Cắt trùng lặp Dashboard/Warehouse/NCC, Phân quyền 6 vai trò + Ma trận từng User & Playbook tách riêng | Uncommitted | [phase-13-modular-routers-dedup-and-granular-rbac.md](./evolution/phase-13-modular-routers-dedup-and-granular-rbac.md) |
+| `Phase 13` | 2026-12-07 | Tách `index.mjs` thành 10 Domain Routers, Cắt trùng lặp Dashboard/Warehouse/NCC, Phân quyền 6 vai trò + Ma trận từng User & Playbook tách riêng | `0fe5527` | [phase-13-modular-routers-dedup-and-granular-rbac.md](./evolution/phase-13-modular-routers-dedup-and-granular-rbac.md) |
+| `Phase 14` | 2026-12-13 | Module Sales: Customer Insight 5W+1H, Friction Pareto, Hàng đợi Follow-up, Quick-Capture 30s trong BM-01/05 & Khung tối ưu sau giao lắp | Current Sprint | [PHASE-14-SALES-CUSTOMER-INSIGHT.md](./evolution/PHASE-14-SALES-CUSTOMER-INSIGHT.md) |
+| `Phase 15` | 2026-12-13 | Tách Best-Sellers & Slow-Moving từ Dashboard sang Sales & Insight; Phân tích Giá bán, SL, Chi phí, Doanh thu, Lợi nhuận, LN/DT %, DT/CP, GMROI & BCG theo Tuần/Tháng/Quý/Năm × Barcode/Ngành hàng/NCC cho 5 cấp quản lý (VI/EN) | Current Sprint | [PHASE-15-SALES-MARGIN-INTELLIGENCE.md](./evolution/PHASE-15-SALES-MARGIN-INTELLIGENCE.md) |
 
 ---
 

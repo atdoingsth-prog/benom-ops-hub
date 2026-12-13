@@ -681,6 +681,34 @@ const SCHEMA_STATEMENTS = [
     line_total REAL DEFAULT 0,
     remark TEXT DEFAULT ''
   )`,
+  `CREATE TABLE IF NOT EXISTS customer_insights (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    invoice_no TEXT UNIQUE NOT NULL,
+    journey_date TEXT DEFAULT '',
+    w_who TEXT DEFAULT '',
+    w_what TEXT DEFAULT '',
+    w_where TEXT DEFAULT '',
+    w_why TEXT DEFAULT '',
+    w_how TEXT DEFAULT '',
+    ci_demographics TEXT DEFAULT '',
+    ci_occupation TEXT DEFAULT '',
+    ci_buying_behavior TEXT DEFAULT '',
+    ci_space_function TEXT DEFAULT '',
+    ci_product_review TEXT DEFAULT '',
+    journey_outcome TEXT DEFAULT 'smooth',
+    friction_tags_json TEXT DEFAULT '[]',
+    acquisition_channel TEXT DEFAULT '',
+    housing_type TEXT DEFAULT '',
+    customer_segment TEXT DEFAULT '',
+    decision_driver TEXT DEFAULT '',
+    sentiment_score INTEGER DEFAULT 5,
+    upsell_potential TEXT DEFAULT '',
+    sales_followup_status TEXT DEFAULT 'pending',
+    sales_followup_note TEXT DEFAULT '',
+    recorded_by TEXT DEFAULT '',
+    source TEXT DEFAULT 'manual',
+    updated_at TEXT DEFAULT (datetime('now', '+7 hours'))
+  )`,
   // Performance indexes for Turso Cloud & Local SQLite (eliminates full-table scans on joins & filters)
   `CREATE INDEX IF NOT EXISTS idx_po_date_id ON purchase_orders(po_date DESC, id DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_po_supplier ON purchase_orders(supplier_name)`,
@@ -712,9 +740,29 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_warranty_status ON warranty_tickets(status)`,
   `CREATE INDEX IF NOT EXISTS idx_slips_ref_po ON warehouse_slips(ref_po)`,
   `CREATE INDEX IF NOT EXISTS idx_po_ref_nk ON purchase_orders(ref_nk_slip_no)`,
+  `CREATE INDEX IF NOT EXISTS idx_ci_invoice ON customer_insights(invoice_no)`,
+  `CREATE INDEX IF NOT EXISTS idx_ci_outcome ON customer_insights(journey_outcome, sales_followup_status)`,
+  `CREATE INDEX IF NOT EXISTS idx_ci_date ON customer_insights(journey_date DESC, id DESC)`,
+  `CREATE TABLE IF NOT EXISTS pos_weekly_sales (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    store_code TEXT DEFAULT '3001',
+    week_key TEXT NOT NULL,
+    week_start TEXT DEFAULT '',
+    sales_month TEXT NOT NULL,
+    barcode TEXT NOT NULL,
+    qty REAL DEFAULT 0,
+    sales_amt REAL DEFAULT 0,
+    sales_incl REAL DEFAULT 0,
+    discount_amt REAL DEFAULT 0,
+    cogs REAL DEFAULT 0,
+    UNIQUE(store_code, week_key, barcode)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_pos_weekly_week ON pos_weekly_sales(store_code, week_key)`,
+  `CREATE INDEX IF NOT EXISTS idx_pos_weekly_bc ON pos_weekly_sales(barcode)`,
+  `CREATE INDEX IF NOT EXISTS idx_pos_weekly_month ON pos_weekly_sales(sales_month)`,
 ];
 
-const SCHEMA_VERSION = '2026-12-08-v1';
+const SCHEMA_VERSION = '2026-12-13-v2';
 
 // Shared Unicode-safe predicate for upholstered sofa line (Sofa + Ghế Bành) — max 2 stacking layers
 export function isSofaProduct(name) {
@@ -1451,6 +1499,64 @@ export async function initDb() {
       }
     } catch (err) {
       console.error('[DB] suppliers_standard_202612_v1 seed failed:', err.message);
+    }
+  }
+
+  // One-time Customer Insight 5W+1H baseline seed (2026-12-13) for Local SQLite & Turso Cloud
+  const ciSeedRow = await dbGet(`SELECT value FROM schema_meta WHERE key = 'customer_insights_seed_v1'`).catch(() => null);
+  if (!ciSeedRow) {
+    try {
+      const ciSeedPath = path.join(__dirname, 'seeds', 'customer_insights_202612.json.gz');
+      if (fs.existsSync(ciSeedPath)) {
+        const rows = JSON.parse(zlib.gunzipSync(fs.readFileSync(ciSeedPath)).toString('utf8'));
+        const ciFields = [
+          'invoice_no', 'journey_date', 'w_who', 'w_what', 'w_where', 'w_why', 'w_how',
+          'ci_demographics', 'ci_occupation', 'ci_buying_behavior', 'ci_space_function', 'ci_product_review',
+          'journey_outcome', 'friction_tags_json', 'acquisition_channel', 'housing_type',
+          'customer_segment', 'decision_driver', 'sentiment_score', 'upsell_potential',
+          'sales_followup_status', 'sales_followup_note', 'recorded_by', 'source',
+        ];
+        const sql = `INSERT INTO customer_insights (${ciFields.join(',')}) VALUES (${ciFields.map(() => '?').join(',')}) ON CONFLICT(invoice_no) DO UPDATE SET ${ciFields.slice(1).map(f => `${f}=excluded.${f}`).join(',')}`;
+        for (let i = 0; i < rows.length; i += 100) {
+          await dbBatch(rows.slice(i, i + 100).map(r => ({
+            sql,
+            args: ciFields.map(f => r[f] ?? (f === 'sentiment_score' ? 5 : f === 'friction_tags_json' ? '[]' : '')),
+          })));
+        }
+        await dbRun(`INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('customer_insights_seed_v1', datetime('now', '+7 hours'))`);
+        console.log(`[DB] Seeded Sales Customer Insight (${rows.length} journeys).`);
+      }
+    } catch (err) {
+      console.error('[DB] customer_insights_seed_v1 failed:', err.message);
+    }
+  }
+
+  // One-time weekly POS sales rollup seed (2026-12-13) for Local SQLite & Turso Cloud
+  const posWSeedRow = await dbGet(`SELECT value FROM schema_meta WHERE key = 'pos_weekly_sales_seed_v1'`).catch(() => null);
+  if (!posWSeedRow) {
+    try {
+      const seedPath = path.join(__dirname, 'seeds', 'pos_weekly_sales_202612.json.gz');
+      if (fs.existsSync(seedPath)) {
+        const rows = JSON.parse(zlib.gunzipSync(fs.readFileSync(seedPath)).toString('utf8'));
+        const sql = `
+          INSERT INTO pos_weekly_sales (store_code, week_key, week_start, sales_month, barcode, qty, sales_amt, sales_incl, discount_amt, cogs)
+          VALUES (?,?,?,?,?,?,?,?,?,?)
+          ON CONFLICT(store_code, week_key, barcode) DO UPDATE SET
+            week_start=excluded.week_start, sales_month=excluded.sales_month,
+            qty=excluded.qty, sales_amt=excluded.sales_amt, sales_incl=excluded.sales_incl,
+            discount_amt=excluded.discount_amt, cogs=excluded.cogs
+        `;
+        for (let i = 0; i < rows.length; i += 100) {
+          await dbBatch(rows.slice(i, i + 100).map(r => ({
+            sql,
+            args: [r.s, r.w, r.ws, r.m, r.b, r.q, r.sa, r.si, r.d, r.c],
+          })));
+        }
+        await dbRun(`INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('pos_weekly_sales_seed_v1', datetime('now', '+7 hours'))`);
+        console.log(`[DB] Seeded pos_weekly_sales (${rows.length} weekly SKU rollups).`);
+      }
+    } catch (err) {
+      console.error('[DB] pos_weekly_sales_seed_v1 failed:', err.message);
     }
   }
 

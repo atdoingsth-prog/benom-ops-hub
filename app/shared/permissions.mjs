@@ -94,6 +94,13 @@ export const MODULES = [
     noteVi: 'X = Tải báo cáo / đề xuất',
   },
   {
+    key: 'sales',
+    labelVi: 'Sales & Customer Insight',
+    labelEn: 'Sales & Customer Insight',
+    actions: ['view', 'create', 'update', 'delete', 'export'],
+    noteVi: 'Hành trình 5W+1H, chân dung KH & follow-up sau giao lắp',
+  },
+  {
     key: 'orders',
     labelVi: 'Điều phối & Lắp đặt',
     labelEn: 'Dispatch & Orders',
@@ -185,6 +192,7 @@ export const ROLE_DEFAULT_PERMISSIONS = {
   ADMIN: emptyMatrix(true),
   OPS: buildRoleMatrix({
     dashboard: { view: true, export: true },
+    sales: { view: true, create: true, update: true, delete: false, export: true },
     orders: { view: true, create: true, update: true, delete: true, export: true },
     warehouse: { view: true, create: true, update: true, delete: false, export: true, approve: false },
     delivery3pl: { view: true, create: true, update: true, delete: false, export: true },
@@ -196,6 +204,7 @@ export const ROLE_DEFAULT_PERMISSIONS = {
   }),
   PRODUCT: buildRoleMatrix({
     dashboard: { view: true, export: false },
+    sales: { view: true, create: false, update: false, delete: false, export: true },
     orders: {},
     warehouse: { view: true, create: false, update: false, delete: false, export: false, approve: false },
     delivery3pl: {},
@@ -207,6 +216,7 @@ export const ROLE_DEFAULT_PERMISSIONS = {
   }),
   SALES: buildRoleMatrix({
     dashboard: { view: true, export: false },
+    sales: { view: true, create: true, update: true, delete: false, export: true },
     orders: { view: true, create: true, update: true, delete: false, export: false },
     warehouse: { view: true, create: false, update: false, delete: false, export: false, approve: false },
     delivery3pl: {},
@@ -218,6 +228,7 @@ export const ROLE_DEFAULT_PERMISSIONS = {
   }),
   KTV: buildRoleMatrix({
     dashboard: {},
+    sales: { view: true, create: true, update: true, delete: false, export: false },
     orders: { view: true, create: false, update: true, delete: false, export: false },
     warehouse: { view: true, create: false, update: true, delete: false, export: false, approve: false },
     delivery3pl: {},
@@ -229,6 +240,7 @@ export const ROLE_DEFAULT_PERMISSIONS = {
   }),
   VIEWER: buildRoleMatrix({
     dashboard: { view: true },
+    sales: { view: true },
     orders: { view: true },
     warehouse: { view: true },
     delivery3pl: { view: true },
