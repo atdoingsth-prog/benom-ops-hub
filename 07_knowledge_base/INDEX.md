@@ -53,6 +53,7 @@ status: active
 | `Phase 13` | 2026-12-07 | Tách `index.mjs` thành 10 Domain Routers, Cắt trùng lặp Dashboard/Warehouse/NCC, Phân quyền 6 vai trò + Ma trận từng User & Playbook tách riêng | `0fe5527` | [phase-13-modular-routers-dedup-and-granular-rbac.md](./evolution/phase-13-modular-routers-dedup-and-granular-rbac.md) |
 | `Phase 14` | 2026-12-13 | Module Sales: Customer Insight 5W+1H, Friction Pareto, Hàng đợi Follow-up, Quick-Capture 30s trong BM-01/05 & Khung tối ưu sau giao lắp | Current Sprint | [PHASE-14-SALES-CUSTOMER-INSIGHT.md](./evolution/PHASE-14-SALES-CUSTOMER-INSIGHT.md) |
 | `Phase 15` | 2026-12-13 | Tách Best-Sellers & Slow-Moving từ Dashboard sang Sales & Insight; Phân tích Giá bán, SL, Chi phí, Doanh thu, Lợi nhuận, LN/DT %, DT/CP, GMROI & BCG theo Tuần/Tháng/Quý/Năm × Barcode/Ngành hàng/NCC cho 5 cấp quản lý (VI/EN) | Current Sprint | [PHASE-15-SALES-MARGIN-INTELLIGENCE.md](./evolution/PHASE-15-SALES-MARGIN-INTELLIGENCE.md) |
+| `Phase 16` | 2026-12-14 | Tổng quan Khách hàng, Đơn hàng (Slips), Doanh thu, Thanh toán, Khung giờ/Ngày, Ngành hàng Layer 1 & Hiệu suất Thu ngân (Tuần/Tháng/Quý/Năm) kèm biểu đồ quạt/bánh đổ bóng rê chuột nổi + Nạp `transaction_*.csv` (POS Header) & đối soát 15 tháng | Current Sprint | [PHASE-16-SALES-CUSTOMER-PAYMENT-OVERVIEW.md](./evolution/PHASE-16-SALES-CUSTOMER-PAYMENT-OVERVIEW.md) |
 
 ---
 

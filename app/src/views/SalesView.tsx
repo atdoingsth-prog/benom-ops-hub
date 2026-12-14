@@ -7,9 +7,11 @@ import { apiDownload, apiGet, apiSend, apiUpload, AuthUser, canDo, fmtNum, fmtVn
 import { useI18n } from '../i18n';
 import { ciLabel, FRICTION_TAG_MAP, OUTCOME_META } from '../constants/customerInsight';
 import type { SalesPerfViewMode } from '../components/SalesPerformancePanel';
+import type { SharedSalesTimeframe } from '../components/SalesCustomerOverviewPanel';
 
 const CustomerInsightModal = lazy(() => import('../components/CustomerInsightModal'));
 const SalesPerformancePanel = lazy(() => import('../components/SalesPerformancePanel'));
+const SalesCustomerOverviewPanel = lazy(() => import('../components/SalesCustomerOverviewPanel'));
 
 interface Props {
   user: AuthUser;
@@ -145,7 +147,8 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
   const canEdit = canDo(user, 'sales', 'update');
   const canExport = canDo(user, 'sales', 'export');
 
-  const [subTab, setSubTab] = useState<'performance' | 'insight'>('performance');
+  const [subTab, setSubTab] = useState<'overview' | 'performance' | 'insight'>('overview');
+  const [sharedTf, setSharedTf] = useState<SharedSalesTimeframe | null>(null);
   const [showFramework, setShowFramework] = useState(false);
   const [perfInitialView, setPerfInitialView] = useState<SalesPerfViewMode | undefined>(undefined);
   const [perfIntentNonce, setPerfIntentNonce] = useState(0);
@@ -362,7 +365,7 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
             )}
           </p>
         </div>
-        {subTab !== 'performance' && (
+        {subTab === 'insight' && (
           <div className="flex flex-wrap items-center gap-2">
             {canCreate && (
               <button
@@ -395,9 +398,10 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
         )}
       </div>
 
-      {/* Sub-Tabs (2 clean top-level workspaces) */}
+      {/* Sub-Tabs (3 clean top-level workspaces) */}
       <div className="inline-flex flex-wrap rounded-xl bg-white border border-[#E6DDD1] p-1 gap-1">
         {[
+          { id: 'overview', icon: BarChart3, label: t('Tổng quan Khách hàng & Thanh toán', 'Customer & Payment Overview') },
           { id: 'performance', icon: TrendingUp, label: t('Phân tích Bán hàng, Giá & Lợi nhuận', 'Sales, Price & Margin Analytics') },
           { id: 'insight', icon: Users, label: `${t('Customer Insight 5W+1H', 'Customer Insight 5W+1H')}${data ? ` (${stats.total_tracked})` : ''}` },
         ].map(tb => {
@@ -419,7 +423,25 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
         })}
       </div>
 
-      {/* Tab 0: Multi-Period Sales, Price & Margin Intelligence */}
+      {/* Tab 0: Customer, Orders, Revenue, Payment & Category Overview */}
+      {subTab === 'overview' && (
+        <Suspense fallback={<div className="bg-white rounded-xl border border-[#E6DDD1] p-8 text-center text-xs text-[#6e5543]">{t('Đang tải Tổng quan Khách hàng & Thanh toán...', 'Loading Customer & Payment Overview...')}</div>}>
+          <SalesCustomerOverviewPanel
+            user={user}
+            onToast={onToast}
+            syncTimeframe={sharedTf}
+            onTimeframeChange={(granularity, period) => {
+              setSharedTf(prev => (prev?.granularity === granularity && prev?.period === period ? prev : { granularity, period, nonce: prev?.nonce || 0 }));
+            }}
+            onJumpToMargin={(granularity, period) => {
+              setSharedTf({ granularity, period, nonce: Date.now() });
+              setSubTab('performance');
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* Tab 1: Multi-Period Sales, Price & Margin Intelligence */}
       {subTab === 'performance' && (
         <Suspense fallback={<div className="bg-white rounded-xl border border-[#E6DDD1] p-8 text-center text-xs text-[#6e5543]">{t('Đang tải Phân tích Bán hàng & Lợi nhuận...', 'Loading Sales & Margin Analytics...')}</div>}>
           <SalesPerformancePanel
@@ -428,6 +450,14 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
             onNavigate={onNavigate}
             initialView={perfInitialView}
             initialNonce={perfIntentNonce}
+            syncTimeframe={sharedTf}
+            onTimeframeChange={(granularity, period) => {
+              setSharedTf(prev => (prev?.granularity === granularity && prev?.period === period ? prev : { granularity, period, nonce: prev?.nonce || 0 }));
+            }}
+            onJumpToOverview={(granularity, period) => {
+              setSharedTf({ granularity, period, nonce: Date.now() });
+              setSubTab('overview');
+            }}
           />
         </Suspense>
       )}
@@ -438,7 +468,7 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
           {t('Đang tải dữ liệu Customer Insight 5W+1H...', 'Loading 5W+1H Customer Insight...')}
         </div>
       )}
-      {subTab !== 'performance' && !(loading && !data) && (
+      {subTab === 'insight' && !(loading && !data) && (
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="bg-white rounded-xl p-4 border border-[#E6DDD1]">
           <div className="text-[11px] font-medium text-[#6e5543]">{t('Độ phủ Insight Hành trình', 'Insight Coverage')}</div>

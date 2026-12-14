@@ -90,6 +90,7 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
+  const [uploadingTx, setUploadingTx] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [searchQ, setSearchQ] = useState('');
   const [visibleLimit, setVisibleLimit] = useState(50);
@@ -200,6 +201,26 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
       onToast(err.message, 'err');
     } finally {
       setUploading(false);
+    }
+  };
+
+  const handleUploadTransactions = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingTx(true);
+    try {
+      const res = await apiUpload('/api/sales/import-transactions', file);
+      onToast(
+        t(
+          `Đã nạp ${res.total_slips} phiếu transaction POS Header (${(res.months || []).join(', ')}) — đã cập nhật doanh thu tháng!`,
+          `Imported ${res.total_slips} POS transaction header slips (${(res.months || []).join(', ')}) — monthly revenue updated!`
+        )
+      );
+    } catch (err: any) {
+      onToast(err.message, 'err');
+    } finally {
+      setUploadingTx(false);
     }
   };
 
@@ -474,11 +495,21 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
               </select>
 
               {canExport && (
-                <label className="px-3.5 py-2 rounded-lg bg-[#3B281A] text-[#F8F4EC] text-xs font-semibold flex items-center gap-1.5 hover:bg-[#563C28] cursor-pointer">
-                  <UploadCloud className="w-4 h-4" />
-                  {uploading ? t('Đang nạp CSV...', 'Importing CSV...') : t('Nạp transaction_detail CSV', 'Import transaction_detail CSV')}
-                  <input type="file" accept=".csv" className="hidden" onChange={handleUploadPos} />
-                </label>
+                <>
+                  <label className="px-3.5 py-2 rounded-lg bg-[#3B281A] text-[#F8F4EC] text-xs font-semibold flex items-center gap-1.5 hover:bg-[#563C28] cursor-pointer">
+                    <UploadCloud className="w-4 h-4" />
+                    {uploading ? t('Đang nạp CSV...', 'Importing CSV...') : t('Nạp transaction_detail CSV', 'Import transaction_detail CSV')}
+                    <input type="file" accept=".csv" className="hidden" onChange={handleUploadPos} />
+                  </label>
+                  <label
+                    className="px-3.5 py-2 rounded-lg bg-[#224B85] text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-[#1a3a68] cursor-pointer"
+                    title={t('Nạp file transaction_*.csv (POS Header: Khách hàng, Thu ngân, Thanh toán, Hủy/Trả)', 'Import transaction_*.csv (POS Header: Customers, Cashiers, Payments, Voids/Returns)')}
+                  >
+                    <UploadCloud className="w-4 h-4" />
+                    {uploadingTx ? t('Đang nạp...', 'Importing...') : t('Nạp transaction CSV', 'Import transaction CSV')}
+                    <input type="file" accept=".csv" className="hidden" onChange={handleUploadTransactions} />
+                  </label>
+                </>
               )}
 
               {canCreate && (

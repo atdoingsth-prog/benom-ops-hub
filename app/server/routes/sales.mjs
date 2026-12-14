@@ -13,6 +13,7 @@ import {
   wrap,
 } from '../lib/helpers.mjs';
 import { computeSalesPerformance } from '../lib/salesPerformance.mjs';
+import { computeSalesOverview, queryOverviewSlips } from '../lib/salesOverview.mjs';
 
 export const salesRouter = Router();
 
@@ -720,6 +721,263 @@ salesRouter.get('/api/sales/insights/export', requirePerm('sales', 'export'), wr
   res.setHeader('Content-Disposition', `attachment; filename="Benom_Sales_Customer_Insight_${getVnIsoDate()}.xlsx"`);
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.send(buf);
+}));
+
+// ─── CUSTOMER, ORDERS, REVENUE & PAYMENT OVERVIEW (WEEK / MONTH / QUARTER / YEAR) ───
+salesRouter.get('/api/sales/overview', requirePerm('sales', 'view'), wrap(async (req, res) => {
+  const result = await computeSalesOverview({
+    granularity: req.query.granularity,
+    period: req.query.period,
+    compare: req.query.compare,
+  });
+  res.json(result);
+}));
+
+salesRouter.get('/api/sales/overview/slips', requirePerm('sales', 'view'), wrap(async (req, res) => {
+  const result = await queryOverviewSlips({
+    granularity: req.query.granularity,
+    period: req.query.period,
+    filter_type: req.query.filter_type,
+    filter_value: req.query.filter_value,
+    limit: req.query.limit,
+    offset: req.query.offset,
+  });
+  res.json(result);
+}));
+
+salesRouter.get('/api/sales/overview/export', requirePerm('sales', 'export'), wrap(async (req, res) => {
+  const result = await computeSalesOverview({
+    granularity: req.query.granularity,
+    period: req.query.period,
+    compare: req.query.compare,
+  });
+  const wb = XLSX.utils.book_new();
+  const k = result.kpis || {};
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet([{
+    'Kỳ báo cáo': result.period,
+    'Chu kỳ': result.granularity,
+    'Kỳ so sánh': result.compare_period || '—',
+    'Khách hàng (Bill bán)': k.customers || 0,
+    'Tổng SL items (net)': k.net_items || 0,
+    'Doanh thu (incl. tax)': k.net_sales_incl || 0,
+    'AOV (DT/đơn)': k.aov || 0,
+    'ARPC (DT/khách)': k.arpc || 0,
+    'UPT (SP/khách)': k.upt || 0,
+    'Bill trả hàng': k.return_slips || 0,
+    'Bill hủy (Delete)': k.delete_slips || 0,
+    'Tỷ lệ hủy (%)': k.delete_rate_slip_pct || 0,
+  }]), 'KPI_Summary');
+
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(result.payments.map(p => ({
+    'Phương thức': p.labelVi,
+    'Doanh thu': p.amount,
+    'Tỷ trọng DT (%)': p.share_pct,
+    'Số bill': p.slips,
+    'Tỷ trọng bill (%)': p.slips_share_pct,
+    'TB/bill': p.avg_ticket,
+  }))), 'Payment_Methods');
+
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(result.revenue_tiers.map(t => ({
+    'Phân khúc hóa đơn': t.labelVi,
+    'Số khách hàng': t.customers,
+    'Tỷ trọng KH (%)': t.customer_share_pct,
+    'Doanh thu': t.revenue,
+    'Tỷ trọng DT (%)': t.revenue_share_pct,
+    'TB SP/khách': t.avg_items,
+    'AOV': t.aov,
+  }))), 'Revenue_Tiers');
+
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(result.categories.map(c => ({
+    'Ngành hàng (Layer 1)': c.layer1,
+    'Số KH': c.customer,
+    'Tỷ trọng KH (%)': c.customer_share_pct,
+    'SL bán': c.qty,
+    'Doanh thu (incl)': c.net_incl,
+    'Tỷ trọng DT (%)': c.revenue_share_pct,
+    'Doanh thu (excl)': c.net_excl,
+    'Chiết khấu': c.discount,
+    'Tỷ lệ CK (%)': c.discount_rate_pct,
+    'AOV': c.aov,
+    'UPT': c.upt,
+  }))), 'Layer1_Categories');
+
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(result.staff.map(s => ({
+    'Nhân viên': s.name,
+    'Bill bán': s.sales_slips,
+    'Tỷ trọng bill (%)': s.slips_share_pct,
+    'Items': s.items,
+    'Doanh thu': s.revenue,
+    'Tỷ trọng DT (%)': s.revenue_share_pct,
+    'AOV': s.aov,
+    'UPT': s.upt,
+    'Bill hủy': s.delete_slips,
+    'Tỷ lệ hủy (%)': s.delete_rate_pct,
+  }))), 'Staff_Productivity');
+
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(result.monthly_reconciliation.map(m => ({
+    'Tháng': m.month,
+    'POS Slips (Sales)': m.pos_slips,
+    'POS Items': m.pos_items,
+    'POS Doanh thu (incl)': m.pos_incl,
+    'POS AOV': m.pos_aov,
+    'POS UPT': m.pos_upt,
+    'Layer1 KH (cộng dồn)': m.l1_category_cust,
+    'Layer1 Items': m.l1_qty,
+    'Layer1 DT (excl)': m.l1_excl,
+    'Layer1 DT (incl)': m.l1_incl,
+    'Chênh lệch (incl)': m.diff_incl,
+  }))), 'Monthly_Reconcile');
+
+  const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+  res.setHeader('Content-Disposition', `attachment; filename="Benom_Sales_Overview_${result.granularity}_${result.period || getVnIsoDate()}.xlsx"`);
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.send(buf);
+}));
+
+// ─── UPLOAD POS TRANSACTION HEADER CSV (transaction_*.csv) ───
+salesRouter.post('/api/sales/import-transactions', requirePerm('sales', 'export'), upload.single('file'), wrap(async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'Chưa chọn file CSV transaction (POS Header).' });
+  const rawText = req.file.buffer.toString('utf8').replace(/^\uFEFF/, '');
+  const grid = parseFullCsvText(rawText);
+  if (grid.length < 2) return res.status(400).json({ error: 'File CSV transaction trống.' });
+
+  const hdrIdx = grid.findIndex(r => {
+    const joined = r.map(x => String(x || '').trim().toLowerCase()).join('|');
+    return joined.includes('trading datetime') && joined.includes('slip no.');
+  });
+  if (hdrIdx < 0) {
+    return res.status(400).json({
+      error: 'File không đúng chuẩn transaction CSV (thiếu cột Trading DateTime / Slip No.). Nếu là file chi tiết SKU hãy dùng nút Nạp transaction_detail CSV.',
+    });
+  }
+
+  const hdr = grid[hdrIdx].map(c => String(c || '').trim().toLowerCase());
+  const col = (name) => hdr.findIndex(h => h === name || h.includes(name));
+  const iDt = col('trading datetime');
+  const iDay = col('sales day');
+  const iStore = col('store');
+  const iPos = col('pos');
+  const iSlip = col('slip no.');
+  const iDiv = col('slip div');
+  const iItem = col('item');
+  const iNet = col('net sales(tax incl.)') >= 0 ? col('net sales(tax incl.)') : col('net sales');
+  const iDisc = col('-disc on total');
+  const iDiscPct = col('%disc on total');
+  const iStaff = col('sales staff');
+  const iApprover = col('approver');
+  const iRVoid = col('reason for tran void');
+  const iRDisc = col('reason for subtotal discount');
+  const iRHold = col('reason for hold');
+  const iRRet = col('reason for return');
+  const iRDel = col('reason for delete slip');
+  const iRound = col('rounding adjust');
+  const iAdj = col('adjusted total');
+  const iCash = col('cash');
+  const iCredit = col('credit');
+  const iRecv = col('receivable');
+  const iVnpay = col('vnpay');
+  const iBank = col('bank');
+  const iMomo = col('momo');
+  const iChangeV = col('change for voucher');
+  const iExcessV = col('excess for voucher');
+  const iEc = col('ec/btob order no.');
+
+  const num = (v) => {
+    const n = Number(String(v ?? '').replace(/,/g, '').trim());
+    return Number.isFinite(n) ? n : 0;
+  };
+  const val = (row, idx) => (idx >= 0 ? String(row[idx] ?? '').trim() : '');
+
+  const parsedMap = new Map();
+  const months = new Set();
+  for (let i = hdrIdx + 1; i < grid.length; i++) {
+    const r = grid[i];
+    const slipNo = val(r, iSlip);
+    const salesDayRaw = val(r, iDay);
+    if (!slipNo || !salesDayRaw) continue;
+    const dm = salesDayRaw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    const isoDate = dm
+      ? `${dm[3]}-${dm[2].padStart(2, '0')}-${dm[1].padStart(2, '0')}`
+      : (/^\d{4}-\d{2}-\d{2}/.test(salesDayRaw) ? salesDayRaw.slice(0, 10) : '');
+    if (!isoDate) continue;
+    const ym = isoDate.slice(0, 7);
+    months.add(ym);
+
+    const dtRaw = val(r, iDt);
+    const timeMatch = dtRaw.match(/(\d{1,2}):(\d{2})/);
+    const hh = timeMatch ? Number(timeMatch[1]) : 0;
+    const mm = timeMatch ? timeMatch[2] : '00';
+    const tradingDt = `${isoDate} ${String(hh).padStart(2, '0')}:${mm}`;
+
+    const slipDiv = val(r, iDiv) || 'Sales';
+    const divType = slipDiv.startsWith('Offset')
+      ? 'Offset'
+      : (slipDiv === 'Sales' || slipDiv === 'Return' || slipDiv === 'Delete') ? slipDiv : 'Other';
+
+    parsedMap.set(slipNo, [
+      slipNo,
+      val(r, iStore) || '3001',
+      val(r, iPos),
+      tradingDt,
+      isoDate,
+      ym,
+      hh,
+      slipDiv,
+      divType,
+      num(val(r, iItem)),
+      num(val(r, iNet)),
+      num(val(r, iDisc)),
+      num(val(r, iDiscPct)),
+      val(r, iStaff),
+      val(r, iApprover),
+      val(r, iRVoid),
+      val(r, iRDisc),
+      val(r, iRHold),
+      val(r, iRRet),
+      val(r, iRDel),
+      num(val(r, iRound)),
+      num(val(r, iAdj)),
+      num(val(r, iCash)),
+      num(val(r, iCredit)),
+      num(val(r, iRecv)),
+      num(val(r, iVnpay)),
+      num(val(r, iBank)),
+      num(val(r, iMomo)),
+      num(val(r, iChangeV)),
+      num(val(r, iExcessV)),
+      val(r, iEc),
+    ]);
+  }
+
+  const rows = [...parsedMap.values()];
+  if (!rows.length) return res.status(400).json({ error: 'Không tìm thấy dòng hóa đơn hợp lệ trong file CSV transaction.' });
+
+  const cols = [
+    'slip_no', 'store_code', 'pos_terminal', 'trading_dt', 'sales_date', 'sales_month', 'hour',
+    'slip_div', 'div_type', 'items', 'net_sales_incl', 'disc_on_total', 'disc_pct',
+    'sales_staff', 'approver', 'reason_tran_void', 'reason_subtotal_disc', 'reason_hold', 'reason_return', 'reason_delete',
+    'rounding_adjust', 'adjusted_total', 'cash', 'credit', 'receivable', 'vnpay', 'bank', 'momo',
+    'change_voucher', 'excess_voucher', 'ec_order_no',
+  ];
+  await dbBulkWrite('pos_receipts', cols, rows, {
+    conflictSuffix: `ON CONFLICT(slip_no) DO UPDATE SET ${cols.slice(1).map(c => `${c}=excluded.${c}`).join(', ')}, updated_at=datetime('now', '+7 hours')`,
+  });
+
+  clearServerCache();
+  const sortedMonths = [...months].sort();
+  await logAudit(
+    req,
+    'IMPORT_POS_TRANSACTIONS',
+    'POS_TRANSACTION',
+    sortedMonths.join(',') || 'CSV',
+    `Nạp transaction CSV (POS Header): ${rows.length} phiếu (${sortedMonths.join(', ')})`
+  );
+  res.json({
+    ok: true,
+    total_slips: rows.length,
+    months: sortedMonths,
+    latest_month: sortedMonths[sortedMonths.length - 1] || '',
+  });
 }));
 
 salesRouter.get('/api/sales/insights/by-invoice/:invoiceNo', requirePerm('sales', 'view'), wrap(async (req, res) => {

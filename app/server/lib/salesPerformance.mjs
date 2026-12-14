@@ -1,5 +1,6 @@
 import { dbAll } from '../db.mjs';
 import { getServerCache, setServerCache } from './cache.mjs';
+import { getSlipContextForPerformance } from './salesOverview.mjs';
 
 function round1(n) {
   return Number.isFinite(n) ? Number(n.toFixed(1)) : 0;
@@ -626,6 +627,17 @@ export async function computeSalesPerformance(params = {}) {
   // Sort default: Rev desc, then Slow tied capital desc
   rows.sort((a, b) => b.rev - a.rev || b.inv_cost_3001 - a.inv_cost_3001);
 
+  // Cross-module bridge: POS Slips & Customers context for the active timeframe
+  const periodMonthsForSlips = granularity === 'week' ? [] : resolveMonthsForToken(period);
+  const rawSlipCtx = await getSlipContextForPerformance(granularity, period, periodMonthsForSlips).catch(() => null);
+  const slip_context = rawSlipCtx
+    ? {
+        ...rawSlipCtx,
+        profit_per_slip: rawSlipCtx.slips > 0 ? Math.round((totals.profit || 0) / rawSlipCtx.slips) : 0,
+        rev_excl_per_slip: rawSlipCtx.slips > 0 ? Math.round((totals.rev || 0) / rawSlipCtx.slips) : 0,
+      }
+    : null;
+
   return {
     granularity,
     period,
@@ -648,6 +660,7 @@ export async function computeSalesPerformance(params = {}) {
       overall_margin_pct: round1(overallMarginPct),
       sold_count: soldRows.length,
     },
+    slip_context,
     trend,
     rows,
   };

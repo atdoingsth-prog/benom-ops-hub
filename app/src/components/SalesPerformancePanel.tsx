@@ -1,11 +1,12 @@
 import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
-  AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, BarChart3,
-  Building2, ChevronDown, ChevronRight, ChevronUp, Download, Flame,
-  HelpCircle, Layers, Search, ShoppingBag, TrendingUp, Warehouse
+  AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, ArrowUpRight, BarChart3,
+  Building2, ChevronDown, ChevronRight, ChevronUp, CreditCard, Download, Flame,
+  HelpCircle, Layers, Receipt, Search, ShoppingBag, TrendingUp, Users, Warehouse
 } from 'lucide-react';
 import { apiDownload, apiGet, AuthUser, canDo, fmtNum, fmtVnd, NavIntent } from '../api';
 import { useI18n } from '../i18n';
+import type { SharedSalesTimeframe } from './SalesCustomerOverviewPanel';
 
 const SalesPerformanceChart = lazy(() => import('./SalesPerformanceChart'));
 
@@ -24,6 +25,9 @@ interface Props {
   onNavigate?: (tab: string, intent?: NavIntent) => void;
   initialView?: SalesPerfViewMode;
   initialNonce?: number;
+  syncTimeframe?: SharedSalesTimeframe | null;
+  onTimeframeChange?: (granularity: Granularity, overviewPeriod: string) => void;
+  onJumpToOverview?: (granularity: Granularity, overviewPeriod: string) => void;
 }
 
 const BCG_META: Record<string, { vi: string; en: string; cls: string }> = {
@@ -56,12 +60,25 @@ function DeltaBadge({ val, suffix = '%' }: { val: number; suffix?: string }) {
   );
 }
 
-export default function SalesPerformancePanel({ user, onToast, onNavigate, initialView, initialNonce }: Props) {
+export default function SalesPerformancePanel({
+  user, onToast, onNavigate, initialView, initialNonce,
+  syncTimeframe, onTimeframeChange, onJumpToOverview,
+}: Props) {
   const { lang, t, pName } = useI18n();
   const canExport = canDo(user, 'sales', 'export');
 
-  const [granularity, setGranularity] = useState<Granularity>('month');
-  const [period, setPeriod] = useState<string>(initialView === 'bestsellers' || initialView === 'slowmoving' ? 'LAST_90D' : '');
+  const toPerfPeriod = (g: Granularity, overviewP: string) => {
+    if (!overviewP) return '';
+    if (g === 'month' && /^\d{4}-\d{2}$/.test(overviewP)) return overviewP.replace('-', '');
+    return overviewP;
+  };
+
+  const [granularity, setGranularity] = useState<Granularity>(syncTimeframe?.granularity || 'month');
+  const [period, setPeriod] = useState<string>(
+    initialView === 'bestsellers' || initialView === 'slowmoving'
+      ? 'LAST_90D'
+      : (syncTimeframe?.period ? toPerfPeriod(syncTimeframe.granularity, syncTimeframe.period) : '')
+  );
   const [compare, setCompare] = useState<string>('prev');
   const [groupBy, setGroupBy] = useState<GroupBy>('barcode');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
@@ -110,6 +127,13 @@ export default function SalesPerformancePanel({ user, onToast, onNavigate, initi
     }
   }, [initialView, initialNonce]);
 
+  // Sync when parent pushes a timeframe from Customer & Payment Overview
+  useEffect(() => {
+    if (!syncTimeframe?.nonce) return;
+    setGranularity(syncTimeframe.granularity);
+    setPeriod(toPerfPeriod(syncTimeframe.granularity, syncTimeframe.period));
+  }, [syncTimeframe?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -125,6 +149,9 @@ export default function SalesPerformancePanel({ user, onToast, onNavigate, initi
       .then((res: any) => {
         if (!active) return;
         setData(res);
+        if (res?.slip_context?.overview_period) {
+          onTimeframeChange?.(res.slip_context.overview_granularity || granularity, res.slip_context.overview_period);
+        }
       })
       .catch((e: any) => {
         if (active) onToast(e.message, 'err');
@@ -373,6 +400,46 @@ export default function SalesPerformancePanel({ user, onToast, onNavigate, initi
           )}
         </div>
       </div>
+
+      {/* Cross-Module Bridge: POS Slips, Customers & Profit/Slip Context for Active Period */}
+      {data?.slip_context && (
+        <div className="bg-gradient-to-r from-[#FBF7F0] via-[#FFFDF9] to-[#F3F7FC] rounded-xl border border-[#DCCBB6] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-extrabold text-[#3B281A]">
+              <Receipt className="w-4 h-4 text-[#224B85]" />
+              {t('Liên kết POS Slips:', 'POS Slips Bridge:')}
+            </span>
+            <span className="inline-flex items-center gap-1 text-[#563C28]">
+              <Users className="w-3.5 h-3.5 text-[#224B85]" />
+              <b>{fmtNum(data.slip_context.slips)}</b> {t('hóa đơn (slips)', 'slips')}
+            </span>
+            <span className="text-[#563C28]">
+              AOV: <b className="font-mono text-[#224B85]">{fmtVnd(data.slip_context.aov)}</b>
+            </span>
+            <span className="text-[#563C28]">
+              UPT: <b className="font-mono text-[#3B281A]">{data.slip_context.upt}</b> {t('SP/bill', 'pcs/slip')}
+            </span>
+            <span className="text-[#563C28]">
+              {t('Lợi nhuận / Slip:', 'Profit / Slip:')}{' '}
+              <b className="font-mono text-[#234E36]">{fmtVnd(data.slip_context.profit_per_slip)}</b>
+            </span>
+            <span className="inline-flex items-center gap-1 text-[#563C28]">
+              <CreditCard className="w-3.5 h-3.5 text-[#234E36]" />
+              {t('Không tiền mặt:', 'Cashless:')} <b className="font-mono">{data.slip_context.cashless_pct}%</b>
+            </span>
+          </div>
+          {onJumpToOverview && (
+            <button
+              type="button"
+              onClick={() => onJumpToOverview(data.slip_context.overview_granularity || granularity, data.slip_context.overview_period || '')}
+              className="px-3 py-1.5 rounded-lg bg-[#224B85] text-white text-xs font-semibold inline-flex items-center gap-1 hover:bg-[#1a3a68] cursor-pointer shrink-0"
+            >
+              {t('Xem Khách hàng, Thanh toán & Slips kỳ này', 'View Customers, Payments & Slips')}
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Control Bar: Granularity, Period A, Compare Period B, Group By, Filters, Export */}
       <div className="bg-white rounded-xl border border-[#E6DDD1] p-3.5 space-y-3">

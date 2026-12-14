@@ -801,11 +801,67 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_pos_weekly_week ON pos_weekly_sales(store_code, week_key)`,
   `CREATE INDEX IF NOT EXISTS idx_pos_weekly_bc ON pos_weekly_sales(barcode)`,
   `CREATE INDEX IF NOT EXISTS idx_pos_weekly_month ON pos_weekly_sales(sales_month)`,
+  `CREATE TABLE IF NOT EXISTS pos_receipts (
+    slip_no TEXT PRIMARY KEY,
+    store_code TEXT DEFAULT '3001',
+    pos_terminal TEXT DEFAULT '',
+    trading_dt TEXT NOT NULL,
+    sales_date TEXT NOT NULL,
+    sales_month TEXT NOT NULL,
+    hour INTEGER DEFAULT 0,
+    slip_div TEXT DEFAULT 'Sales',
+    div_type TEXT DEFAULT 'Sales',
+    items REAL DEFAULT 0,
+    net_sales_incl REAL DEFAULT 0,
+    disc_on_total REAL DEFAULT 0,
+    disc_pct REAL DEFAULT 0,
+    sales_staff TEXT DEFAULT '',
+    approver TEXT DEFAULT '',
+    reason_tran_void TEXT DEFAULT '',
+    reason_subtotal_disc TEXT DEFAULT '',
+    reason_hold TEXT DEFAULT '',
+    reason_return TEXT DEFAULT '',
+    reason_delete TEXT DEFAULT '',
+    rounding_adjust REAL DEFAULT 0,
+    adjusted_total REAL DEFAULT 0,
+    cash REAL DEFAULT 0,
+    credit REAL DEFAULT 0,
+    receivable REAL DEFAULT 0,
+    vnpay REAL DEFAULT 0,
+    bank REAL DEFAULT 0,
+    momo REAL DEFAULT 0,
+    change_voucher REAL DEFAULT 0,
+    excess_voucher REAL DEFAULT 0,
+    ec_order_no TEXT DEFAULT '',
+    updated_at TEXT DEFAULT (datetime('now', '+7 hours'))
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_pos_rcpt_month ON pos_receipts(sales_month, div_type)`,
+  `CREATE INDEX IF NOT EXISTS idx_pos_rcpt_date ON pos_receipts(sales_date, div_type)`,
+  `CREATE INDEX IF NOT EXISTS idx_pos_rcpt_staff ON pos_receipts(sales_staff)`,
+  `CREATE INDEX IF NOT EXISTS idx_pos_rcpt_pos ON pos_receipts(pos_terminal)`,
+  `CREATE TABLE IF NOT EXISTS layer1_monthly_sales (
+    store_code TEXT DEFAULT '3001',
+    sales_month TEXT NOT NULL,
+    layer1 TEXT NOT NULL,
+    customer INTEGER DEFAULT 0,
+    gross_incl REAL DEFAULT 0,
+    discount REAL DEFAULT 0,
+    net_incl REAL DEFAULT 0,
+    vat REAL DEFAULT 0,
+    net_excl REAL DEFAULT 0,
+    qty REAL DEFAULT 0,
+    yearly_customer INTEGER DEFAULT 0,
+    yearly_sales_incl REAL DEFAULT 0,
+    yearly_net_incl REAL DEFAULT 0,
+    yearly_pi REAL DEFAULT 0,
+    PRIMARY KEY (store_code, sales_month, layer1)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_layer1_month ON layer1_monthly_sales(store_code, sales_month)`,
   `CREATE INDEX IF NOT EXISTS idx_pos_slips_month ON pos_slips(sales_month, sales_day DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_erp_store_month ON erp_snapshots(store_code, target_month)`,
 ];
 
-const SCHEMA_VERSION = '2026-12-13-v2';
+const SCHEMA_VERSION = '2026-12-14-v1';
 
 // Shared Unicode-safe predicate for upholstered sofa line (Sofa + Ghế Bành) — max 2 stacking layers
 export function isSofaProduct(name) {
@@ -1600,6 +1656,87 @@ export async function initDb() {
       }
     } catch (err) {
       console.error('[DB] pos_weekly_sales_seed_v1 failed:', err.message);
+    }
+  }
+
+  // One-time POS Receipt Header seed (2026-12-14) for Local SQLite & Turso Cloud
+  const posRcptSeedRow = await dbGet(`SELECT value FROM schema_meta WHERE key = 'pos_receipts_seed_v1'`).catch(() => null);
+  if (!posRcptSeedRow) {
+    try {
+      const seedPath = path.join(__dirname, 'seeds', 'pos_receipts_202612.json.gz');
+      if (fs.existsSync(seedPath)) {
+        const rows = JSON.parse(zlib.gunzipSync(fs.readFileSync(seedPath)).toString('utf8'));
+        const sql = `
+          INSERT INTO pos_receipts (
+            slip_no, store_code, pos_terminal, trading_dt, sales_date, sales_month, hour,
+            slip_div, div_type, items, net_sales_incl, disc_on_total, disc_pct,
+            sales_staff, approver, reason_tran_void, reason_subtotal_disc, reason_hold, reason_return, reason_delete,
+            rounding_adjust, adjusted_total, cash, credit, receivable, vnpay, bank, momo,
+            change_voucher, excess_voucher, ec_order_no
+          ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+          ON CONFLICT(slip_no) DO UPDATE SET
+            store_code=excluded.store_code, pos_terminal=excluded.pos_terminal, trading_dt=excluded.trading_dt,
+            sales_date=excluded.sales_date, sales_month=excluded.sales_month, hour=excluded.hour,
+            slip_div=excluded.slip_div, div_type=excluded.div_type, items=excluded.items,
+            net_sales_incl=excluded.net_sales_incl, disc_on_total=excluded.disc_on_total, disc_pct=excluded.disc_pct,
+            sales_staff=excluded.sales_staff, approver=excluded.approver,
+            reason_tran_void=excluded.reason_tran_void, reason_subtotal_disc=excluded.reason_subtotal_disc,
+            reason_hold=excluded.reason_hold, reason_return=excluded.reason_return, reason_delete=excluded.reason_delete,
+            rounding_adjust=excluded.rounding_adjust, adjusted_total=excluded.adjusted_total,
+            cash=excluded.cash, credit=excluded.credit, receivable=excluded.receivable,
+            vnpay=excluded.vnpay, bank=excluded.bank, momo=excluded.momo,
+            change_voucher=excluded.change_voucher, excess_voucher=excluded.excess_voucher,
+            ec_order_no=excluded.ec_order_no, updated_at=datetime('now', '+7 hours')
+        `;
+        for (let i = 0; i < rows.length; i += 100) {
+          await dbBatch(rows.slice(i, i + 100).map(r => ({
+            sql,
+            args: [
+              r.sn, r.st, r.pt, r.dt, r.sd, r.sm, r.hr,
+              r.dv, r.ty, r.it, r.ns, r.do, r.dp,
+              r.sf, r.ap, r.rv, r.rd, r.rh, r.rr, r.rl,
+              r.ra, r.at, r.ca, r.cr, r.rc, r.vn, r.bk, r.mo,
+              r.cv, r.ev, r.ec,
+            ],
+          })));
+        }
+        await dbRun(`INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('pos_receipts_seed_v1', datetime('now', '+7 hours'))`);
+        console.log(`[DB] Seeded pos_receipts (${rows.length} POS slips).`);
+      }
+    } catch (err) {
+      console.error('[DB] pos_receipts_seed_v1 failed:', err.message);
+    }
+  }
+
+  // One-time Layer1 Monthly Sales seed (2026-12-14) for Local SQLite & Turso Cloud
+  const l1SeedRow = await dbGet(`SELECT value FROM schema_meta WHERE key = 'layer1_monthly_sales_seed_v1'`).catch(() => null);
+  if (!l1SeedRow) {
+    try {
+      const seedPath = path.join(__dirname, 'seeds', 'layer1_monthly_sales_202612.json.gz');
+      if (fs.existsSync(seedPath)) {
+        const rows = JSON.parse(zlib.gunzipSync(fs.readFileSync(seedPath)).toString('utf8'));
+        const sql = `
+          INSERT INTO layer1_monthly_sales (
+            store_code, sales_month, layer1, customer, gross_incl, discount, net_incl, vat, net_excl, qty,
+            yearly_customer, yearly_sales_incl, yearly_net_incl, yearly_pi
+          ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+          ON CONFLICT(store_code, sales_month, layer1) DO UPDATE SET
+            customer=excluded.customer, gross_incl=excluded.gross_incl, discount=excluded.discount,
+            net_incl=excluded.net_incl, vat=excluded.vat, net_excl=excluded.net_excl, qty=excluded.qty,
+            yearly_customer=excluded.yearly_customer, yearly_sales_incl=excluded.yearly_sales_incl,
+            yearly_net_incl=excluded.yearly_net_incl, yearly_pi=excluded.yearly_pi
+        `;
+        for (let i = 0; i < rows.length; i += 100) {
+          await dbBatch(rows.slice(i, i + 100).map(r => ({
+            sql,
+            args: [r.st, r.sm, r.l1, r.cu, r.gi, r.di, r.ni, r.va, r.ne, r.qt, r.yc, r.ys, r.yn, r.yp],
+          })));
+        }
+        await dbRun(`INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('layer1_monthly_sales_seed_v1', datetime('now', '+7 hours'))`);
+        console.log(`[DB] Seeded layer1_monthly_sales (${rows.length} monthly category rows).`);
+      }
+    } catch (err) {
+      console.error('[DB] layer1_monthly_sales_seed_v1 failed:', err.message);
     }
   }
 
