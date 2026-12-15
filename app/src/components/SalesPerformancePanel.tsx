@@ -85,12 +85,14 @@ export default function SalesPerformancePanel({
   const [supplierFilter, setSupplierFilter] = useState<string>('ALL');
   const [quickView, setQuickView] = useState<SalesPerfViewMode>(initialView || 'all');
   const [bcgFilter, setBcgFilter] = useState<string>('ALL');
-  const [showBcgGuide, setShowBcgGuide] = useState<boolean>(true);
+  const [showBcgGuide, setShowBcgGuide] = useState<boolean>(false);
   const [searchQ, setSearchQ] = useState<string>('');
 
   const [sortKey, setSortKey] = useState<SortKey>(initialView === 'slowmoving' ? 'inv_cost_3001' : 'rev');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
-  const [showChart, setShowChart] = useState<boolean>(true);
+  const [showChart, setShowChart] = useState<boolean>(false);
+  const [colPreset, setColPreset] = useState<'essential' | 'finance' | 'inventory' | 'all'>('essential');
+  const [compactNum, setCompactNum] = useState<boolean>(true);
   const [visibleLimit, setVisibleLimit] = useState<number>(30);
 
   // Inline barcode drill-down state for Supplier / Category rows
@@ -441,37 +443,29 @@ export default function SalesPerformancePanel({
         </div>
       )}
 
-      {/* Control Bar: Granularity, Period A, Compare Period B, Group By, Filters, Export */}
-      <div className="bg-white rounded-xl border border-[#E6DDD1] p-3.5 space-y-3">
-        <div className="flex flex-wrap items-center gap-2.5 justify-between">
-          {/* Granularity */}
+      {/* Streamlined Dropdown Control Bar */}
+      <div className="bg-white rounded-xl border border-[#E6DDD1] p-3 space-y-2.5">
+        <div className="flex flex-wrap items-center gap-2 justify-between">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-lg bg-[#F8F4EC] border border-[#E6DDD1] p-0.5">
-              {([
-                { id: 'week', label: t('Tuần', 'Week') },
-                { id: 'month', label: t('Tháng', 'Month') },
-                { id: 'quarter', label: t('Quý', 'Quarter') },
-                { id: 'year', label: t('Năm', 'Year') },
-              ] as const).map(g => (
-                <button
-                  key={g.id}
-                  type="button"
-                  onClick={() => handleGranularityChange(g.id)}
-                  className={`px-3 py-1.5 rounded-md text-xs font-bold transition cursor-pointer ${
-                    granularity === g.id ? 'bg-[#224B85] text-white shadow-sm' : 'text-[#6e5543] hover:text-[#3B281A]'
-                  }`}
-                >
-                  {g.label}
-                </button>
-              ))}
-            </div>
+            {/* Granularity Dropdown */}
+            <select
+              aria-label={t('Chu kỳ', 'Granularity')}
+              value={granularity}
+              onChange={e => handleGranularityChange(e.target.value as Granularity)}
+              className="px-2.5 py-1.5 rounded-lg bg-[#224B85] text-white text-xs font-bold cursor-pointer"
+            >
+              <option value="week">{t('Chu kỳ: Tuần', 'Period: Week')}</option>
+              <option value="month">{t('Chu kỳ: Tháng', 'Period: Month')}</option>
+              <option value="quarter">{t('Chu kỳ: Quý', 'Period: Quarter')}</option>
+              <option value="year">{t('Chu kỳ: Năm', 'Period: Year')}</option>
+            </select>
 
             {/* Period A */}
             <select
               aria-label="Period"
               value={period || data?.period || ''}
               onChange={e => setPeriod(e.target.value)}
-              className="px-2.5 py-1.5 rounded-lg border border-[#E6DDD1] bg-[#FAF7F2] text-xs font-semibold text-[#3B281A]"
+              className="px-2.5 py-1.5 rounded-lg border border-[#E6DDD1] bg-[#FAF7F2] text-xs font-semibold text-[#3B281A] cursor-pointer"
             >
               {(data?.available_periods || []).map((p: any) => (
                 <option key={p.key} value={p.key}>{lang === 'en' ? (p.labelEn || p.label) : p.label}</option>
@@ -485,7 +479,7 @@ export default function SalesPerformancePanel({
               aria-label="Compare period"
               value={compare}
               onChange={e => setCompare(e.target.value)}
-              className="px-2.5 py-1.5 rounded-lg border border-[#E6DDD1] bg-[#FAF7F2] text-xs font-semibold text-[#224B85]"
+              className="px-2.5 py-1.5 rounded-lg border border-[#E6DDD1] bg-[#FAF7F2] text-xs font-semibold text-[#224B85] cursor-pointer"
             >
               <option value="prev">{t('Kỳ liền trước (Prev)', 'Previous Period')}</option>
               <option value="yoy">{t('Cùng kỳ năm trước (YoY)', 'Same Period Last Year (YoY)')}</option>
@@ -498,33 +492,37 @@ export default function SalesPerformancePanel({
                   </option>
                 ))}
             </select>
+
+            {/* Group By Dropdown */}
+            <select
+              aria-label={t('Nhóm theo', 'Group By')}
+              value={groupBy}
+              onChange={e => { setGroupBy(e.target.value as GroupBy); setVisibleLimit(30); }}
+              className="px-2.5 py-1.5 rounded-lg bg-[#3B281A] text-white text-xs font-bold cursor-pointer"
+            >
+              <option value="barcode">{t('Nhóm: Barcode / SP', 'Group: Barcode / SKU')}</option>
+              <option value="category">{t('Nhóm: Ngành hàng', 'Group: Category')}</option>
+              <option value="supplier">{t('Nhóm: Nhà cung cấp', 'Group: Supplier')}</option>
+            </select>
           </div>
 
-          {/* Group By Dimension */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-lg bg-[#F8F4EC] border border-[#E6DDD1] p-0.5">
-              {([
-                { id: 'barcode', icon: ShoppingBag, label: t('Theo Barcode', 'By Barcode') },
-                { id: 'category', icon: Layers, label: t('Theo Ngành hàng', 'By Category') },
-                { id: 'supplier', icon: Building2, label: t('Theo NCC', 'By Supplier') },
-              ] as const).map(d => {
-                const Icon = d.icon;
-                return (
-                  <button
-                    key={d.id}
-                    type="button"
-                    onClick={() => { setGroupBy(d.id); setVisibleLimit(30); }}
-                    className={`px-2.5 py-1.5 rounded-md text-xs font-bold inline-flex items-center gap-1 transition cursor-pointer ${
-                      groupBy === d.id ? 'bg-[#3B281A] text-white' : 'text-[#6e5543] hover:text-[#3B281A]'
-                    }`}
-                  >
-                    <Icon className="w-3.5 h-3.5" />
-                    {d.label}
-                  </button>
-                );
-              })}
-            </div>
-
+            <button
+              type="button"
+              onClick={() => setShowBcgGuide(s => !s)}
+              className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-[#FAF7F2] hover:bg-[#EFE7DC] text-[#563C28] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <HelpCircle className="w-3.5 h-3.5" />
+              {showBcgGuide ? t('Ẩn BCG', 'Hide BCG') : t('Giải thích BCG', 'BCG Guide')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowChart(s => !s)}
+              className="px-2.5 py-1.5 rounded-lg border border-[#E6DDD1] bg-[#FAF7F2] hover:bg-[#EFE7DC] text-xs font-semibold text-[#563C28] inline-flex items-center gap-1 cursor-pointer"
+            >
+              {showChart ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              {t('Biểu đồ', 'Chart')}
+            </button>
             {canExport && (
               <button
                 type="button"
@@ -539,44 +537,49 @@ export default function SalesPerformancePanel({
           </div>
         </div>
 
-        {/* Row 2: Quick Views, Category, Supplier, Search */}
+        {/* Row 2: All Filters as Compact Dropdowns + Search */}
         <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#EFE7DC]">
-          <div className="inline-flex flex-wrap gap-1">
-            {([
-              { id: 'all', label: t('Tất cả', 'All') },
-              { id: 'bestsellers', label: t('🔥 Bán chạy', '🔥 Best-Sellers') },
-              { id: 'slowmoving', label: t('⚠️ Tồn chậm (0 bán)', '⚠️ Slow-Moving') },
-              { id: 'rising', label: t('📈 Tăng >10%', '📈 Rising >10%') },
-              { id: 'declining', label: t('📉 Giảm >10%', '📉 Declining >10%') },
-            ] as const).map(v => (
-              <button
-                key={v.id}
-                type="button"
-                onClick={() => {
-                  setQuickView(v.id);
-                  setBcgFilter('ALL');
-                  if (v.id === 'slowmoving') { setSortKey('inv_cost_3001'); setSortDir('desc'); }
-                  else if (v.id === 'bestsellers') { setSortKey('rev'); setSortDir('desc'); }
-                  else if (v.id === 'rising') { setSortKey('rev_delta_pct'); setSortDir('desc'); }
-                  else if (v.id === 'declining') { setSortKey('rev_delta_pct'); setSortDir('asc'); }
-                  setVisibleLimit(30);
-                }}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
-                  quickView === v.id
-                    ? 'bg-[#3B281A] text-white border-[#3B281A]'
-                    : 'bg-white text-[#563C28] border-[#E6DDD1] hover:bg-[#FAF7F2]'
-                }`}
-              >
-                {v.label}
-              </button>
+          <select
+            aria-label={t('Lọc nhanh', 'Quick View')}
+            value={quickView}
+            onChange={e => {
+              const v = e.target.value as SalesPerfViewMode;
+              setQuickView(v);
+              setBcgFilter('ALL');
+              if (v === 'slowmoving') { setSortKey('inv_cost_3001'); setSortDir('desc'); }
+              else if (v === 'bestsellers') { setSortKey('rev'); setSortDir('desc'); }
+              else if (v === 'rising') { setSortKey('rev_delta_pct'); setSortDir('desc'); }
+              else if (v === 'declining') { setSortKey('rev_delta_pct'); setSortDir('asc'); }
+              setVisibleLimit(30);
+            }}
+            className="px-2.5 py-1.5 rounded-lg border border-[#E6DDD1] text-xs font-semibold bg-white text-[#3B281A] cursor-pointer"
+          >
+            <option value="all">{t('Hiển thị: Tất cả', 'View: All')}</option>
+            <option value="bestsellers">{t('🔥 Bán chạy nhất', '🔥 Best-Sellers')}</option>
+            <option value="slowmoving">{t('⚠️ Tồn chậm (0 bán)', '⚠️ Slow-Moving (0 sold)')}</option>
+            <option value="rising">{t('📈 Tăng trưởng >10%', '📈 Rising >10%')}</option>
+            <option value="declining">{t('📉 Giảm >10%', '📉 Declining >10%')}</option>
+          </select>
+
+          <select
+            aria-label="BCG Matrix filter"
+            value={bcgFilter}
+            onChange={e => setBcgFilter(e.target.value)}
+            className="px-2.5 py-1.5 rounded-lg border border-[#E6DDD1] text-xs font-semibold bg-white text-[#3B281A] cursor-pointer"
+          >
+            <option value="ALL">{t('BCG: Tất cả', 'BCG: All')} ({data?.totals?.row_count || 0})</option>
+            {(['STAR', 'CASH_COW', 'QUESTION', 'DOG', 'SLOW_MOVING'] as const).map(k => (
+              <option key={k} value={k}>
+                {lang === 'en' ? BCG_META[k].en : BCG_META[k].vi} ({bcgCounts[k] || 0})
+              </option>
             ))}
-          </div>
+          </select>
 
           <select
             aria-label="Category filter"
             value={categoryFilter}
             onChange={e => setCategoryFilter(e.target.value)}
-            className="px-2.5 py-1 rounded-lg border border-[#E6DDD1] text-xs bg-white text-[#3B281A]"
+            className="px-2.5 py-1.5 rounded-lg border border-[#E6DDD1] text-xs bg-white text-[#3B281A] cursor-pointer"
           >
             <option value="ALL">{t('Tất cả Ngành hàng', 'All Categories')}</option>
             {(data?.filters?.categories || []).map((c: string) => (
@@ -588,7 +591,7 @@ export default function SalesPerformancePanel({
             aria-label="Supplier filter"
             value={supplierFilter}
             onChange={e => setSupplierFilter(e.target.value)}
-            className="px-2.5 py-1 rounded-lg border border-[#E6DDD1] text-xs bg-white text-[#3B281A] max-w-[200px]"
+            className="px-2.5 py-1.5 rounded-lg border border-[#E6DDD1] text-xs bg-white text-[#3B281A] max-w-[200px] cursor-pointer"
           >
             <option value="ALL">{t('Tất cả NCC', 'All Suppliers')}</option>
             {(data?.filters?.suppliers || []).map((s: string) => (
@@ -603,58 +606,13 @@ export default function SalesPerformancePanel({
               value={searchQ}
               onChange={e => setSearchQ(e.target.value)}
               placeholder={t('Tìm barcode, tên SP, ngành hàng, NCC...', 'Search barcode, product, category, supplier...')}
-              className="w-full pl-8 pr-3 py-1 rounded-lg border border-[#E6DDD1] text-xs bg-[#FAF7F2] focus:bg-white focus:outline-none focus:border-[#3B281A]"
+              className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-[#E6DDD1] text-xs bg-[#FAF7F2] focus:bg-white focus:outline-none focus:border-[#3B281A]"
             />
           </div>
-
-          <button
-            type="button"
-            onClick={() => setShowChart(s => !s)}
-            className="px-2.5 py-1 rounded-lg border border-[#E6DDD1] bg-[#FAF7F2] hover:bg-[#EFE7DC] text-[11px] font-semibold text-[#563C28] inline-flex items-center gap-1 cursor-pointer"
-          >
-            {showChart ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            {t('Biểu đồ xu hướng', 'Trend Chart')}
-          </button>
         </div>
 
-        {/* BCG Quadrant Quick Filter Pills + Explanation Toggle */}
+        {/* Collapsible BCG Guide */}
         <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-            <span className="text-[#6e5543] font-semibold mr-1">{t('Phân loại BCG:', 'BCG Matrix:')}</span>
-            <button
-              type="button"
-              onClick={() => setBcgFilter('ALL')}
-              className={`px-2 py-0.5 rounded-full border font-semibold cursor-pointer ${
-                bcgFilter === 'ALL' ? 'bg-[#3B281A] text-white border-[#3B281A]' : 'bg-white text-[#6e5543] border-[#E6DDD1]'
-              }`}
-            >
-              {t('Tất cả', 'All')} ({data?.totals?.row_count || 0})
-            </button>
-            {(['STAR', 'CASH_COW', 'QUESTION', 'DOG', 'SLOW_MOVING'] as const).map(k => {
-              const m = BCG_META[k];
-              const active = bcgFilter === k;
-              return (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => setBcgFilter(active ? 'ALL' : k)}
-                  className={`px-2 py-0.5 rounded-full border font-semibold cursor-pointer transition ${
-                    active ? 'ring-2 ring-[#3B281A] ' + m.cls : m.cls + ' opacity-85 hover:opacity-100'
-                  }`}
-                >
-                  {lang === 'en' ? m.en : m.vi} ({bcgCounts[k] || 0})
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              onClick={() => setShowBcgGuide(s => !s)}
-              className="ml-auto px-2 py-0.5 rounded-full border border-[#D6BCA5] bg-[#FAF7F2] hover:bg-[#EFE7DC] text-[#563C28] font-semibold inline-flex items-center gap-1 cursor-pointer"
-            >
-              <HelpCircle className="w-3 h-3" />
-              {showBcgGuide ? t('Ẩn giải thích BCG', 'Hide BCG guide') : t('Giải thích chỉ số BCG', 'Explain BCG numbers')}
-            </button>
-          </div>
 
           {showBcgGuide && (() => {
             const avgRev = Number(data?.bcg_thresholds?.avg_sold_rev || data?.averages?.rev || 0);
@@ -806,10 +764,49 @@ export default function SalesPerformancePanel({
       )}
 
       {/* Main Sortable Comparison Table with Pinned TOTAL & AVERAGE Rows */}
-      <div className="bg-white rounded-xl border border-[#E6DDD1] overflow-hidden">
-        <div className="px-4 py-3 border-b border-[#EFE7DC] flex flex-wrap items-center justify-between gap-2 bg-[#FAF7F2]">
+      {(() => {
+        const showPrice = colPreset === 'essential' || colPreset === 'finance' || colPreset === 'all';
+        const showCost = colPreset === 'finance' || colPreset === 'all';
+        const showRevToCost = colPreset === 'finance' || colPreset === 'all';
+        const showStock = colPreset === 'inventory' || colPreset === 'all';
+        const showGmroiBcg = colPreset === 'essential' || colPreset === 'inventory' || colPreset === 'all';
+        const showAction = groupBy === 'barcode' && (colPreset === 'inventory' || colPreset === 'all');
+        const totalCols =
+          1 + // Name
+          1 + // Qty
+          (showPrice ? 1 : 0) +
+          (showCost ? 1 : 0) +
+          1 + // Rev
+          1 + // Profit
+          1 + // Margin %
+          (showRevToCost ? 1 : 0) +
+          (showStock ? 1 : 0) +
+          (showGmroiBcg ? 1 : 0) +
+          (showAction ? 1 : 0);
+
+        const fmtMoney = (v: number) => {
+          if (!compactNum) return fmtVnd(v);
+          const abs = Math.abs(v);
+          if (abs >= 1_000_000_000) return `${(v / 1_000_000_000).toFixed(2)}B`;
+          if (abs >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
+          if (abs >= 1_000) return `${Math.round(v / 1_000)}k`;
+          return fmtNum(v);
+        };
+
+        const maxVisibleRev = Math.max(1, ...visibleRows.map((x: any) => Math.max(0, Number(x.rev || 0))));
+
+        const marginPillCls = (m: number) =>
+          m >= 40
+            ? 'bg-emerald-50 text-[#1D5B39] border-emerald-200'
+            : m >= 25
+              ? 'bg-amber-50 text-amber-900 border-amber-200'
+              : 'bg-rose-50 text-rose-800 border-rose-200';
+
+        return (
+      <div className="bg-white rounded-2xl border border-[#E6DDD1] shadow-sm overflow-hidden">
+        <div className="px-4 py-3 border-b border-[#EFE7DC] flex flex-wrap items-center justify-between gap-2.5 bg-[#FAF7F2]">
           <div>
-            <h3 className="font-bold text-sm text-[#3B281A] flex items-center gap-1.5">
+            <h3 className="font-extrabold text-sm text-[#3B281A] flex items-center gap-1.5">
               {quickView === 'bestsellers' ? <Flame className="w-4 h-4 text-[#234E36]" /> : quickView === 'slowmoving' ? <AlertTriangle className="w-4 h-4 text-amber-600" /> : <TrendingUp className="w-4 h-4 text-[#224B85]" />}
               {t(
                 `Bảng So sánh Giá bán, Doanh thu, Chi phí & Lợi nhuận (${filteredSortedRows.length} dòng)`,
@@ -818,114 +815,152 @@ export default function SalesPerformancePanel({
             </h3>
             <p className="text-[11px] text-[#6e5543]">
               {t(
-                'Nhấn vào bất kỳ tiêu đề cột nào để sắp xếp Tăng dần (↑) hoặc Giảm dần (↓). Hai dòng Tổng cộng & Trung bình tự động tính theo bộ lọc hiện tại.',
-                'Click any column header to sort Ascending (↑) or Descending (↓). Total & Average rows dynamically recalculate for the active slice.'
+                'Nhấn tiêu đề cột để sắp xếp ↑/↓ • Rê chuột lên số gọn để xem chính xác từng đồng VND.',
+                'Click any header to sort ↑/↓ • Hover compact figures to view exact VND values.'
               )}
             </p>
           </div>
-          <div className="text-[11px] text-[#6e5543] font-mono">
-            {t('Hiển thị', 'Showing')} <strong>{visibleRows.length}</strong> / <strong>{filteredSortedRows.length}</strong>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label={t('Chế độ cột', 'Column preset')}
+              value={colPreset}
+              onChange={(e) => setColPreset(e.target.value as any)}
+              className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs font-bold text-[#3B281A] cursor-pointer"
+            >
+              <option value="essential">{t('Cột: Gọn dễ nhìn (7 cột)', 'Columns: Essential (7)')}</option>
+              <option value="finance">{t('Cột: Tài chính & COGS', 'Columns: Finance & COGS')}</option>
+              <option value="inventory">{t('Cột: Tồn kho & GMROI', 'Columns: Stock & GMROI')}</option>
+              <option value="all">{t('Cột: Đầy đủ tất cả', 'Columns: Full (All)')}</option>
+            </select>
+            <select
+              aria-label={t('Định dạng số', 'Number format')}
+              value={compactNum ? 'compact' : 'full'}
+              onChange={(e) => setCompactNum(e.target.value === 'compact')}
+              className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs font-semibold text-[#563C28] cursor-pointer"
+            >
+              <option value="compact">{t('Số: Gọn (M / k)', 'Format: Compact (M/k)')}</option>
+              <option value="full">{t('Số: Đầy đủ (VND)', 'Format: Exact VND')}</option>
+            </select>
+            <span className="text-[11px] text-[#6e5543] font-mono bg-white px-2 py-1 rounded-lg border border-[#EFE7DC]">
+              <strong>{visibleRows.length}</strong> / <strong>{filteredSortedRows.length}</strong>
+            </span>
           </div>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs border-collapse">
-            <thead>
-              <tr className="bg-[#F8F4EC] border-b border-[#E6DDD1]">
+        <div className="overflow-auto max-h-[72vh]">
+          <table className="w-full text-xs border-collapse tabular-nums">
+            <thead className="sticky top-0 z-20 shadow-[0_1px_0_0_#E6DDD1]">
+              <tr className="bg-[#F6EFE4] border-b border-[#E6DDD1]">
                 <SortTh k="name" label={groupBy === 'category' ? t('Ngành hàng', 'Category') : groupBy === 'supplier' ? t('Nhà cung cấp', 'Supplier') : t('Barcode / Sản phẩm', 'Barcode / Product')} align="left" />
                 <SortTh k="qty" label={t('SL bán', 'Qty')} sub="% • Δ%" />
-                <SortTh k="avg_price" label={t('Giá bán TB', 'Avg Price')} sub={t('Δ% vs kỳ trước', 'Δ% vs prior')} />
-                <SortTh k="cost" label={t('Chi phí (COGS)', 'Cost (COGS)')} sub="% • Δ%" />
+                {showPrice && <SortTh k="avg_price" label={t('Giá bán TB', 'Avg Price')} sub={t('Δ% vs kỳ trước', 'Δ% vs prior')} />}
+                {showCost && <SortTh k="cost" label={t('Chi phí (COGS)', 'Cost (COGS)')} sub="% • Δ%" />}
                 <SortTh k="rev" label={t('Doanh thu', 'Revenue')} sub="% • Δ%" />
                 <SortTh k="profit" label={t('Lợi nhuận', 'Profit')} sub="% • Δ%" />
-                <SortTh k="margin_pct" label={t('LN / DT %', 'Profit/Rev %')} sub="Δpp" />
-                <SortTh k="rev_to_cost_pct" label={t('DT / CP', 'Rev / Cost')} sub="% • x" />
-                <SortTh k="stock_3001" label={t('Tồn 3001 / 9005', 'Stock 3001/9005')} sub={t('Vốn tồn 3001', '3001 Capital')} />
-                <SortTh k="gmroi_pct" label="GMROI %" sub="BCG" />
-                {groupBy === 'barcode' && <th className="py-2.5 px-2.5 text-right text-[11px] font-bold text-[#6e5543]">{t('Tác vụ', 'Action')}</th>}
+                <SortTh k="margin_pct" label={t('Biên LN %', 'Margin %')} sub="Δpp" />
+                {showRevToCost && <SortTh k="rev_to_cost_pct" label={t('DT / CP', 'Rev / Cost')} sub="% • x" />}
+                {showStock && <SortTh k="stock_3001" label={t('Tồn 3001 / 9005', 'Stock 3001/9005')} sub={t('Vốn tồn 3001', '3001 Capital')} />}
+                {showGmroiBcg && <SortTh k="gmroi_pct" label="BCG / GMROI" sub="%" />}
+                {showAction && <th className="py-2.5 px-3 text-right text-[11px] font-bold text-[#6e5543]">{t('Tác vụ', 'Action')}</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EFE7DC]">
               {/* Pinned Row 1: TOTAL */}
-              <tr className="bg-[#3B281A]/8 font-bold border-b-2 border-[#D6BCA5]">
-                <td className="py-2.5 px-2.5 text-[#3B281A]">
-                  <div>∑ {t('TỔNG CỘNG (BỘ LỌC)', 'TOTAL (FILTERED)')}</div>
-                  <div className="text-[10px] font-normal text-[#6e5543]">{sliceSummary.total.count} {t('dòng', 'rows')}</div>
+              <tr className="bg-[#EFE7DA] font-bold border-b-2 border-[#D6BCA5]">
+                <td className="py-3 px-3 text-[#3B281A] sticky left-0 z-10 bg-[#EFE7DA] shadow-[2px_0_4px_-2px_rgba(59,40,26,0.12)]">
+                  <div className="text-xs font-extrabold">∑ {t('TỔNG CỘNG', 'TOTAL')}</div>
+                  <div className="text-[10px] font-medium text-[#6e5543]">{sliceSummary.total.count} {t('dòng', 'rows')}</div>
                 </td>
-                <td className="py-2.5 px-2.5 text-right font-mono">
-                  <div>{fmtNum(sliceSummary.total.qty)}</div>
+                <td className="py-3 px-3 text-right font-mono">
+                  <div className="text-[13px]">{fmtNum(sliceSummary.total.qty)}</div>
                   <DeltaBadge val={sliceSummary.total.qty_delta_pct} />
                 </td>
-                <td className="py-2.5 px-2.5 text-right font-mono whitespace-nowrap">
-                  <div>{fmtVnd(sliceSummary.total.avg_price)}</div>
-                  <DeltaBadge val={sliceSummary.total.price_delta_pct} />
-                </td>
-                <td className="py-2.5 px-2.5 text-right font-mono text-[#7C5638] whitespace-nowrap">
-                  <div>{fmtVnd(sliceSummary.total.cost)}</div>
-                  <DeltaBadge val={sliceSummary.total.cost_delta_pct} />
-                </td>
-                <td className="py-2.5 px-2.5 text-right font-mono text-[#224B85] whitespace-nowrap">
-                  <div>{fmtVnd(sliceSummary.total.rev)}</div>
+                {showPrice && (
+                  <td className="py-3 px-3 text-right font-mono whitespace-nowrap" title={fmtVnd(sliceSummary.total.avg_price)}>
+                    <div className="text-[13px]">{fmtMoney(sliceSummary.total.avg_price)}</div>
+                    <DeltaBadge val={sliceSummary.total.price_delta_pct} />
+                  </td>
+                )}
+                {showCost && (
+                  <td className="py-3 px-3 text-right font-mono text-[#7C5638] whitespace-nowrap" title={fmtVnd(sliceSummary.total.cost)}>
+                    <div className="text-[13px]">{fmtMoney(sliceSummary.total.cost)}</div>
+                    <DeltaBadge val={sliceSummary.total.cost_delta_pct} />
+                  </td>
+                )}
+                <td className="py-3 px-3 text-right font-mono text-[#224B85] whitespace-nowrap" title={fmtVnd(sliceSummary.total.rev)}>
+                  <div className="text-[13px] font-extrabold">{fmtMoney(sliceSummary.total.rev)}</div>
                   <DeltaBadge val={sliceSummary.total.rev_delta_pct} />
                 </td>
-                <td className="py-2.5 px-2.5 text-right font-mono text-[#234E36] whitespace-nowrap">
-                  <div>{fmtVnd(sliceSummary.total.profit)}</div>
+                <td className="py-3 px-3 text-right font-mono text-[#234E36] whitespace-nowrap" title={fmtVnd(sliceSummary.total.profit)}>
+                  <div className="text-[13px] font-extrabold">{fmtMoney(sliceSummary.total.profit)}</div>
                   <DeltaBadge val={sliceSummary.total.profit_delta_pct} />
                 </td>
-                <td className="py-2.5 px-2.5 text-right font-mono text-[#234E36]">
-                  <div>{sliceSummary.total.margin_pct}%</div>
-                  <DeltaBadge val={sliceSummary.total.margin_delta_pp} suffix="pp" />
+                <td className="py-3 px-3 text-right font-mono">
+                  <span className={`inline-block px-2 py-0.5 rounded-full border text-xs font-extrabold ${marginPillCls(sliceSummary.total.margin_pct)}`}>
+                    {sliceSummary.total.margin_pct}%
+                  </span>
+                  <div className="mt-0.5"><DeltaBadge val={sliceSummary.total.margin_delta_pp} suffix="pp" /></div>
                 </td>
-                <td className="py-2.5 px-2.5 text-right font-mono text-[#3B281A]">
-                  <div>{sliceSummary.total.rev_to_cost_pct}%</div>
-                  <div className="text-[10px] text-[#224B85]">{sliceSummary.total.rev_to_cost_x}x</div>
-                </td>
-                <td className="py-2.5 px-2.5 text-right font-mono">
-                  <div>{fmtNum(sliceSummary.total.stock_3001)} / {fmtNum(sliceSummary.total.stock_9005)}</div>
-                  <div className="text-[10px] text-[#6e5543]">{fmtVnd(sliceSummary.total.inv_cost_3001)}</div>
-                </td>
-                <td className="py-2.5 px-2.5 text-right font-mono text-[#234E36]">
-                  {sliceSummary.total.gmroi_pct}%
-                </td>
-                {groupBy === 'barcode' && <td className="py-2.5 px-2.5 text-right text-[10px] text-[#6e5543]">—</td>}
+                {showRevToCost && (
+                  <td className="py-3 px-3 text-right font-mono text-[#3B281A]">
+                    <div>{sliceSummary.total.rev_to_cost_pct}%</div>
+                    <div className="text-[10px] text-[#224B85]">{sliceSummary.total.rev_to_cost_x}x</div>
+                  </td>
+                )}
+                {showStock && (
+                  <td className="py-3 px-3 text-right font-mono" title={fmtVnd(sliceSummary.total.inv_cost_3001)}>
+                    <div>{fmtNum(sliceSummary.total.stock_3001)} / {fmtNum(sliceSummary.total.stock_9005)}</div>
+                    <div className="text-[10px] text-[#6e5543]">{fmtMoney(sliceSummary.total.inv_cost_3001)}</div>
+                  </td>
+                )}
+                {showGmroiBcg && (
+                  <td className="py-3 px-3 text-right font-mono text-[#234E36]">
+                    {sliceSummary.total.gmroi_pct}%
+                  </td>
+                )}
+                {showAction && <td className="py-3 px-3 text-right text-[10px] text-[#6e5543]">—</td>}
               </tr>
 
               {/* Pinned Row 2: AVERAGE */}
-              <tr className="bg-blue-50/60 font-semibold border-b-2 border-blue-200/70">
-                <td className="py-2 px-2.5 text-[#224B85]">
+              <tr className="bg-[#EEF4FC] font-semibold border-b-2 border-blue-200/80">
+                <td className="py-2.5 px-3 text-[#224B85] sticky left-0 z-10 bg-[#EEF4FC] shadow-[2px_0_4px_-2px_rgba(34,75,133,0.12)]">
                   <div>x̄ {t('TRUNG BÌNH / DÒNG', 'AVERAGE / ROW')}</div>
-                  <div className="text-[10px] font-normal text-[#6e5543]">{t(`Tính trên ${sliceSummary.avg.count} dòng`, `Across ${sliceSummary.avg.count} lines`)}</div>
+                  <div className="text-[10px] font-normal text-[#6e5543]">{t(`Trên ${sliceSummary.avg.count} dòng có bán`, `Across ${sliceSummary.avg.count} active`)}</div>
                 </td>
-                <td className="py-2 px-2.5 text-right font-mono text-[#3B281A]">{fmtNum(sliceSummary.avg.qty)}</td>
-                <td className="py-2 px-2.5 text-right font-mono text-[#C2410C] whitespace-nowrap">{fmtVnd(sliceSummary.avg.avg_price)}</td>
-                <td className="py-2 px-2.5 text-right font-mono text-[#7C5638] whitespace-nowrap">{fmtVnd(sliceSummary.avg.cost)}</td>
-                <td className="py-2 px-2.5 text-right font-mono text-[#224B85] whitespace-nowrap">{fmtVnd(sliceSummary.avg.rev)}</td>
-                <td className="py-2 px-2.5 text-right font-mono text-[#234E36] whitespace-nowrap">{fmtVnd(sliceSummary.avg.profit)}</td>
-                <td className="py-2 px-2.5 text-right font-mono text-[#234E36]">{sliceSummary.avg.margin_pct}%</td>
-                <td className="py-2 px-2.5 text-right font-mono text-[#3B281A]">
-                  {sliceSummary.avg.rev_to_cost_pct}% <span className="text-[10px] text-[#224B85]">({sliceSummary.avg.rev_to_cost_x}x)</span>
-                </td>
-                <td className="py-2 px-2.5 text-right font-mono text-[#6e5543]">
-                  {fmtNum(sliceSummary.avg.stock_3001)} / {fmtNum(sliceSummary.avg.stock_9005)}
-                </td>
-                <td className="py-2 px-2.5 text-right font-mono text-[#234E36]">{sliceSummary.avg.gmroi_pct}%</td>
-                {groupBy === 'barcode' && <td className="py-2 px-2.5 text-right text-[10px] text-[#6e5543]">—</td>}
+                <td className="py-2.5 px-3 text-right font-mono text-[#3B281A]">{fmtNum(sliceSummary.avg.qty)}</td>
+                {showPrice && <td className="py-2.5 px-3 text-right font-mono text-[#C2410C] whitespace-nowrap" title={fmtVnd(sliceSummary.avg.avg_price)}>{fmtMoney(sliceSummary.avg.avg_price)}</td>}
+                {showCost && <td className="py-2.5 px-3 text-right font-mono text-[#7C5638] whitespace-nowrap" title={fmtVnd(sliceSummary.avg.cost)}>{fmtMoney(sliceSummary.avg.cost)}</td>}
+                <td className="py-2.5 px-3 text-right font-mono text-[#224B85] whitespace-nowrap" title={fmtVnd(sliceSummary.avg.rev)}>{fmtMoney(sliceSummary.avg.rev)}</td>
+                <td className="py-2.5 px-3 text-right font-mono text-[#234E36] whitespace-nowrap" title={fmtVnd(sliceSummary.avg.profit)}>{fmtMoney(sliceSummary.avg.profit)}</td>
+                <td className="py-2.5 px-3 text-right font-mono text-[#234E36]">{sliceSummary.avg.margin_pct}%</td>
+                {showRevToCost && (
+                  <td className="py-2.5 px-3 text-right font-mono text-[#3B281A]">
+                    {sliceSummary.avg.rev_to_cost_pct}% <span className="text-[10px] text-[#224B85]">({sliceSummary.avg.rev_to_cost_x}x)</span>
+                  </td>
+                )}
+                {showStock && (
+                  <td className="py-2.5 px-3 text-right font-mono text-[#6e5543]">
+                    {fmtNum(sliceSummary.avg.stock_3001)} / {fmtNum(sliceSummary.avg.stock_9005)}
+                  </td>
+                )}
+                {showGmroiBcg && <td className="py-2.5 px-3 text-right font-mono text-[#234E36]">{sliceSummary.avg.gmroi_pct}%</td>}
+                {showAction && <td className="py-2.5 px-3 text-right text-[10px] text-[#6e5543]">—</td>}
               </tr>
 
               {loading ? (
                 <tr>
-                  <td colSpan={groupBy === 'barcode' ? 11 : 10} className="py-10 text-center text-[#6e5543]">
+                  <td colSpan={totalCols} className="py-12 text-center text-[#6e5543]">
                     {t('Đang tổng hợp dữ liệu bán hàng & lợi nhuận...', 'Computing sales & margin analytics...')}
                   </td>
                 </tr>
               ) : visibleRows.length === 0 ? (
                 <tr>
-                  <td colSpan={groupBy === 'barcode' ? 11 : 10} className="py-10 text-center text-[#6e5543]">
+                  <td colSpan={totalCols} className="py-12 text-center text-[#6e5543]">
                     {t('Không có dòng dữ liệu phù hợp với bộ lọc hiện tại.', 'No rows match the current filter.')}
                   </td>
                 </tr>
               ) : (
-                visibleRows.map((r: any) => {
+                visibleRows.map((r: any, idx: number) => {
                   const bcg = BCG_META[r.bcg_quadrant] || BCG_META.DOG;
                   const displayName = groupBy === 'barcode'
                     ? pName(r.barcode, r.name, r.name_en)
@@ -934,119 +969,139 @@ export default function SalesPerformancePanel({
                   const isExpanded = canExpand && expandedKey === r.key;
                   const childRows = isExpanded ? (drilldownRows[r.key] || []) : [];
                   const isLoadingChild = drilldownLoading === r.key;
+                  const revBarPct = r.rev > 0 ? Math.max(4, Math.min(100, Math.round((r.rev / maxVisibleRev) * 100))) : 0;
+                  const rowBg = isExpanded
+                    ? 'bg-[#EFE7DC]/70'
+                    : idx % 2 === 1
+                      ? 'bg-[#FCF9F4]'
+                      : 'bg-white';
                   return (
                     <React.Fragment key={r.key}>
                     <tr
                       onClick={() => { if (canExpand) toggleRowDrilldown(r.key); }}
-                      className={`transition ${
-                        canExpand ? 'cursor-pointer hover:bg-[#EFE7DC]/60' : 'hover:bg-[#FAF7F2]'
-                      } ${isExpanded ? 'bg-[#EFE7DC]/55 border-l-4 border-l-[#224B85]' : ''}`}
+                      className={`transition-colors ${rowBg} ${
+                        canExpand ? 'cursor-pointer hover:bg-[#F3EADF]' : 'hover:bg-[#F7F1E8]'
+                      } ${isExpanded ? 'border-l-4 border-l-[#224B85]' : ''}`}
                     >
-                      <td className="py-2.5 px-2.5 max-w-[260px]">
+                      <td className={`py-3 px-3 max-w-[290px] sticky left-0 z-10 shadow-[2px_0_4px_-2px_rgba(59,40,26,0.08)] ${rowBg}`}>
                         <div className="flex items-center gap-1.5">
+                          <span className="text-[10px] font-mono font-bold text-[#9C8B7A] w-5 shrink-0 text-right">#{idx + 1}</span>
                           {canExpand && (
                             isExpanded
                               ? <ChevronDown className="w-3.5 h-3.5 text-[#224B85] shrink-0" />
                               : <ChevronRight className="w-3.5 h-3.5 text-[#8E7C6D] shrink-0" />
                           )}
-                          <div className="font-semibold text-[#3B281A] truncate" title={displayName}>{displayName}</div>
+                          <div className="font-bold text-[#3B281A] truncate text-[12.5px]" title={displayName}>{displayName}</div>
                         </div>
-                        <div className={`flex flex-wrap items-center gap-1.5 text-[10px] text-[#6e5543] mt-0.5 ${canExpand ? 'pl-5' : ''}`}>
-                          {groupBy === 'barcode' && <span className="font-mono bg-[#F8F4EC] px-1.5 py-0.5 rounded">{r.barcode}</span>}
-                          {groupBy !== 'category' && r.category && <span className="truncate max-w-[110px]">{r.category}</span>}
-                          {groupBy !== 'supplier' && r.supplier && <span className="text-[#8E7C6D] truncate max-w-[110px]">• {r.supplier}</span>}
+                        <div className={`flex flex-wrap items-center gap-1.5 text-[10px] text-[#6e5543] mt-1 pl-6`}>
+                          {groupBy === 'barcode' && <span className="font-mono bg-[#F4ECE0] px-1.5 py-0.5 rounded text-[#563C28]">{r.barcode}</span>}
+                          {groupBy !== 'category' && r.category && <span className="truncate max-w-[115px]">{r.category}</span>}
+                          {groupBy !== 'supplier' && r.supplier && <span className="text-[#8E7C6D] truncate max-w-[115px]">• {r.supplier}</span>}
                           {groupBy !== 'barcode' && (
                             <span className="font-mono text-[#224B85]">
-                              {r.active_sold_skus}/{r.sku_count} SKU{r.slow_skus > 0 ? ` • ${r.slow_skus} slow` : ''} • {isExpanded ? t('Thu gọn', 'Collapse') : t('Click xem barcode', 'Click for barcodes')}
+                              {r.active_sold_skus}/{r.sku_count} SKU{r.slow_skus > 0 ? ` • ${r.slow_skus} slow` : ''}
                             </span>
                           )}
                         </div>
                       </td>
 
                       {/* Qty */}
-                      <td className="py-2.5 px-2.5 text-right font-mono">
-                        <div className="font-bold text-[#3B281A]">{fmtNum(r.qty)}</div>
-                        <div className="flex items-center justify-end gap-1">
+                      <td className="py-3 px-3 text-right font-mono">
+                        <div className="text-[13px] font-extrabold text-[#3B281A]">{fmtNum(r.qty)}</div>
+                        <div className="flex items-center justify-end gap-1 mt-0.5">
                           <span className="text-[10px] text-[#8E7C6D]">{r.qty_share_pct}%</span>
                           <DeltaBadge val={r.qty_delta_pct} />
                         </div>
                       </td>
 
                       {/* Avg Selling Price */}
-                      <td className="py-2.5 px-2.5 text-right font-mono whitespace-nowrap">
-                        <div className="font-bold text-[#3B281A]">{r.avg_price > 0 ? fmtVnd(r.avg_price) : '—'}</div>
-                        <div className="flex items-center justify-end gap-1">
-                          <DeltaBadge val={r.price_delta_pct} />
-                          {r.promo_gap_pct > 3 && (
-                            <span className="text-[9px] px-1 rounded bg-orange-50 text-orange-800 border border-orange-200" title={t('Chênh lệch so với giá niêm yết', 'Discount gap vs retail')}>
-                              -{r.promo_gap_pct}%
-                            </span>
-                          )}
-                        </div>
-                      </td>
+                      {showPrice && (
+                        <td className="py-3 px-3 text-right font-mono whitespace-nowrap" title={r.avg_price > 0 ? fmtVnd(r.avg_price) : ''}>
+                          <div className="text-[13px] font-bold text-[#3B281A]">{r.avg_price > 0 ? fmtMoney(r.avg_price) : '—'}</div>
+                          <div className="flex items-center justify-end gap-1 mt-0.5">
+                            <DeltaBadge val={r.price_delta_pct} />
+                            {r.promo_gap_pct > 3 && (
+                              <span className="text-[9px] px-1 rounded bg-orange-50 text-orange-800 border border-orange-200" title={t('Chênh lệch so với giá niêm yết', 'Discount gap vs retail')}>
+                                -{r.promo_gap_pct}%
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                      )}
 
                       {/* Cost */}
-                      <td className="py-2.5 px-2.5 text-right font-mono whitespace-nowrap">
-                        <div className="text-[#7C5638] font-semibold">{fmtVnd(r.cost)}</div>
-                        <div className="flex items-center justify-end gap-1">
-                          <span className="text-[10px] text-[#8E7C6D]">{r.cost_share_pct}%</span>
-                          <DeltaBadge val={r.cost_delta_pct} />
-                        </div>
-                      </td>
+                      {showCost && (
+                        <td className="py-3 px-3 text-right font-mono whitespace-nowrap" title={fmtVnd(r.cost)}>
+                          <div className="text-[13px] text-[#7C5638] font-semibold">{fmtMoney(r.cost)}</div>
+                          <div className="flex items-center justify-end gap-1 mt-0.5">
+                            <span className="text-[10px] text-[#8E7C6D]">{r.cost_share_pct}%</span>
+                            <DeltaBadge val={r.cost_delta_pct} />
+                          </div>
+                        </td>
+                      )}
 
-                      {/* Revenue */}
-                      <td className="py-2.5 px-2.5 text-right font-mono whitespace-nowrap">
-                        <div className="text-[#224B85] font-bold">{fmtVnd(r.rev)}</div>
-                        <div className="flex items-center justify-end gap-1">
+                      {/* Revenue with inline visual contribution bar */}
+                      <td className="py-3 px-3 text-right font-mono whitespace-nowrap min-w-[115px]" title={fmtVnd(r.rev)}>
+                        <div className="text-[13px] text-[#224B85] font-extrabold">{fmtMoney(r.rev)}</div>
+                        <div className="w-full h-1.5 bg-[#EDF2F9] rounded-full overflow-hidden mt-1">
+                          <div className="h-full bg-[#224B85]/75 rounded-full" style={{ width: `${revBarPct}%` }} />
+                        </div>
+                        <div className="flex items-center justify-end gap-1 mt-0.5">
                           <span className="text-[10px] text-[#8E7C6D]">{r.rev_share_pct}%</span>
                           <DeltaBadge val={r.rev_delta_pct} />
                         </div>
                       </td>
 
                       {/* Profit */}
-                      <td className="py-2.5 px-2.5 text-right font-mono whitespace-nowrap">
-                        <div className={`font-bold ${r.profit >= 0 ? 'text-[#234E36]' : 'text-rose-700'}`}>{fmtVnd(r.profit)}</div>
-                        <div className="flex items-center justify-end gap-1">
+                      <td className="py-3 px-3 text-right font-mono whitespace-nowrap" title={fmtVnd(r.profit)}>
+                        <div className={`text-[13px] font-extrabold ${r.profit >= 0 ? 'text-[#234E36]' : 'text-rose-700'}`}>{fmtMoney(r.profit)}</div>
+                        <div className="flex items-center justify-end gap-1 mt-0.5">
                           <span className="text-[10px] text-[#8E7C6D]">{r.profit_share_pct}%</span>
                           <DeltaBadge val={r.profit_delta_pct} />
                         </div>
                       </td>
 
-                      {/* Margin % (Profit / Rev) */}
-                      <td className="py-2.5 px-2.5 text-right font-mono">
-                        <div className={`font-bold ${r.margin_pct >= 45 ? 'text-[#234E36]' : r.margin_pct >= 30 ? 'text-amber-700' : 'text-rose-700'}`}>
+                      {/* Margin % (Color-Coded Pill) */}
+                      <td className="py-3 px-3 text-right font-mono">
+                        <span className={`inline-block px-2 py-0.5 rounded-full border text-xs font-extrabold ${marginPillCls(r.margin_pct)}`}>
                           {r.margin_pct}%
-                        </div>
-                        <DeltaBadge val={r.margin_delta_pp} suffix="pp" />
+                        </span>
+                        <div className="mt-0.5"><DeltaBadge val={r.margin_delta_pp} suffix="pp" /></div>
                       </td>
 
                       {/* Rev / Cost */}
-                      <td className="py-2.5 px-2.5 text-right font-mono">
-                        <div className="font-bold text-[#3B281A]">{r.rev_to_cost_pct}%</div>
-                        <div className="text-[10px] text-[#224B85] font-semibold">{r.rev_to_cost_x}x</div>
-                      </td>
+                      {showRevToCost && (
+                        <td className="py-3 px-3 text-right font-mono">
+                          <div className="font-bold text-[#3B281A]">{r.rev_to_cost_pct}%</div>
+                          <div className="text-[10px] text-[#224B85] font-semibold">{r.rev_to_cost_x}x</div>
+                        </td>
+                      )}
 
                       {/* Stock 3001 / 9005 */}
-                      <td className="py-2.5 px-2.5 text-right font-mono">
-                        <div className="font-semibold text-[#3B281A]">
-                          <span className={r.qty > 0 && r.stock_3001 <= 2 ? 'text-rose-700 font-bold' : ''}>{fmtNum(r.stock_3001)}</span>
-                          <span className="text-[#8E7C6D]"> / </span>
-                          <span className="text-[#224B85]">{fmtNum(r.stock_9005)}</span>
-                        </div>
-                        <div className="text-[10px] text-[#6e5543]">{r.inv_cost_3001 > 0 ? fmtVnd(r.inv_cost_3001) : '—'}</div>
-                      </td>
+                      {showStock && (
+                        <td className="py-3 px-3 text-right font-mono" title={r.inv_cost_3001 > 0 ? fmtVnd(r.inv_cost_3001) : ''}>
+                          <div className="font-semibold text-[#3B281A]">
+                            <span className={r.qty > 0 && r.stock_3001 <= 2 ? 'text-rose-700 font-bold' : ''}>{fmtNum(r.stock_3001)}</span>
+                            <span className="text-[#8E7C6D]"> / </span>
+                            <span className="text-[#224B85]">{fmtNum(r.stock_9005)}</span>
+                          </div>
+                          <div className="text-[10px] text-[#6e5543]">{r.inv_cost_3001 > 0 ? fmtMoney(r.inv_cost_3001) : '—'}</div>
+                        </td>
+                      )}
 
-                      {/* GMROI & BCG */}
-                      <td className="py-2.5 px-2.5 text-right">
-                        <div className="font-mono font-bold text-[#3B281A]">{r.gmroi_pct}%</div>
-                        <span className={`inline-block mt-0.5 px-1.5 py-0.5 rounded-full border text-[9px] font-bold whitespace-nowrap ${bcg.cls}`}>
-                          {lang === 'en' ? bcg.en : bcg.vi}
-                        </span>
-                      </td>
+                      {/* BCG & GMROI */}
+                      {showGmroiBcg && (
+                        <td className="py-3 px-3 text-right">
+                          <span className={`inline-block px-2 py-0.5 rounded-full border text-[10px] font-bold whitespace-nowrap ${bcg.cls}`}>
+                            {lang === 'en' ? bcg.en : bcg.vi}
+                          </span>
+                          <div className="font-mono text-[10px] font-bold text-[#6e5543] mt-0.5">GMROI {r.gmroi_pct}%</div>
+                        </td>
+                      )}
 
                       {/* Quick Action Links */}
-                      {groupBy === 'barcode' && (
-                        <td className="py-2.5 px-2.5 text-right whitespace-nowrap">
+                      {showAction && (
+                        <td className="py-3 px-3 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1">
                             {onNavigate && r.stock_9005 > 0 && r.qty > 0 && (
                               <button
@@ -1074,7 +1129,7 @@ export default function SalesPerformancePanel({
                     </tr>
                     {isExpanded && (
                       <tr className="bg-[#FAF7F2]">
-                        <td colSpan={10} className="p-3 border-l-4 border-l-[#224B85]">
+                        <td colSpan={totalCols} className="p-3 border-l-4 border-l-[#224B85]">
                           <div className="bg-white rounded-xl border border-[#D6BCA5] overflow-hidden">
                             <div className="px-3 py-2 bg-[#F8F4EC] border-b border-[#EFE7DC] flex flex-wrap items-center justify-between gap-2 text-[11px]">
                               <div className="font-bold text-[#3B281A]">
@@ -1182,6 +1237,8 @@ export default function SalesPerformancePanel({
           </div>
         )}
       </div>
+        );
+      })()}
     </div>
   );
 }

@@ -1,10 +1,11 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import {
   ArrowUpRight, CheckCircle2, Clock, Download, FileSpreadsheet,
-  ShoppingBag, UploadCloud, Warehouse
+  ShoppingBag, Store, UploadCloud, Warehouse, Wrench, X
 } from 'lucide-react';
 import { apiDownload, apiGet, apiUpload, AuthUser, canDo, NavIntent, normalizeRole, PrintDoc } from '../api';
 import { useI18n } from '../i18n';
+import SubModuleLauncher, { SubModuleHeaderBar } from '../components/SubModuleLauncher';
 
 const SparePartsPanel = lazy(() => import('../components/SparePartsPanel'));
 const Wh9005MaxStackPanel = lazy(() => import('../components/Wh9005MaxStackPanel'));
@@ -26,32 +27,27 @@ interface Props {
 }
 
 export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, navIntent, onConsumeIntent }: Props) {
-  const { t, pName } = useI18n();
+  const { lang, t, pName } = useI18n();
   const canEditSlips = canDo(user, 'warehouse', 'create') || canDo(user, 'warehouse', 'update');
   const canExportWarehouse = canDo(user, 'warehouse', 'export');
   const canUploadErp = canDo(user, 'warehouse', 'approve');
   const isKtvRestricted = normalizeRole(user.role) === 'KTV' && !canDo(user, 'warehouse', 'create') && !canDo(user, 'warehouse', 'export');
 
-  const [subTab, setSubTabState] = useState<TopWhTab>(() => {
+  const [subTab, setSubTabState] = useState<TopWhTab | null>(() => {
     if (isKtvRestricted) return 'spare_parts';
-    const s = localStorage.getItem('benom_wh_subtab');
-    if (s === 'store3001' || s === 'aging' || s === 'erp' || s === 'spare_parts' || s === 'wh9005') return s;
-    return 'wh9005';
+    if (navIntent?.subTab) {
+      if (['slips', 'max_stack', 'reconcile', 'wh9005'].includes(navIntent.subTab)) return 'wh9005';
+      if (['store3001', 'aging', 'erp', 'spare_parts'].includes(navIntent.subTab)) return navIntent.subTab as TopWhTab;
+    }
+    if (navIntent?.openSlipId || navIntent?.openSlipNo) return 'wh9005';
+    return null;
   });
-  const [wh9005Sub, setWh9005SubState] = useState<Wh9005SubMode>(() => {
-    const s = localStorage.getItem('benom_wh9005_sub');
-    if (s === 'stock' || s === 'max_stack' || s === 'reconcile') return s;
-    const legacy = localStorage.getItem('benom_wh_subtab');
-    if (legacy === 'max_stack' || legacy === 'reconcile') return legacy;
-    return 'slips';
-  });
-  const setSubTab = (v: TopWhTab) => {
+  const [wh9005Sub, setWh9005SubState] = useState<Wh9005SubMode>('slips');
+  const setSubTab = (v: TopWhTab | null) => {
     setSubTabState(v);
-    localStorage.setItem('benom_wh_subtab', v);
   };
   const setWh9005Sub = (v: Wh9005SubMode) => {
     setWh9005SubState(v);
-    localStorage.setItem('benom_wh9005_sub', v);
   };
 
   const [agingInitStore, setAgingInitStore] = useState<'ALL' | '3001' | '9005'>('ALL');
@@ -62,7 +58,8 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
   const [selSup3001Init, setSelSup3001Init] = useState<string | undefined>(undefined);
   const [openSlipTrigger, setOpenSlipTrigger] = useState<{ id?: number; slipNo?: string; nonce: number } | null>(null);
 
-  // ERP Upload State
+  // ERP Upload State (embedded modal inside WH 9005 & Store 3001)
+  const [showErpModal, setShowErpModal] = useState(false);
   const [erpUploading, setErpUploading] = useState(false);
   const [erpResult, setErpResult] = useState<any>(null);
 
@@ -117,7 +114,8 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
         });
       }
     } else if (intent.subTab === 'erp') {
-      setSubTab('erp');
+      setSubTab('wh9005');
+      setShowErpModal(true);
     } else if (intent.subTab === 'spare_parts') {
       setSubTab('spare_parts');
     }
@@ -172,73 +170,123 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
     }
   };
 
-  return (
-    <div className="space-y-5">
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-[#3B281A]">{t('Kho Vận & ERP (Kho 9005 · Store 3001 · Aging Stock)', 'Warehouse & ERP (WH 9005 · Store 3001 · Aging Stock)')}</h1>
-          <p className="text-xs text-[#6e5543]">{t('Quản lý riêng Kho 9005 (Phiếu NK/XK 3 công đoạn, Max Stack, Đối soát Toàn Nhất), Store 3001 (Phiếu NK/XK hàng Traffic & Tồn kho), Aging Stock, nạp ERP CSV & Kho Ngũ Kim KTV.', 'Dedicated workflows for WH 9005 (3-stage Slips, Max Stack, Reconciliation), Store 3001 (Traffic Slips & Stock), FIFO Aging Stock, ERP CSV upload & Spare Parts.')}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 self-start">
-          <div className="flex flex-wrap bg-[#EFE7DC] p-1 rounded-lg gap-0.5 shrink-0">
-            {(isKtvRestricted
-              ? [['spare_parts', t('Kho Ngũ Kim (KTV)', 'Spare Parts')]]
-              : [
-                  ['wh9005', t('Kho 9005 (DC)', 'WH 9005 (DC)')],
-                  ['store3001', 'Store 3001'],
-                  ['aging', t('Aging Stock (3001 & 9005)', 'Aging Stock (3001 & 9005)')],
-                  ...(canUploadErp ? [['erp', t('Nạp ERP CSV', 'ERP CSV Drop')]] : []),
-                  ['spare_parts', t('Kho Ngũ Kim (KTV)', 'Spare Parts')],
-                ]
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                onClick={() => setSubTab(id as TopWhTab)}
-                className={`px-2.5 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap cursor-pointer ${subTab === id ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          {onNavigate && canDo(user, 'merchandise', 'view') && (
-            <button
-              type="button"
-              onClick={() => onNavigate('merchandise', { subTab: 'orders' })}
-              className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-[#3B281A] text-[11px] font-semibold hover:bg-[#FAF7F2] inline-flex items-center gap-1 cursor-pointer shrink-0"
-              title={t('Mở phân hệ Đặt Hàng (Product Team)', 'Open Merchandise & PO (Product Team)')}
-            >
-              <ShoppingBag className="w-3.5 h-3.5 text-amber-800" />
-              {t('Đặt hàng (PO)', 'Merchandise (PO)')}
-              <ArrowUpRight className="w-3 h-3 opacity-60" />
-            </button>
-          )}
-        </div>
-      </div>
+  const whTiles = (isKtvRestricted
+    ? [{
+        id: 'spare_parts',
+        labelVi: 'Kho Ngũ Kim (KTV)',
+        labelEn: 'Spare Parts (Tech)',
+        descVi: 'Quản lý ốc vít, phụ kiện & nhật ký xuất vật tư KTV',
+        descEn: 'Screws, fittings & technician spare parts log',
+        icon: Wrench,
+        gradient: 'bg-gradient-to-br from-[#5B4636] to-[#3B281A]',
+      }]
+    : [
+        {
+          id: 'wh9005',
+          labelVi: 'Kho 9005 (DC)',
+          labelEn: 'Warehouse 9005 (DC)',
+          descVi: 'Phiếu NK/XK 3 công đoạn, tồn kho, Max Stack & đối soát Toàn Nhất',
+          descEn: '3-stage slips, stock chart, Max Stack & 3-way reconciliation',
+          icon: Warehouse,
+          gradient: 'bg-gradient-to-br from-[#2C64B3] to-[#1A3B6E]',
+        },
+        {
+          id: 'store3001',
+          labelVi: 'Store 3001',
+          labelEn: 'Store 3001',
+          descVi: 'Phiếu NK/XK hàng Traffic & tồn kho trưng bày tại cửa hàng',
+          descEn: 'Traffic in/out slips & showroom display inventory',
+          icon: Store,
+          gradient: 'bg-gradient-to-br from-[#2F6B4A] to-[#1C422D]',
+        },
+        {
+          id: 'aging',
+          labelVi: 'Aging Stock (3001 & 9005)',
+          labelEn: 'Aging Stock (3001 & 9005)',
+          descVi: 'Tuổi tồn FIFO theo 6 giai đoạn & lịch sử PO nhập từng SKU',
+          descEn: '6-stage FIFO stock age & SKU PO receipt history',
+          icon: Clock,
+          gradient: 'bg-gradient-to-br from-[#C97B35] to-[#8F4F1B]',
+        },
+        {
+          id: 'spare_parts',
+          labelVi: 'Kho Ngũ Kim (KTV)',
+          labelEn: 'Spare Parts (Tech)',
+          descVi: 'Quản lý ốc vít, phụ kiện & nhật ký xuất vật tư KTV',
+          descEn: 'Screws, fittings & technician spare parts log',
+          icon: Wrench,
+          gradient: 'bg-gradient-to-br from-[#5B4636] to-[#3B281A]',
+        },
+      ]).filter(tile => canDo(user, `warehouse.${tile.id}`, 'view'));
 
-      {/* Sub-navigation bar when inside WH 9005 */}
+  if (!subTab) {
+    return (
+      <SubModuleLauncher
+        title={t('Kho vận & ERP', 'Warehouse & ERP')}
+        subtitle={t(
+          'Chọn phân hệ con để quản lý Kho 9005, Store 3001, Aging Stock, nạp ERP hoặc Kho Ngũ Kim.',
+          'Select a workspace for DC 9005, Store 3001, FIFO Aging Stock, ERP upload, or Spare Parts.'
+        )}
+        tiles={whTiles}
+        onSelect={(id) => setSubTab(id as TopWhTab)}
+      />
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <SubModuleHeaderBar
+        moduleLabel={t('Kho vận & ERP', 'Warehouse & ERP')}
+        currentLabel={whTiles.find(x => x.id === subTab)?.[lang === 'en' ? 'labelEn' : 'labelVi'] || subTab}
+        onBack={() => setSubTab(null)}
+        siblings={whTiles.map(x => ({ id: x.id, label: lang === 'en' ? x.labelEn : x.labelVi }))}
+        activeId={subTab}
+        onSelectSibling={(id) => setSubTab(id as TopWhTab)}
+        rightSlot={
+          <>
+            {canUploadErp && (subTab === 'wh9005' || subTab === 'store3001') && (
+              <button
+                type="button"
+                onClick={() => setShowErpModal(true)}
+                className="px-3 py-1.5 rounded-lg bg-[#224B85] text-white text-xs font-semibold hover:bg-[#1a3a68] inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <UploadCloud className="w-3.5 h-3.5" />
+                {t(`Nạp ERP CSV (${subTab === 'wh9005' ? '9005' : '3001'})`, `Import ERP CSV (${subTab === 'wh9005' ? '9005' : '3001'})`)}
+              </button>
+            )}
+            {onNavigate && canDo(user, 'merchandise', 'view') && (
+              <button
+                type="button"
+                onClick={() => onNavigate('merchandise', { subTab: 'orders' })}
+                className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-[#3B281A] text-xs font-semibold hover:bg-[#FAF7F2] inline-flex items-center gap-1 cursor-pointer"
+              >
+                <ShoppingBag className="w-3.5 h-3.5 text-amber-800" />
+                {t('Đặt hàng (PO)', 'Merchandise (PO)')}
+                <ArrowUpRight className="w-3 h-3 opacity-60" />
+              </button>
+            )}
+          </>
+        }
+      />
+
+      {/* Compact Dropdown sub-navigation when inside WH 9005 */}
       {subTab === 'wh9005' && (
         <div className="flex flex-wrap items-center justify-between gap-2 bg-white px-3.5 py-2.5 rounded-xl border border-[#E6DDD1]">
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="font-bold text-[#224B85] inline-flex items-center gap-1 mr-1">
-              <Warehouse className="w-4 h-4" /> {t('Kho 9005 Toàn Nhất:', 'WH 9005 Toàn Nhất:')}
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-bold text-[#224B85] inline-flex items-center gap-1">
+              <Warehouse className="w-4 h-4" /> {t('Kho 9005:', 'WH 9005:')}
             </span>
-            {([
-              ['slips', t('Phiếu NK / XK 9005', '9005 In/Out Slips')],
-              ['stock', t('Tồn kho & Biểu đồ 9005', '9005 Stock & Chart')],
-              ['max_stack', t('Xếp chồng (Max Stack)', 'Max Stack (9005)')],
-              ['reconcile', t('Đối soát Toàn Nhất', '3-Way Reconcile')],
-            ] as [Wh9005SubMode, string][]).map(([id, lbl]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setWh9005Sub(id)}
-                className={`px-3 py-1.5 rounded-lg font-semibold cursor-pointer transition-colors ${
-                  wh9005Sub === id ? 'bg-[#224B85] text-white' : 'bg-[#FAF7F2] text-[#3B281A] hover:bg-[#EFE7DC]'
-                }`}
-              >
-                {lbl}
-              </button>
-            ))}
+            <select
+              aria-label={t('Chế độ Kho 9005', 'WH 9005 View')}
+              value={wh9005Sub}
+              onChange={(e) => setWh9005Sub(e.target.value as Wh9005SubMode)}
+              className="px-2.5 py-1.5 rounded-lg bg-[#224B85] text-white text-xs font-bold cursor-pointer"
+            >
+              <option value="slips">{t('Phiếu NK / XK 9005', '9005 In/Out Slips')}</option>
+              <option value="stock">{t('Tồn kho & Biểu đồ 9005', '9005 Stock & Chart')}</option>
+              <option value="max_stack">{t('Xếp chồng (Max Stack)', 'Max Stack (9005)')}</option>
+              <option value="reconcile">{t('Đối soát Toàn Nhất', '3-Way Reconcile')}</option>
+            </select>
           </div>
           <button
             type="button"
@@ -423,53 +471,63 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
         </Suspense>
       )}
 
-      {/* TAB 4: ERP CSV FILE-DROP SIDECAR */}
-      {subTab === 'erp' && (
-        <div className="bg-white rounded-2xl p-6 border border-[#E6DDD1] space-y-5">
-          <div className="flex items-start gap-3">
-            <Warehouse className="w-6 h-6 text-[#3B281A] shrink-0 mt-0.5" />
-            <div>
-              <h2 className="font-bold text-[#3B281A]">{t('Nạp File InventoryPLU CSV từ ERP Kohnan (Sidecar Mode)', 'Upload Kohnan ERP InventoryPLU CSV (Sidecar Mode)')}</h2>
-              <p className="text-xs text-[#6e5543] mt-1">
-                {t(
-                  'Kéo thả file CSV 69 cột tải từ ERP Kohnan (áp dụng cho cả Store 3001, Kho 9005, và Pop-up 1001). Hệ thống tự động nhận diện tháng/kho, lọc sạch các mã không phải benom và cập nhật tức thì Dashboard & Diện tích kho 9005.',
-                  'Drop the 69-column InventoryPLU CSV exported from Kohnan ERP (Store 3001, WH 9005, or Pop-up 1001). Auto-detects month/store, filters benom SKUs, and updates Dashboard & WH 9005 area immediately.'
-                )}
-              </p>
-            </div>
-          </div>
-
-          {canUploadErp ? (
-            <label className="block border-2 border-dashed border-[#D6BCA5] rounded-2xl p-10 text-center bg-[#FAF7F2] hover:bg-[#F3ECE0] cursor-pointer transition-colors">
-              <UploadCloud className="w-10 h-10 text-[#3B281A] mx-auto mb-2" />
-              <div className="font-bold text-sm text-[#3B281A]">
-                {erpUploading ? t('Đang xử lý & lọc SKU benom...', 'Processing & filtering benom SKUs...') : t('Nhấn để chọn file InventoryPLU_*.csv', 'Click to select InventoryPLU_*.csv')}
-              </div>
-              <div className="text-xs text-[#6e5543] mt-1">{t('Hỗ trợ file dung lượng lớn (tối đa 150 MB — đọc stream chống tràn RAM)', 'Supports large CSV files (up to 150 MB — streamed parser)')}</div>
-              <input type="file" accept=".csv" className="hidden" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; handleErpFile(f); }} />
-            </label>
-          ) : (
-            <div className="p-5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
-              {t('Chỉ tài khoản Admin được phép nạp file InventoryPLU_*.csv ghi đè snapshot ERP. Liên hệ Operations Lead nếu cần cập nhật số liệu tháng mới.', 'Only Admin accounts can upload InventoryPLU_*.csv ERP snapshots. Contact Operations Lead to refresh monthly data.')}
-            </div>
-          )}
-
-          {erpResult && (
-            <div className="p-4 rounded-xl bg-emerald-50 border border-[#234E36] text-[#234E36] text-xs flex items-center gap-3">
-              <CheckCircle2 className="w-5 h-5 shrink-0" />
-              <div>
-                <strong>{t('Nạp thành công!', 'Upload succeeded!')}</strong> {t('Kho/Store:', 'WH/Store:')} <strong>{erpResult.store_code}</strong> • {t('Tháng:', 'Month:')} <strong>{erpResult.target_month}</strong> • {t('Đã lưu', 'Saved')} <strong>{erpResult.imported_skus}</strong> {t('SKU benom có phát sinh (từ', 'active benom SKUs (from')} {erpResult.total_raw_lines.toLocaleString()} {t('dòng ERP gốc).', 'raw ERP rows).')}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
       {/* TAB 5: SPARE PARTS / HARDWARE MINI WAREHOUSE (lazy-loaded) */}
       {subTab === 'spare_parts' && (
         <Suspense fallback={<div className="bg-white rounded-xl p-6 border border-[#E6DDD1] text-center text-xs text-[#6e5543]">{t('Đang tải Kho Ngũ Kim KTV...', 'Loading Spare Parts Inventory...')}</div>}>
           <SparePartsPanel user={user} onToast={onToast} />
         </Suspense>
+      )}
+
+      {/* Embedded ERP CSV Import Modal (accessible from WH 9005 & Store 3001) */}
+      {showErpModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-4" onClick={() => setShowErpModal(false)}>
+          <div className="bg-white rounded-2xl p-6 border border-[#E6DDD1] shadow-2xl w-full max-w-2xl space-y-5" onClick={e => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <Warehouse className="w-6 h-6 text-[#3B281A] shrink-0 mt-0.5" />
+                <div>
+                  <h2 className="font-bold text-[#3B281A]">
+                    {t('Nạp File InventoryPLU CSV từ ERP Kohnan', 'Upload Kohnan ERP InventoryPLU CSV')}
+                    {subTab === 'wh9005' ? ' — Kho 9005 (DC)' : subTab === 'store3001' ? ' — Store 3001' : ''}
+                  </h2>
+                  <p className="text-xs text-[#6e5543] mt-1">
+                    {t(
+                      'Kéo thả file CSV 69 cột tải từ ERP Kohnan (Store 3001, Kho 9005 hoặc Pop-up 1001). Hệ thống tự nhận diện tháng/kho và cập nhật tức thì tồn kho & Dashboard.',
+                      'Drop the 69-column InventoryPLU CSV exported from Kohnan ERP (Store 3001, WH 9005, or Pop-up 1001). Auto-detects month/store and updates stock & Dashboard immediately.'
+                    )}
+                  </p>
+                </div>
+              </div>
+              <button type="button" onClick={() => setShowErpModal(false)} className="p-1.5 rounded-lg hover:bg-[#EFE6D8] cursor-pointer">
+                <X className="w-4 h-4 text-[#6A5646]" />
+              </button>
+            </div>
+
+            {canUploadErp ? (
+              <label className="block border-2 border-dashed border-[#D6BCA5] rounded-2xl p-10 text-center bg-[#FAF7F2] hover:bg-[#F3ECE0] cursor-pointer transition-colors">
+                <UploadCloud className="w-10 h-10 text-[#3B281A] mx-auto mb-2" />
+                <div className="font-bold text-sm text-[#3B281A]">
+                  {erpUploading ? t('Đang xử lý & lọc SKU benom...', 'Processing & filtering benom SKUs...') : t('Nhấn để chọn file InventoryPLU_*.csv', 'Click to select InventoryPLU_*.csv')}
+                </div>
+                <div className="text-xs text-[#6e5543] mt-1">{t('Hỗ trợ file dung lượng lớn (tối đa 150 MB — đọc stream chống tràn RAM)', 'Supports large CSV files (up to 150 MB — streamed parser)')}</div>
+                <input type="file" accept=".csv" className="hidden" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; handleErpFile(f); }} />
+              </label>
+            ) : (
+              <div className="p-5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+                {t('Chỉ tài khoản Admin được phép nạp file InventoryPLU_*.csv.', 'Only Admin accounts can upload InventoryPLU_*.csv ERP snapshots.')}
+              </div>
+            )}
+
+            {erpResult && (
+              <div className="p-4 rounded-xl bg-emerald-50 border border-[#234E36] text-[#234E36] text-xs flex items-center gap-3">
+                <CheckCircle2 className="w-5 h-5 shrink-0" />
+                <div>
+                  <strong>{t('Nạp thành công!', 'Upload succeeded!')}</strong> {t('Kho/Store:', 'WH/Store:')} <strong>{erpResult.store_code}</strong> • {t('Tháng:', 'Month:')} <strong>{erpResult.target_month}</strong> • {t('Đã lưu', 'Saved')} <strong>{erpResult.imported_skus}</strong> {t('SKU benom có phát sinh.', 'active benom SKUs.')}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

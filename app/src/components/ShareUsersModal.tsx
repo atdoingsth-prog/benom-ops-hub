@@ -12,6 +12,7 @@ import {
   countPermissionOverrides,
   MODULES,
   normalizeRole,
+  PERMISSION_GROUPS,
   type PermissionAction,
   type PermissionMatrix,
   resolveUserPermissions,
@@ -60,6 +61,34 @@ function PermissionMatrixEditor({ role, matrix, onChange, lang }: MatrixEditorPr
   const baseMatrix = ROLE_DEFAULT_PERMISSIONS[normRole];
   const delta = useMemo(() => computeOverrideDelta(role, matrix), [role, matrix]);
   const stats = useMemo(() => countPermissionOverrides(role, delta), [role, delta]);
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
+    dashboard: true,
+    sales: true,
+    ops: true,
+    product: false,
+    quality: false,
+    system: false,
+  });
+
+  const toggleGroupOpen = (gid: string) => {
+    setOpenGroups(prev => ({ ...prev, [gid]: !prev[gid] }));
+  };
+
+  const toggleGroupAll = (gid: string) => {
+    const grpMods = MODULES.filter(m => m.group === gid);
+    const allOn = grpMods.every(m => m.actions.every(a => Boolean(matrix[m.key]?.[a])));
+    const next = cloneMatrix(matrix);
+    for (const m of grpMods) {
+      for (const a of m.actions) {
+        next[m.key][a] = !allOn;
+      }
+      if (normRole === 'ADMIN' && m.key === 'system') {
+        next.system.update = true;
+        next.system.export = true;
+      }
+    }
+    onChange(next);
+  };
 
   const toggleCell = (modKey: string, actKey: PermissionAction) => {
     const next = cloneMatrix(matrix);
@@ -135,62 +164,99 @@ function PermissionMatrixEditor({ role, matrix, onChange, lang }: MatrixEditorPr
             </tr>
           </thead>
           <tbody className="divide-y divide-[#EFE7DC]">
-            {MODULES.map(mod => {
-              const allOn = mod.actions.every(a => Boolean(matrix[mod.key]?.[a]));
+            {PERMISSION_GROUPS.map(grp => {
+              const grpMods = MODULES.filter(m => m.group === grp.id);
+              if (!grpMods.length) return null;
+              const isOpen = Boolean(openGroups[grp.id]);
+              const enabledCount = grpMods.filter(m => Boolean(matrix[m.key]?.view)).length;
+              const grpAllOn = grpMods.every(m => m.actions.every(a => Boolean(matrix[m.key]?.[a])));
               return (
-                <tr key={mod.key} className="hover:bg-[#FAF7F2]">
-                  <td className="py-2 px-3">
-                    <div className="font-semibold text-[#3B281A]">{lang === 'en' ? mod.labelEn : mod.labelVi}</div>
-                    {mod.noteVi && <div className="text-[10px] text-[#6e5543]">{mod.noteVi}</div>}
-                  </td>
-                  {ACTIONS.map(act => {
-                    const supported = mod.actions.includes(act.key);
-                    if (!supported) {
-                      return <td key={act.key} className="py-2 px-1.5 text-center text-[#c7b7a6]">—</td>;
-                    }
-                    const checked = Boolean(matrix[mod.key]?.[act.key]);
-                    const defVal = Boolean(baseMatrix[mod.key]?.[act.key]);
-                    const isExtra = checked && !defVal;
-                    const isRevoked = !checked && defVal;
-                    const lockedAdmin = normRole === 'ADMIN' && mod.key === 'system' && (act.key === 'update' || act.key === 'export');
-                    const customLabel = lang === 'en' ? mod.actionLabelsEn?.[act.key] : mod.actionLabelsVi?.[act.key];
-
+                <React.Fragment key={grp.id}>
+                  <tr className="bg-[#EFE7DC]/75 border-y border-[#D6BCA5]">
+                    <td colSpan={ACTIONS.length + 1} className="py-2 px-3">
+                      <button
+                        type="button"
+                        onClick={() => toggleGroupOpen(grp.id)}
+                        className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+                      >
+                        <span className="flex items-center gap-1.5 font-extrabold text-xs text-[#3B281A]">
+                          {isOpen ? <ChevronUp className="w-3.5 h-3.5 text-[#6e5543]" /> : <ChevronDown className="w-3.5 h-3.5 text-[#6e5543]" />}
+                          {lang === 'en' ? grp.labelEn : grp.labelVi}
+                          <span className="px-1.5 py-0.5 rounded-full bg-white text-[#563C28] text-[10px] font-mono font-bold border border-[#D6BCA5]">
+                            {enabledCount}/{grpMods.length}
+                          </span>
+                        </span>
+                      </button>
+                    </td>
+                    <td className="py-2 px-2 text-center">
+                      <button
+                        type="button"
+                        onClick={() => toggleGroupAll(grp.id)}
+                        className="px-2 py-0.5 rounded border border-[#3B281A]/30 bg-white text-[10px] font-bold text-[#3B281A] hover:bg-[#3B281A] hover:text-white cursor-pointer whitespace-nowrap"
+                      >
+                        {grpAllOn ? (lang === 'en' ? 'Clear all' : 'Tắt nhóm') : (lang === 'en' ? 'All on' : 'Bật nhóm')}
+                      </button>
+                    </td>
+                  </tr>
+                  {isOpen && grpMods.map(mod => {
+                    const allOn = mod.actions.every(a => Boolean(matrix[mod.key]?.[a]));
                     return (
-                      <td key={act.key} className="py-2 px-1.5 text-center">
-                        <label
-                          className={`inline-flex flex-col items-center gap-0.5 px-1.5 py-1 rounded-md cursor-pointer select-none ${
-                            isExtra
-                              ? 'bg-emerald-50 ring-1 ring-emerald-500/60'
-                              : isRevoked
-                                ? 'bg-red-50 ring-1 ring-red-400/60'
-                                : ''
-                          }`}
-                          title={customLabel || (lang === 'en' ? act.labelEn : act.labelVi)}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            disabled={lockedAdmin}
-                            onChange={() => toggleCell(mod.key, act.key)}
-                            className="accent-[#234E36] w-3.5 h-3.5 cursor-pointer disabled:opacity-50"
-                          />
-                          {customLabel && (
-                            <span className="text-[9px] leading-tight text-[#6e5543] max-w-[68px] truncate">{customLabel}</span>
-                          )}
-                        </label>
-                      </td>
+                      <tr key={mod.key} className="hover:bg-[#FAF7F2]">
+                        <td className="py-2 pl-6 pr-3">
+                          <div className="font-semibold text-[#3B281A]">{lang === 'en' ? mod.labelEn : mod.labelVi}</div>
+                          {mod.noteVi && <div className="text-[10px] text-[#6e5543]">{mod.noteVi}</div>}
+                        </td>
+                        {ACTIONS.map(act => {
+                          const supported = mod.actions.includes(act.key);
+                          if (!supported) {
+                            return <td key={act.key} className="py-2 px-1.5 text-center text-[#c7b7a6]">—</td>;
+                          }
+                          const checked = Boolean(matrix[mod.key]?.[act.key]);
+                          const defVal = Boolean(baseMatrix[mod.key]?.[act.key]);
+                          const isExtra = checked && !defVal;
+                          const isRevoked = !checked && defVal;
+                          const lockedAdmin = normRole === 'ADMIN' && mod.key === 'system' && (act.key === 'update' || act.key === 'export');
+                          const customLabel = lang === 'en' ? mod.actionLabelsEn?.[act.key] : mod.actionLabelsVi?.[act.key];
+
+                          return (
+                            <td key={act.key} className="py-2 px-1.5 text-center">
+                              <label
+                                className={`inline-flex flex-col items-center gap-0.5 px-1.5 py-1 rounded-md cursor-pointer select-none ${
+                                  isExtra
+                                    ? 'bg-emerald-50 ring-1 ring-emerald-500/60'
+                                    : isRevoked
+                                      ? 'bg-red-50 ring-1 ring-red-400/60'
+                                      : ''
+                                }`}
+                                title={customLabel || (lang === 'en' ? act.labelEn : act.labelVi)}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  disabled={lockedAdmin}
+                                  onChange={() => toggleCell(mod.key, act.key)}
+                                  className="accent-[#234E36] w-3.5 h-3.5 cursor-pointer disabled:opacity-50"
+                                />
+                                {customLabel && (
+                                  <span className="text-[9px] leading-tight text-[#6e5543] max-w-[68px] truncate">{customLabel}</span>
+                                )}
+                              </label>
+                            </td>
+                          );
+                        })}
+                        <td className="py-2 px-2 text-center">
+                          <button
+                            type="button"
+                            onClick={() => toggleRow(mod.key, mod.actions)}
+                            className="px-2 py-0.5 rounded border border-[#D6BCA5] text-[10px] font-semibold text-[#3B281A] hover:bg-[#EFE7DC] cursor-pointer"
+                          >
+                            {allOn ? (lang === 'en' ? 'None' : 'Tắt') : (lang === 'en' ? 'Full' : 'Bật')}
+                          </button>
+                        </td>
+                      </tr>
                     );
                   })}
-                  <td className="py-2 px-2 text-center">
-                    <button
-                      type="button"
-                      onClick={() => toggleRow(mod.key, mod.actions)}
-                      className="px-2 py-0.5 rounded border border-[#D6BCA5] text-[10px] font-semibold text-[#3B281A] hover:bg-[#EFE7DC] cursor-pointer"
-                    >
-                      {allOn ? (lang === 'en' ? 'None' : 'Tắt') : (lang === 'en' ? 'Full' : 'Bật')}
-                    </button>
-                  </td>
-                </tr>
+                </React.Fragment>
               );
             })}
           </tbody>

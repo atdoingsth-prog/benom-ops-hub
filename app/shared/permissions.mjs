@@ -1,5 +1,5 @@
 /**
- * Single Source of Truth for Role-Based & Per-User Custom Access Control.
+ * Single Source of Truth for Role-Based & Per-User Granular Sub-Module Access Control.
  * Pure ESM JavaScript — shared cleanly between Node.js backend (`app/server/*`)
  * and React + Vite frontend (`app/src/*`).
  */
@@ -53,8 +53,8 @@ export const ROLE_META = {
     labelEn: 'Store / Sales 3001',
     shortVi: 'Sales • Store 3001',
     shortEn: 'Sales • Store 3001',
-    descVi: 'Lên đơn giao & lắp Store 3001, xem tồn 3001/Aging & tạo ticket Bảo hành BM-02.',
-    descEn: 'Create/update Store 3001 orders, view Store stock/Aging & log BM-02 warranty tickets.',
+    descVi: 'Sales & Insight, Báo giá Ship, lên đơn giao/lắp Store 3001, xem tồn 3001/Aging & tạo BM-02.',
+    descEn: 'Sales & Insight, Shipping Quote, Store 3001 orders, Store stock/Aging & BM-02 warranty.',
   },
   KTV: {
     code: 'KTV',
@@ -85,69 +85,254 @@ export const ACTIONS = [
   { key: 'approve', shortVi: 'A', shortEn: 'A', labelVi: 'Duyệt/Khóa', labelEn: 'Approve/Lock' },
 ];
 
+export const PERMISSION_GROUPS = [
+  { id: 'dashboard', labelVi: 'Dashboard Tổng quan', labelEn: 'Executive Dashboard' },
+  { id: 'sales', labelVi: 'Sales & Insight', labelEn: 'Sales & Insight' },
+  { id: 'ops', labelVi: 'Operations (3PL · Điều phối · Kho · Phụ cấp)', labelEn: 'Operations (3PL · Dispatch · WH · Allowance)' },
+  { id: 'product', labelVi: 'Product (Đặt hàng PO · Master & HDLR)', labelEn: 'Product (Merchandise PO · Master & Guides)' },
+  { id: 'quality', labelVi: 'QC & Hậu mãi (BM-02/03/04)', labelEn: 'QC & After-Sales (BM-02/03/04)' },
+  { id: 'system', labelVi: 'Hệ thống & Quản trị', labelEn: 'System & Governance' },
+];
+
+/**
+ * Granular sub-module permissions.
+ * Each item optionally specifies `parent` (one of the legacy coarse module keys:
+ * sales, orders, warehouse, allowance, merchandise, master, warranty) so parent
+ * API guards automatically roll up from granted child sub-modules!
+ */
 export const MODULES = [
+  // Dashboard
   {
     key: 'dashboard',
-    labelVi: 'Tổng quan (Dashboard)',
-    labelEn: 'Overview Dashboard',
+    group: 'dashboard',
+    labelVi: 'Dashboard Tổng quan (6 trụ cột)',
+    labelEn: 'Executive Dashboard (6 Pillars)',
     actions: ['view', 'export'],
-    noteVi: 'X = Tải báo cáo / đề xuất',
+  },
+
+  // Sales
+  {
+    key: 'sales.overview',
+    group: 'sales',
+    parent: 'sales',
+    labelVi: 'Tổng quan Khách hàng & Thanh toán',
+    labelEn: 'Customer & Payment Overview',
+    actions: ['view', 'export'],
+    noteVi: 'X = Nạp transaction CSV & Xuất Excel',
   },
   {
-    key: 'sales',
-    labelVi: 'Sales & Customer Insight',
-    labelEn: 'Sales & Customer Insight',
+    key: 'sales.performance',
+    group: 'sales',
+    parent: 'sales',
+    labelVi: 'Phân tích Bán hàng, Giá & Lợi nhuận',
+    labelEn: 'Sales, Price & Margin Analytics',
+    actions: ['view', 'export'],
+  },
+  {
+    key: 'sales.insight',
+    group: 'sales',
+    parent: 'sales',
+    labelVi: 'Customer Insight 5W+1H',
+    labelEn: 'Customer Insight 5W+1H',
     actions: ['view', 'create', 'update', 'delete', 'export'],
-    noteVi: 'Hành trình 5W+1H, chân dung KH & follow-up sau giao lắp',
   },
-  {
-    key: 'orders',
-    labelVi: 'Điều phối & Lắp đặt',
-    labelEn: 'Dispatch & Orders',
-    actions: ['view', 'create', 'update', 'delete', 'export'],
-    noteVi: 'KTV mặc định chỉ thấy Lịch hôm nay & BM-01/05',
-  },
-  {
-    key: 'warehouse',
-    labelVi: 'Kho vận & ERP (9005 / 3001)',
-    labelEn: 'Warehouse & ERP',
-    actions: ['view', 'create', 'update', 'delete', 'export', 'approve'],
-    noteVi: 'A = Chốt khóa Phiếu Bước 3 & Nạp ERP CSV',
-  },
+
+  // Operations
   {
     key: 'delivery3pl',
+    group: 'ops',
     labelVi: 'Báo cáo 3PL (POS)',
     labelEn: '3PL Report (POS)',
     actions: ['view', 'create', 'update', 'delete', 'export'],
   },
   {
-    key: 'allowance',
-    labelVi: 'Phụ cấp KTV',
-    labelEn: 'Tech Allowance',
-    actions: ['view', 'update', 'export', 'approve'],
-    noteVi: 'U = Sửa biểu phí, A = Chốt/Mở khóa kỳ',
+    key: 'orders.ktv_today',
+    group: 'ops',
+    parent: 'orders',
+    labelVi: 'Điều phối: KTV Hiện trường (4G)',
+    labelEn: 'Dispatch: Field Tech (4G)',
+    actions: ['view', 'update'],
   },
   {
-    key: 'merchandise',
-    labelVi: 'Đặt hàng (PO) & NCC',
-    labelEn: 'Merchandise & PO',
+    key: 'orders.schedule',
+    group: 'ops',
+    parent: 'orders',
+    labelVi: 'Điều phối: Lịch Điều phối',
+    labelEn: 'Dispatch: Schedule',
+    actions: ['view', 'update'],
+  },
+  {
+    key: 'orders.orders',
+    group: 'ops',
+    parent: 'orders',
+    labelVi: 'Điều phối: Danh sách Đơn hàng',
+    labelEn: 'Dispatch: Delivery Orders',
     actions: ['view', 'create', 'update', 'delete', 'export'],
   },
   {
-    key: 'master',
-    labelVi: 'Master Data & HDLR',
-    labelEn: 'Master & Guides',
-    actions: ['view', 'create', 'update', 'delete', 'export'],
-    noteVi: 'KTV mặc định chỉ xem Thư viện HDLR',
-  },
-  {
-    key: 'warranty',
-    labelVi: 'Bảo hành & QC (BM-02/03/04)',
-    labelEn: 'Warranty & QC',
+    key: 'orders.handovers',
+    group: 'ops',
+    parent: 'orders',
+    labelVi: 'Điều phối: Biên bản BM-01 / 05',
+    labelEn: 'Dispatch: Handovers BM-01/05',
     actions: ['view', 'create', 'update', 'delete'],
   },
   {
+    key: 'quote',
+    group: 'ops',
+    parent: 'orders',
+    labelVi: 'Báo giá Ship & Lắp đặt',
+    labelEn: 'Shipping & Install Quote',
+    actions: ['view', 'update'],
+    noteVi: 'U = Chỉnh sửa bảng cước 3PL',
+  },
+  {
+    key: 'warehouse.wh9005',
+    group: 'ops',
+    parent: 'warehouse',
+    labelVi: 'Kho vận: Kho 9005 (DC) & Nạp ERP',
+    labelEn: 'Warehouse: WH 9005 (DC) & ERP',
+    actions: ['view', 'create', 'update', 'delete', 'export', 'approve'],
+    noteVi: 'A = Chốt khóa Phiếu Bước 3 & Nạp ERP CSV',
+  },
+  {
+    key: 'warehouse.store3001',
+    group: 'ops',
+    parent: 'warehouse',
+    labelVi: 'Kho vận: Store 3001 & Nạp ERP',
+    labelEn: 'Warehouse: Store 3001 & ERP',
+    actions: ['view', 'create', 'update', 'export', 'approve'],
+  },
+  {
+    key: 'warehouse.aging',
+    group: 'ops',
+    parent: 'warehouse',
+    labelVi: 'Kho vận: Aging Stock (3001 & 9005)',
+    labelEn: 'Warehouse: Aging Stock (3001 & 9005)',
+    actions: ['view', 'export'],
+  },
+  {
+    key: 'warehouse.spare_parts',
+    group: 'ops',
+    parent: 'warehouse',
+    labelVi: 'Kho vận: Kho Ngũ Kim (KTV)',
+    labelEn: 'Warehouse: Spare Parts (Tech)',
+    actions: ['view', 'create', 'update'],
+  },
+  {
+    key: 'allowance.calc',
+    group: 'ops',
+    parent: 'allowance',
+    labelVi: 'Phụ cấp KTV: Bảng tính Phụ cấp',
+    labelEn: 'Allowance: Monthly Payout',
+    actions: ['view', 'export', 'approve'],
+    noteVi: 'A = Chốt / Mở khóa kỳ kế toán',
+  },
+  {
+    key: 'allowance.rates',
+    group: 'ops',
+    parent: 'allowance',
+    labelVi: 'Phụ cấp KTV: Định mức P_Handling & P_Install',
+    labelEn: 'Allowance: P_Handling & P_Install Rates',
+    actions: ['view', 'update'],
+  },
+
+  // Product
+  {
+    key: 'merchandise.orders',
+    group: 'product',
+    parent: 'merchandise',
+    labelVi: 'Đặt hàng: Đơn Đặt Hàng (PO)',
+    labelEn: 'Merchandise: Purchase Orders (PO)',
+    actions: ['view', 'create', 'update', 'delete', 'export'],
+  },
+  {
+    key: 'merchandise.suppliers',
+    group: 'product',
+    parent: 'merchandise',
+    labelVi: 'Đặt hàng: Hồ sơ Nhà Cung Cấp (NCC)',
+    labelEn: 'Merchandise: Supplier Directory',
+    actions: ['view', 'create', 'update', 'delete', 'export'],
+  },
+  {
+    key: 'merchandise.planning',
+    group: 'product',
+    parent: 'merchandise',
+    labelVi: 'Đặt hàng: Tồn An Toàn & Đề Xuất',
+    labelEn: 'Merchandise: Safety Stock & Planning',
+    actions: ['view', 'export'],
+  },
+  {
+    key: 'master.products',
+    group: 'product',
+    parent: 'master',
+    labelVi: 'Master: Master Data SKU',
+    labelEn: 'Master: SKU Master Data',
+    actions: ['view', 'create', 'update', 'delete', 'export'],
+  },
+  {
+    key: 'master.dict',
+    group: 'product',
+    parent: 'master',
+    labelVi: 'Master: Từ điển Tên SP',
+    labelEn: 'Master: Naming Dictionary',
+    actions: ['view', 'update'],
+  },
+  {
+    key: 'master.guides',
+    group: 'product',
+    parent: 'master',
+    labelVi: 'Master: Thư viện HDLR / HDBQ',
+    labelEn: 'Master: Assembly & Care Guides',
+    actions: ['view', 'create', 'update'],
+  },
+
+  // QC & After-Sales
+  {
+    key: 'warranty.warranty',
+    group: 'quality',
+    parent: 'warranty',
+    labelVi: 'Bảo hành BM-02',
+    labelEn: 'Warranty BM-02',
+    actions: ['view', 'create', 'update', 'delete'],
+  },
+  {
+    key: 'warranty.bm03',
+    group: 'quality',
+    parent: 'warranty',
+    labelVi: 'Kiểm định BM-03',
+    labelEn: 'Inspection BM-03',
+    actions: ['view', 'create', 'update', 'delete'],
+  },
+  {
+    key: 'warranty.bm04',
+    group: 'quality',
+    parent: 'warranty',
+    labelVi: 'Sự cố 3PL BM-04',
+    labelEn: '3PL Claims BM-04',
+    actions: ['view', 'create', 'update', 'delete'],
+  },
+  {
+    key: 'warranty.qc',
+    group: 'quality',
+    parent: 'warranty',
+    labelVi: 'QC Trả xưởng NCC',
+    labelEn: 'Factory QC Returns',
+    actions: ['view', 'create', 'update', 'delete'],
+  },
+  {
+    key: 'warranty.support',
+    group: 'quality',
+    parent: 'warranty',
+    labelVi: 'Giờ Support chéo',
+    labelEn: 'Cross-Team Support',
+    actions: ['view', 'create', 'update'],
+  },
+
+  // System
+  {
     key: 'system',
+    group: 'system',
     labelVi: 'Hệ thống & Quản trị',
     labelEn: 'System & Governance',
     actions: ['view', 'update', 'export'],
@@ -164,7 +349,15 @@ export const MODULES = [
   },
 ];
 
+// Parent modules that automatically roll up from their granular child sub-modules
+export const PARENT_MODULE_KEYS = ['sales', 'orders', 'warehouse', 'allowance', 'merchandise', 'master', 'warranty'];
+const CHILDREN_BY_PARENT = new Map();
+for (const p of PARENT_MODULE_KEYS) {
+  CHILDREN_BY_PARENT.set(p, MODULES.filter(m => m.parent === p));
+}
+
 const MODULE_MAP = new Map(MODULES.map(m => [m.key, m]));
+const ALL_ACTION_KEYS = ACTIONS.map(a => a.key);
 
 function emptyMatrix(defaultVal = false) {
   const m = {};
@@ -180,7 +373,8 @@ function emptyMatrix(defaultVal = false) {
 function buildRoleMatrix(spec) {
   const m = emptyMatrix(false);
   for (const mod of MODULES) {
-    const s = spec[mod.key] || {};
+    // Allow shorthand by parent key if sub-module key is not explicitly overridden
+    const s = spec[mod.key] !== undefined ? spec[mod.key] : (mod.parent ? spec[mod.parent] : {}) || {};
     for (const act of mod.actions) {
       m[mod.key][act] = Boolean(s[act]);
     }
@@ -194,6 +388,7 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     dashboard: { view: true, export: true },
     sales: { view: true, create: true, update: true, delete: false, export: true },
     orders: { view: true, create: true, update: true, delete: true, export: true },
+    quote: { view: true, update: true },
     warehouse: { view: true, create: true, update: true, delete: false, export: true, approve: false },
     delivery3pl: { view: true, create: true, update: true, delete: false, export: true },
     allowance: { view: true, update: true, export: true, approve: false },
@@ -206,6 +401,7 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     dashboard: { view: true, export: false },
     sales: { view: true, create: false, update: false, delete: false, export: true },
     orders: {},
+    quote: {},
     warehouse: { view: true, create: false, update: false, delete: false, export: false, approve: false },
     delivery3pl: {},
     allowance: {},
@@ -217,31 +413,59 @@ export const ROLE_DEFAULT_PERMISSIONS = {
   SALES: buildRoleMatrix({
     dashboard: { view: true, export: false },
     sales: { view: true, create: true, update: true, delete: false, export: true },
-    orders: { view: true, create: true, update: true, delete: false, export: false },
-    warehouse: { view: true, create: false, update: false, delete: false, export: false, approve: false },
+    'orders.ktv_today': {},
+    'orders.schedule': { view: true },
+    'orders.orders': { view: true, create: true, update: true, delete: false, export: false },
+    'orders.handovers': { view: true },
+    quote: { view: true, update: false },
+    'warehouse.wh9005': {},
+    'warehouse.store3001': { view: true },
+    'warehouse.aging': { view: true },
+    'warehouse.spare_parts': {},
     delivery3pl: {},
     allowance: {},
     merchandise: {},
     master: { view: true, create: false, update: false, delete: false, export: false },
-    warranty: { view: true, create: true, update: true, delete: false },
+    'warranty.warranty': { view: true, create: true, update: true, delete: false },
+    'warranty.bm03': { view: true },
+    'warranty.bm04': { view: true },
+    'warranty.qc': {},
+    'warranty.support': {},
     system: {},
   }),
   KTV: buildRoleMatrix({
     dashboard: {},
-    sales: { view: true, create: true, update: true, delete: false, export: false },
-    orders: { view: true, create: false, update: true, delete: false, export: false },
-    warehouse: { view: true, create: false, update: true, delete: false, export: false, approve: false },
+    'sales.overview': {},
+    'sales.performance': {},
+    'sales.insight': { view: true, create: true, update: true },
+    'orders.ktv_today': { view: true, update: true },
+    'orders.schedule': {},
+    'orders.orders': {},
+    'orders.handovers': { view: true, update: true },
+    quote: {},
+    'warehouse.wh9005': {},
+    'warehouse.store3001': {},
+    'warehouse.aging': {},
+    'warehouse.spare_parts': { view: true, create: true, update: true },
     delivery3pl: {},
-    allowance: { view: true, update: false, export: false, approve: false },
+    'allowance.calc': { view: true },
+    'allowance.rates': {},
     merchandise: {},
-    master: { view: true, create: false, update: false, delete: false, export: false },
-    warranty: { view: true, create: false, update: true, delete: false },
+    'master.products': {},
+    'master.dict': {},
+    'master.guides': { view: true },
+    'warranty.warranty': { view: true, update: true },
+    'warranty.bm03': { view: true, update: true },
+    'warranty.bm04': { view: true, update: true },
+    'warranty.qc': {},
+    'warranty.support': { view: true, create: true, update: true },
     system: {},
   }),
   VIEWER: buildRoleMatrix({
     dashboard: { view: true },
     sales: { view: true },
     orders: { view: true },
+    quote: { view: true },
     warehouse: { view: true },
     delivery3pl: { view: true },
     allowance: { view: true },
@@ -269,6 +493,10 @@ export function normalizeRawRoleInput(role) {
   return 'VIEWER';
 }
 
+/**
+ * Parse overrides cleanly — supports BOTH new granular keys (`sales.overview`, `quote`, ...)
+ * AND legacy coarse keys (`sales`, `orders`, `warehouse`, ...) by fanning legacy keys out to their children!
+ */
 export function parsePermissionsOverride(raw) {
   if (!raw) return {};
   let obj = raw;
@@ -283,6 +511,24 @@ export function parsePermissionsOverride(raw) {
   }
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return {};
   const clean = {};
+
+  // Pass 1: legacy coarse parent keys fan out to children (lowest precedence)
+  for (const [modKey, acts] of Object.entries(obj)) {
+    if (!acts || typeof acts !== 'object' || Array.isArray(acts)) continue;
+    const children = CHILDREN_BY_PARENT.get(modKey);
+    if (!children || MODULE_MAP.has(modKey)) continue;
+    for (const child of children) {
+      const validActs = {};
+      for (const actKey of child.actions) {
+        if (typeof acts[actKey] === 'boolean') validActs[actKey] = acts[actKey];
+      }
+      if (Object.keys(validActs).length > 0) {
+        clean[child.key] = { ...(clean[child.key] || {}), ...validActs };
+      }
+    }
+  }
+
+  // Pass 2: explicit granular keys override any legacy fan-out
   for (const [modKey, acts] of Object.entries(obj)) {
     const modDef = MODULE_MAP.get(modKey);
     if (!modDef || !acts || typeof acts !== 'object' || Array.isArray(acts)) continue;
@@ -293,7 +539,7 @@ export function parsePermissionsOverride(raw) {
       }
     }
     if (Object.keys(validActs).length > 0) {
-      clean[modKey] = validActs;
+      clean[modKey] = { ...(clean[modKey] || {}), ...validActs };
     }
   }
   return clean;
@@ -344,6 +590,18 @@ export function resolveUserPermissions(user) {
     resolved.system.update = true;
     resolved.system.export = true;
   }
+
+  // Roll up parent module keys (`sales`, `orders`, `warehouse`, `allowance`, `merchandise`, `master`, `warranty`)
+  // so existing backend API routes & parent checks remain 100% compatible!
+  for (const parentKey of PARENT_MODULE_KEYS) {
+    const children = CHILDREN_BY_PARENT.get(parentKey) || [];
+    const rollup = {};
+    for (const actKey of ALL_ACTION_KEYS) {
+      rollup[actKey] = children.some(c => Boolean(resolved[c.key]?.[actKey]));
+    }
+    resolved[parentKey] = rollup;
+  }
+
   return resolved;
 }
 
@@ -361,19 +619,13 @@ export function hasPermission(user, module, action = 'view') {
 
 export function getVisibleModules(user) {
   if (!user) return [];
-  return MODULES
-    .filter(m => m.key !== 'system' && hasPermission(user, m.key, 'view'))
-    .map(m => m.key);
+  const topKeys = ['dashboard', 'sales', 'orders', 'quote', 'warehouse', 'delivery3pl', 'allowance', 'merchandise', 'master', 'warranty'];
+  return topKeys.filter(k => hasPermission(user, k, 'view'));
 }
 
 export function getDefaultTabForUser(user) {
-  if (!user) return 'dashboard';
-  if (normalizeRole(user.role) === 'KTV' && hasPermission(user, 'orders', 'view') && !hasPermission(user, 'dashboard', 'view')) {
-    return 'orders';
-  }
-  if (hasPermission(user, 'dashboard', 'view')) return 'dashboard';
-  const visible = getVisibleModules(user);
-  return visible[0] || 'orders';
+  if (!user) return 'home';
+  return 'home';
 }
 
 export function countPermissionOverrides(role, overrideRaw) {

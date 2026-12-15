@@ -2,6 +2,7 @@ import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { AlertTriangle, Calculator, CheckCircle2, Download, Lock, ShieldCheck, SlidersHorizontal, Unlock, Users } from 'lucide-react';
 import { apiDownload, apiGet, apiSend, AuthUser, canDo, fmtMonth, fmtVnd, NavIntent, normalizeRole } from '../api';
 import { useI18n } from '../i18n';
+import SubModuleLauncher, { SubModuleHeaderBar } from '../components/SubModuleLauncher';
 
 const AllowanceRatesPanel = lazy(() => import('../components/AllowanceRatesPanel'));
 
@@ -14,17 +15,19 @@ interface Props {
 }
 
 export default function AllowanceView({ user, onToast, onNavigate, navIntent, onConsumeIntent }: Props) {
-  const { t, tr, pName } = useI18n();
+  const { lang, t, tr, pName } = useI18n();
   const canExport = canDo(user, 'allowance', 'export');
   const canLockPeriod = canDo(user, 'allowance', 'approve');
   const canEditRates = canDo(user, 'allowance', 'update');
   const isKtvScoped = normalizeRole(user.role) === 'KTV' && !canEditRates;
-  const [subTab, setSubTabState] = useState<'calc' | 'rates'>(() =>
-    !isKtvScoped && localStorage.getItem('benom_allow_subtab') === 'rates' ? 'rates' : 'calc'
-  );
-  const setSubTab = (v: 'calc' | 'rates') => {
+  const [subTab, setSubTabState] = useState<'calc' | 'rates' | null>(() => {
+    if (isKtvScoped) return 'calc';
+    if (navIntent?.subTab === 'rates') return 'rates';
+    if (navIntent?.subTab === 'calc') return 'calc';
+    return null;
+  });
+  const setSubTab = (v: 'calc' | 'rates' | null) => {
     setSubTabState(v);
-    localStorage.setItem('benom_allow_subtab', v);
   };
   const [month, setMonthState] = useState(() => localStorage.getItem('benom_allow_month') || 'LATEST');
   const [scope, setScopeState] = useState<'completed' | 'bm01_only' | 'all'>(() => {
@@ -132,41 +135,63 @@ export default function AllowanceView({ user, onToast, onNavigate, navIntent, on
   const lockedMonths: string[] = data?.locked_months || [];
   const selectedMonthValue = month === 'LATEST' ? (data?.month || '') : month;
 
+  const allowTiles = [
+    {
+      id: 'calc',
+      labelVi: 'Bảng tính Phụ cấp KTV',
+      labelEn: 'Allowance Payout',
+      descVi: 'Tính tự động theo công thức SOP, chia N KTV & khóa kỳ kế toán',
+      descEn: 'Auto-calculated SOP payout, N-tech split & accounting lock',
+      icon: Calculator,
+      gradient: 'bg-gradient-to-br from-[#8C5B32] to-[#5C381A]',
+    },
+    ...(!isKtvScoped ? [{
+      id: 'rates',
+      labelVi: 'Định mức P_Handling & P_Install',
+      labelEn: 'P_Handling & P_Install Rates',
+      descVi: 'Quản lý đơn giá bốc xếp & lắp đặt chuẩn cho từng mã SKU',
+      descEn: 'Manage per-SKU handling and installation rate standards',
+      icon: SlidersHorizontal,
+      gradient: 'bg-gradient-to-br from-[#2C64B3] to-[#1A3B6E]',
+    }] : []),
+  ].filter(tile => canDo(user, `allowance.${tile.id}`, 'view'));
+
+  if (!subTab) {
+    return (
+      <SubModuleLauncher
+        title={t('Phụ cấp Kỹ thuật viên', 'Technician Allowance')}
+        subtitle={t(
+          'Chọn bảng tính chốt công theo tháng hoặc quản lý định mức P_Handling & P_Install.',
+          'Select monthly payout calculation or manage P_Handling & P_Install rates.'
+        )}
+        tiles={allowTiles}
+        onSelect={(id) => setSubTab(id as 'calc' | 'rates')}
+      />
+    );
+  }
+
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-[#3B281A]">{t('Phụ Cấp Kỹ Thuật Viên (BEN-PRO-TechnicianAllowance)', 'Technician Allowance (BEN-PRO-TechnicianAllowance)')}</h1>
-          <p className="text-xs text-[#6e5543] mt-0.5">
-            {t('Công thức chuẩn SOP:', 'SOP Formula:')} <code className="bg-[#EFE7DC] px-1 rounded">(P_Handling × SL × K_Floor) + (P_Install × SL) + P_Distance</code> • {t('Tự chia đều N KTV • Đối soát BM-01 trước khi trình ACC.', 'Auto-split across N technicians • Verify BM-01 before Accounting submission.')}
+    <div className="space-y-4">
+      <SubModuleHeaderBar
+        moduleLabel={t('Phụ cấp KTV', 'Tech Allowance')}
+        currentLabel={allowTiles.find(x => x.id === subTab)?.[lang === 'en' ? 'labelEn' : 'labelVi'] || subTab}
+        onBack={() => setSubTab(null)}
+        siblings={allowTiles.map(x => ({ id: x.id, label: lang === 'en' ? x.labelEn : x.labelVi }))}
+        activeId={subTab}
+        onSelectSibling={(id) => setSubTab(id as 'calc' | 'rates')}
+      />
+
+      {subTab === 'calc' && (
+        <div className="bg-white rounded-xl border border-[#E6DDD1] px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-[#6e5543]">
+            {t('Công thức SOP:', 'SOP Formula:')} <code className="bg-[#EFE7DC] px-1.5 py-0.5 rounded">(P_Handling × SL × K_Floor) + (P_Install × SL) + P_Distance</code>
           </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex bg-[#EFE7DC] p-1 rounded-lg">
-            <button
-              type="button"
-              onClick={() => setSubTab('calc')}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subTab === 'calc' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
-            >
-              <Calculator className="w-3.5 h-3.5" /> {t('Bảng tính Phụ cấp', 'Allowance Payout')}
-            </button>
-            {!isKtvScoped && (
-              <button
-                type="button"
-                onClick={() => setSubTab('rates')}
-                className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subTab === 'rates' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5" /> {t('Định mức P_Handling & P_Install', 'P_Handling & P_Install Rates')}
-              </button>
-            )}
-          </div>
-          {subTab === 'calc' && (
+          <div className="flex flex-wrap items-center gap-2">
             <>
               <select
                 value={selectedMonthValue}
                 onChange={e => setMonth(e.target.value)}
-                className="px-3 py-2 rounded-lg border border-[#D6BCA5] bg-white text-xs font-semibold text-[#3B281A]"
+                className="px-3 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs font-semibold text-[#3B281A]"
               >
                 <option value="ALL">{t('Tất cả các tháng', 'All Months')}</option>
                 {availableMonths.map(m => (
@@ -197,9 +222,9 @@ export default function AllowanceView({ user, onToast, onNavigate, navIntent, on
                 </button>
               )}
             </>
-          )}
+          </div>
         </div>
-      </div>
+      )}
 
       {subTab === 'rates' && !isKtvScoped ? (
         <Suspense fallback={<div className="bg-white rounded-xl p-8 text-center text-xs text-[#6e5543] border border-[#E6DDD1]">{t('Đang tải bảng định mức...', 'Loading rate table...')}</div>}>

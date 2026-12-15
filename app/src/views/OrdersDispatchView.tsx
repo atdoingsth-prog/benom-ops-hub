@@ -6,6 +6,7 @@ import {
 import { apiGet, apiGetPage, apiSend, AuthUser, canDo, fmtVnd, NavIntent, normalizeRole, PrintDoc } from '../api';
 import KtvListPicker, { KtvEntry } from '../components/KtvListPicker';
 import NumberInput from '../components/NumberInput';
+import SubModuleLauncher, { SubModuleHeaderBar } from '../components/SubModuleLauncher';
 import { useI18n } from '../i18n';
 
 const KtvFieldBoard = lazy(() => import('../components/KtvFieldBoard'));
@@ -54,7 +55,7 @@ interface Props {
 }
 
 export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate, navIntent, onConsumeIntent }: Props) {
-  const { t, tr, pName, pSummary } = useI18n();
+  const { lang, t, tr, pName, pSummary } = useI18n();
   const isKtvRole = normalizeRole(user.role) === 'KTV';
   const canCreateOrders = canDo(user, 'orders', 'create');
   const canDeleteOrders = canDo(user, 'orders', 'delete');
@@ -63,20 +64,17 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
   const isKtvOnlyOrders = isKtvRole && !canCreateOrders;
 
   type OrdersSubTab = 'ktv_today' | 'schedule' | 'orders' | 'handovers' | 'quote';
-  const subTabStorageKey = `benom_orders_subtab_${user.role}`;
-  const [subTab, setSubTabState] = useState<OrdersSubTab>(() => {
-    const saved = localStorage.getItem(subTabStorageKey);
-    if (isKtvOnlyOrders) {
-      return saved === 'handovers' ? 'handovers' : 'ktv_today';
+  const [subTab, setSubTabState] = useState<OrdersSubTab | null>(() => {
+    if (navIntent?.subTab && ['ktv_today', 'schedule', 'orders', 'handovers', 'quote'].includes(navIntent.subTab)) {
+      return navIntent.subTab as OrdersSubTab;
     }
-    if (saved === 'ktv_today' || saved === 'schedule' || saved === 'orders' || saved === 'handovers' || saved === 'quote') {
-      return saved;
+    if (navIntent?.openOrderId || navIntent?.openOrderInvoice || navIntent?.openHandoverId) {
+      return navIntent.openHandoverId ? 'handovers' : 'orders';
     }
-    return isKtvRole ? 'ktv_today' : 'orders';
+    return null;
   });
-  const setSubTab = (v: OrdersSubTab) => {
+  const setSubTab = (v: OrdersSubTab | null) => {
     setSubTabState(v);
-    localStorage.setItem(subTabStorageKey, v);
   };
   const [orders, setOrders] = useState<any[]>([]);
   const [totalOrders, setTotalOrders] = useState(0);
@@ -181,7 +179,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
   };
 
   useEffect(() => {
-    if (subTab === 'quote') return;
+    if (!subTab || subTab === 'quote') return;
     if (subTab === 'handovers') {
       loadHandovers(0, false);
     } else {
@@ -539,72 +537,92 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
     }
   };
 
+  const orderTiles = [
+    {
+      id: 'ktv_today',
+      labelVi: 'KTV Hiện trường',
+      labelEn: 'Field Tech (4G)',
+      descVi: 'Lịch giao lắp hôm nay & ký biên bản trực tiếp trên điện thoại',
+      descEn: 'Today field schedule & mobile e-sign handovers',
+      icon: Smartphone,
+      gradient: 'bg-gradient-to-br from-[#2F6B4A] to-[#1C422D]',
+    },
+    ...(!isKtvOnlyOrders ? [
+      {
+        id: 'schedule',
+        labelVi: 'Lịch Điều phối',
+        labelEn: 'Dispatch Schedule',
+        descVi: 'Gom tuyến theo quận & phân công đội KTV theo ngày',
+        descEn: 'District route clustering & daily KTV scheduling',
+        icon: Calendar,
+        gradient: 'bg-gradient-to-br from-[#2C64B3] to-[#1A3B6E]',
+      },
+      {
+        id: 'orders',
+        labelVi: 'Danh sách Đơn hàng',
+        labelEn: 'Delivery Orders',
+        descVi: 'Quản lý đơn giao/lắp, khóa an toàn ≥ 25 kg & gộp đơn',
+        descEn: 'Manage orders, >= 25kg 2-Tech safety lock & merge',
+        badge: totalOrders > 0 ? totalOrders : undefined,
+        icon: Truck,
+        gradient: 'bg-gradient-to-br from-[#C97B35] to-[#8F4F1B]',
+      },
+    ] : []),
+    {
+      id: 'handovers',
+      labelVi: 'Biên bản BM-01 / 05',
+      labelEn: 'Handovers BM-01/05',
+      descVi: 'Biên bản bàn giao, chữ ký điện tử & đánh giá CSAT',
+      descEn: 'Delivery handovers, e-signatures & CSAT ratings',
+      badge: handoversLoaded ? (totalHandovers || handovers.length) : undefined,
+      icon: ClipboardCheck,
+      gradient: 'bg-gradient-to-br from-[#5B4636] to-[#3B281A]',
+    },
+  ].filter(tile => canDo(user, `orders.${tile.id}`, 'view'));
+
+  if (!subTab) {
+    return (
+      <SubModuleLauncher
+        title={t('Điều phối & Bàn giao', 'Orders & Dispatch')}
+        subtitle={t(
+          'Chọn phân hệ con để xem lịch KTV, danh sách đơn, biên bản hoặc báo giá vận chuyển.',
+          'Select a workspace for field tech mode, dispatch schedule, orders, handovers, or shipping quotes.'
+        )}
+        tiles={orderTiles}
+        onSelect={(id) => setSubTab(id as OrdersSubTab)}
+      />
+    );
+  }
+
   return (
-    <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-[#3B281A]">{t('Điều Phối Đơn Hàng, Lịch KTV & Bàn Giao', 'Order Dispatch, Tech Schedule & Handover')}</h1>
-          <p className="text-xs text-[#6e5543]">{t('Chế độ KTV 4G Hiện trường, Lịch Điều phối gom tuyến theo quận, khóa an toàn ≥ 25 kg (2 KTV) & ký BM-01/05 + CSAT.', 'Mobile 4G Field Mode, district route clustering, >= 25 kg 2-Tech safety lock, & BM-01/05 e-sign + CSAT.')}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex flex-wrap bg-[#EFE7DC] p-1 rounded-lg gap-0.5">
+    <div className="space-y-4">
+      <SubModuleHeaderBar
+        moduleLabel={t('Điều phối', 'Dispatch')}
+        currentLabel={orderTiles.find(x => x.id === subTab)?.[lang === 'en' ? 'labelEn' : 'labelVi'] || subTab}
+        onBack={() => setSubTab(null)}
+        siblings={orderTiles.map(x => ({ id: x.id, label: lang === 'en' ? x.labelEn : x.labelVi }))}
+        activeId={subTab}
+        onSelectSibling={(id) => setSubTab(id as OrdersSubTab)}
+        rightSlot={canCreateOrders ? (
+          <>
             <button
-              onClick={() => setSubTab('ktv_today')}
-              className={`px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subTab === 'ktv_today' ? 'bg-[#234E36] text-white' : 'text-[#3B281A]'}`}
+              type="button"
+              onClick={() => setShowMergeOrders(true)}
+              className="px-3 py-1.5 rounded-lg border border-purple-700 text-purple-900 bg-purple-50 text-xs font-semibold flex items-center gap-1.5 hover:bg-purple-100 cursor-pointer"
+              title={t('Gộp nhiều bill của cùng 1 khách giao chung chuyến', 'Merge multiple customer invoices into 1 trip')}
             >
-              <Smartphone className="w-3.5 h-3.5" /> {t('KTV Hiện trường', 'Field Tech')}
+              <GitMerge className="w-3.5 h-3.5" /> {t('Gộp đơn', 'Merge Orders')}
             </button>
-            {!isKtvOnlyOrders && (
-              <>
-                <button
-                  onClick={() => setSubTab('schedule')}
-                  className={`px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subTab === 'schedule' ? 'bg-[#224B85] text-white' : 'text-[#3B281A]'}`}
-                >
-                  <Calendar className="w-3.5 h-3.5" /> {t('Lịch ĐP', 'Schedule')}
-                </button>
-                <button
-                  onClick={() => setSubTab('orders')}
-                  className={`px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subTab === 'orders' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
-                >
-                  <Truck className="w-3.5 h-3.5" /> {t('Đơn hàng', 'Orders')} {totalOrders > 0 ? `(${totalOrders})` : ''}
-                </button>
-              </>
-            )}
             <button
-              onClick={() => setSubTab('handovers')}
-              className={`px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subTab === 'handovers' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
+              type="button"
+              onClick={() => { ensureStaffLoaded(); setShowNewOrder(true); }}
+              className="px-3 py-1.5 rounded-lg bg-[#3B281A] text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-[#563C28] cursor-pointer"
             >
-              <ClipboardCheck className="w-3.5 h-3.5" /> {t('Biên bản', 'Handovers')} {handoversLoaded ? `(${totalHandovers || handovers.length})` : ''}
+              <Plus className="w-3.5 h-3.5" /> {t('Tạo đơn mới', 'New Order')}
             </button>
-            {!isKtvOnlyOrders && (
-              <button
-                onClick={() => setSubTab('quote')}
-                className={`px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subTab === 'quote' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
-              >
-                <Calculator className="w-3.5 h-3.5" /> {t('Tính phí & Báo giá Ship (Sales)', 'Shipping Quote (Sales)')}
-              </button>
-            )}
-          </div>
-          {canCreateOrders && (
-            <>
-              <button
-                onClick={() => setShowMergeOrders(true)}
-                className="px-3 py-2 rounded-lg border border-purple-700 text-purple-900 bg-purple-50 text-xs font-semibold flex items-center gap-1.5 hover:bg-purple-100 cursor-pointer"
-                title={t('Gộp nhiều bill của cùng 1 khách giao chung chuyến', 'Merge multiple customer invoices into 1 trip')}
-              >
-                <GitMerge className="w-4 h-4" /> {t('Gộp đơn', 'Merge Orders')}
-              </button>
-              <button
-                onClick={() => { ensureStaffLoaded(); setShowNewOrder(true); }}
-                className="px-3.5 py-2 rounded-lg bg-[#3B281A] text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-[#563C28] cursor-pointer"
-              >
-                <Plus className="w-4 h-4" /> {t('Tạo đơn mới', 'New Order')}
-              </button>
-            </>
-          )}
-        </div>
-      </div>
+          </>
+        ) : undefined}
+      />
 
       {subTab === 'quote' ? (
         <Suspense

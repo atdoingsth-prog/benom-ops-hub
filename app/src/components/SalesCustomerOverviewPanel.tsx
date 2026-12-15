@@ -1,8 +1,8 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle, ArrowUpRight, BarChart3, Calendar, CheckCircle2, ChevronDown, ChevronUp,
-  Clock, CreditCard, Download, Package, Receipt, ShoppingBag, Sparkles,
-  TrendingDown, TrendingUp, UploadCloud, Users,
+  Clock, CreditCard, Download, Layers, Maximize2, Package, Receipt, ShoppingBag, Sparkles,
+  TrendingDown, TrendingUp, UploadCloud, Users, X,
 } from 'lucide-react';
 import { apiDownload, apiGet, apiUpload, AuthUser, canDo, fmtNum, fmtVnd } from '../api';
 import { useI18n } from '../i18n';
@@ -15,7 +15,7 @@ const SlipDetailModal = lazy(() => import('./SlipDetailModal'));
 
 export interface SharedSalesTimeframe {
   granularity: 'week' | 'month' | 'quarter' | 'year';
-  period: string; // normalized overview token: YYYY-Www | YYYY-MM | YYYY-Q# | YYYY
+  period: string;
   nonce: number;
 }
 
@@ -26,6 +26,17 @@ interface Props {
   onTimeframeChange?: (granularity: 'week' | 'month' | 'quarter' | 'year', period: string) => void;
   onJumpToMargin?: (granularity: 'week' | 'month' | 'quarter' | 'year', period: string) => void;
 }
+
+type ModalCardKey =
+  | 'payments'
+  | 'revenue_tiers'
+  | 'basket_tiers'
+  | 'hour_slots'
+  | 'dow'
+  | 'layer1_rev'
+  | 'layer1_cust'
+  | 'staff'
+  | 'terminals';
 
 const TIER_COLORS = ['#A89888', '#6B8EAD', '#3B7A57', '#224B85', '#B57335', '#7C2D12'];
 const BASKET_COLORS = ['#B57335', '#224B85', '#234E36', '#6B4E71'];
@@ -61,10 +72,12 @@ function DeltaBadge({ val, unit = '%', invert = false }: { val: number | null | 
 }
 
 function ChartFallback() {
-  return <div className="h-[230px] flex items-center justify-center text-xs text-[#8C7A6B]">...</div>;
+  return <div className="h-[240px] flex items-center justify-center text-xs text-[#8C7A6B]">...</div>;
 }
 
-export default function SalesCustomerOverviewPanel({ user, onToast, syncTimeframe, onTimeframeChange, onJumpToMargin }: Props) {
+export default function SalesCustomerOverviewPanel({
+  user, onToast, syncTimeframe, onTimeframeChange, onJumpToMargin,
+}: Props) {
   const { lang, t } = useI18n();
   const canExport = canDo(user, 'sales', 'export');
 
@@ -78,12 +91,13 @@ export default function SalesCustomerOverviewPanel({ user, onToast, syncTimefram
   const [tierMetric, setTierMetric] = useState<'revenue' | 'customers'>('revenue');
   const [basketMetric, setBasketMetric] = useState<'customers' | 'revenue'>('customers');
   const [dowMetric, setDowMetric] = useState<'revenue' | 'slips'>('revenue');
+  const [activeCard, setActiveCard] = useState<ModalCardKey | null>(null);
+  const [activeInsightIdx, setActiveInsightIdx] = useState<number | null>(null);
   const [showReconcile, setShowReconcile] = useState(false);
   const [showAllStaff, setShowAllStaff] = useState(false);
   const [slipDrill, setSlipDrill] = useState<SlipDrillQuery | null>(null);
   const [detailSlipNo, setDetailSlipNo] = useState<string | null>(null);
 
-  // Sync when parent pushes a timeframe from Sales, Price & Margin Analytics
   useEffect(() => {
     if (!syncTimeframe?.nonce) return;
     setGranularity(syncTimeframe.granularity);
@@ -108,19 +122,19 @@ export default function SalesCustomerOverviewPanel({ user, onToast, syncTimefram
     }
   }, [granularity, period, compare, onToast, onTimeframeChange]);
 
+  useEffect(() => {
+    load(granularity, period, compare);
+  }, [granularity, period, compare]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const openSlips = (filterType: string, filterValue: string, title: string) => {
     const activeP = period || data?.period || '';
     if (!activeP) return;
     setSlipDrill({ granularity, period: activeP, filterType, filterValue, title });
   };
 
-  useEffect(() => {
-    load(granularity, period, compare);
-  }, [granularity, period, compare]); // eslint-disable-line react-hooks/exhaustive-deps
-
   const handleGranularity = (g: 'week' | 'month' | 'quarter' | 'year') => {
     setGranularity(g);
-    setPeriod(''); // let backend pick latest for the new granularity
+    setPeriod('');
   };
 
   const handleUploadTransactions = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -159,6 +173,7 @@ export default function SalesCustomerOverviewPanel({ user, onToast, syncTimefram
     }
   };
 
+  // Pie datasets (memoized)
   const paymentPie: PieDatum[] = useMemo(() => (
     (data?.payments || []).map((p: any) => ({
       key: p.key,
@@ -218,7 +233,7 @@ export default function SalesCustomerOverviewPanel({ user, onToast, syncTimefram
     }))
   ), [data?.day_of_week, dowMetric, lang, t]);
 
-  const categoryPie: PieDatum[] = useMemo(() => {
+  const categoryRevPie: PieDatum[] = useMemo(() => {
     const cats = data?.categories || [];
     const top = cats.slice(0, 7);
     const rest = cats.slice(7);
@@ -233,6 +248,32 @@ export default function SalesCustomerOverviewPanel({ user, onToast, syncTimefram
     if (rest.length) {
       const restVal = rest.reduce((s: number, c: any) => s + c.net_incl, 0);
       const restPct = rest.reduce((s: number, c: any) => s + c.revenue_share_pct, 0);
+      items.push({
+        key: 'OTHER',
+        name: t(`Khác (${rest.length} ngành)`, `Other (${rest.length})`),
+        value: restVal,
+        sharePct: Number(restPct.toFixed(1)),
+        color: '#9C8B7A',
+      });
+    }
+    return items;
+  }, [data?.categories, t]);
+
+  const categoryCustPie: PieDatum[] = useMemo(() => {
+    const cats = [...(data?.categories || [])].sort((a: any, b: any) => b.customer - a.customer);
+    const top = cats.slice(0, 7);
+    const rest = cats.slice(7);
+    const items: PieDatum[] = top.map((c: any, i: number) => ({
+      key: c.layer1,
+      name: c.layer1,
+      value: c.customer,
+      sharePct: c.customer_share_pct,
+      subText: `${fmtVnd(c.net_incl)} (${c.revenue_share_pct}%) • AOV ${fmtVnd(c.aov)} • UPT ${c.upt}`,
+      color: CAT_COLORS[i % CAT_COLORS.length],
+    }));
+    if (rest.length) {
+      const restVal = rest.reduce((s: number, c: any) => s + c.customer, 0);
+      const restPct = rest.reduce((s: number, c: any) => s + c.customer_share_pct, 0);
       items.push({
         key: 'OTHER',
         name: t(`Khác (${rest.length} ngành)`, `Other (${rest.length})`),
@@ -281,56 +322,140 @@ export default function SalesCustomerOverviewPanel({ user, onToast, syncTimefram
     }))
   ), [data?.terminals, t]);
 
-  const maxHourlyRev = useMemo(() => {
-    return Math.max(1, ...(data?.hourly || []).map((h: any) => h.revenue));
-  }, [data?.hourly]);
+  const maxHourlyRev = useMemo(() => Math.max(1, ...(data?.hourly || []).map((h: any) => h.revenue)), [data?.hourly]);
 
   const k = data?.kpis;
   const periods = [...(data?.available_periods || [])].reverse();
-  const visibleStaff = showAllStaff ? (data?.staff || []) : (data?.staff || []).slice(0, 6);
+  const visibleStaff = showAllStaff ? (data?.staff || []) : (data?.staff || []).slice(0, 8);
+
+  // Summary headline stats for each compact box
+  const topPay = data?.payments?.[0];
+  const topTier = [...(data?.revenue_tiers || [])].sort((a: any, b: any) => b.revenue - a.revenue)[0];
+  const topBasket = [...(data?.basket_tiers || [])].sort((a: any, b: any) => b.customers - a.customers)[0];
+  const topSlot = [...(data?.hour_slots || [])].sort((a: any, b: any) => b.revenue - a.revenue)[0];
+  const topDow = [...(data?.day_of_week || [])].sort((a: any, b: any) => b.revenue - a.revenue)[0];
+  const topCatRev = data?.categories?.[0];
+  const topCatCust = [...(data?.categories || [])].sort((a: any, b: any) => b.customer - a.customer)[0];
+  const topStaff = data?.staff?.[0];
+  const topPos = data?.terminals?.[0];
+
+  const compactCards: Array<{
+    key: ModalCardKey;
+    icon: any;
+    accent: string;
+    title: string;
+    headline: string;
+    sub: string;
+  }> = [
+    {
+      key: 'payments',
+      icon: CreditCard,
+      accent: 'from-[#2C64B3] to-[#1A3B6E]',
+      title: t('Hình thức Thanh toán', 'Payment Method Mix'),
+      headline: topPay ? `${lang === 'en' ? topPay.labelEn : topPay.labelVi} (${topPay.share_pct}%)` : '—',
+      sub: `${data?.payments?.length || 0} ${t('loại thanh toán', 'methods')} • ${fmtCompactVnd(k?.payment_total || 0)}`,
+    },
+    {
+      key: 'revenue_tiers',
+      icon: Users,
+      accent: 'from-[#C97B35] to-[#8F4F1B]',
+      title: t('Khách theo Phân khúc DT', 'Customers by Revenue Tier'),
+      headline: topTier ? `${lang === 'en' ? topTier.labelEn : topTier.labelVi} (${topTier.revenue_share_pct}%)` : '—',
+      sub: `${fmtNum(k?.customers || 0)} ${t('khách', 'cust')} • AOV ${fmtCompactVnd(k?.aov || 0)}`,
+    },
+    {
+      key: 'basket_tiers',
+      icon: Package,
+      accent: 'from-[#2F6B4A] to-[#1C422D]',
+      title: t('Giỏ hàng (Items / Đơn)', 'Basket Size (UPT)'),
+      headline: topBasket ? `${lang === 'en' ? topBasket.labelEn : topBasket.labelVi} (${topBasket.customer_share_pct}%)` : '—',
+      sub: `UPT ${k?.upt || 0} • ${fmtNum(k?.net_items || 0)} ${t('SP', 'pcs')}`,
+    },
+    {
+      key: 'hour_slots',
+      icon: Clock,
+      accent: 'from-[#B55D3C] to-[#7D381F]',
+      title: t('Khung giờ vàng', 'Peak Time Slots'),
+      headline: topSlot ? `${lang === 'en' ? topSlot.labelEn : topSlot.labelVi} (${topSlot.revenue_share_pct}%)` : '—',
+      sub: `${fmtNum(topSlot?.slips || 0)} ${t('bill giờ đỉnh', 'peak slips')} • 09h–22h`,
+    },
+    {
+      key: 'dow',
+      icon: Calendar,
+      accent: 'from-[#2D7A8C] to-[#194E5C]',
+      title: t('Ngày trong tuần', 'Day of Week'),
+      headline: topDow ? `${lang === 'en' ? topDow.labelEn : topDow.labelVi} (${topDow.revenue_share_pct}%)` : '—',
+      sub: `${t('TB/ngày:', 'Avg/day:')} ${fmtCompactVnd(k?.avg_rev_per_day || 0)}`,
+    },
+    {
+      key: 'layer1_rev',
+      icon: BarChart3,
+      accent: 'from-[#234E36] to-[#163423]',
+      title: t('Ngành hàng Layer 1 (DT)', 'Layer 1 Category (Rev)'),
+      headline: topCatRev ? `${topCatRev.layer1} (${topCatRev.revenue_share_pct}%)` : '—',
+      sub: `${data?.categories?.length || 0} ${t('ngành', 'cats')} • ${data?.layer1_period || '—'}`,
+    },
+    {
+      key: 'layer1_cust',
+      icon: Layers,
+      accent: 'from-[#7B4B94] to-[#4E2C61]',
+      title: t('Category theo Khách hàng', 'Category by Customers'),
+      headline: topCatCust ? `${topCatCust.layer1} (${topCatCust.customer_share_pct}%)` : '—',
+      sub: `${fmtNum(data?.category_totals?.customer || 0)} ${t('lượt KH ngành', 'cat visits')}`,
+    },
+    {
+      key: 'staff',
+      icon: Users,
+      accent: 'from-[#5B4636] to-[#3B281A]',
+      title: t('Hiệu suất Thu ngân / NV', 'Staff Productivity'),
+      headline: topStaff ? `${topStaff.name} (${topStaff.revenue_share_pct}%)` : '—',
+      sub: `${data?.staff?.length || 0} ${t('nhân sự', 'staff')} • ${fmtNum(k?.sales_slips || 0)} slips`,
+    },
+    {
+      key: 'terminals',
+      icon: Receipt,
+      accent: 'from-[#8C5B32] to-[#5C381A]',
+      title: t('Tỷ trọng Quầy POS', 'POS Terminal Share'),
+      headline: topPos ? `${topPos.terminal} (${topPos.revenue_share_pct}%)` : '—',
+      sub: `${data?.terminals?.length || 0} ${t('quầy POS hoạt động', 'active POS terminals')}`,
+    },
+  ];
+
+  const activeInsight = activeInsightIdx !== null ? data?.insights?.[activeInsightIdx] : null;
 
   return (
     <div className="space-y-4">
-      {/* Toolbar */}
+      {/* Compact Dropdown Toolbar */}
       <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-3.5 shadow-sm flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg border border-[#DCCBB6] bg-[#FBF7F0] p-0.5">
-            {([
-              ['week', t('Tuần', 'Week')],
-              ['month', t('Tháng', 'Month')],
-              ['quarter', t('Quý', 'Quarter')],
-              ['year', t('Năm', 'Year')],
-            ] as const).map(([val, label]) => (
-              <button
-                key={val}
-                type="button"
-                onClick={() => handleGranularity(val)}
-                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer ${
-                  granularity === val ? 'bg-[#3B281A] text-[#FBF7F0] shadow-sm' : 'text-[#6A5646] hover:text-[#3B281A]'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <Calendar className="w-4 h-4 text-[#8C7A6B]" />
-            <select
-              value={period || data?.period || ''}
-              onChange={(e) => setPeriod(e.target.value)}
-              className="text-xs font-semibold border border-[#DCCBB6] rounded-lg px-2.5 py-1.5 bg-white text-[#3B281A]"
-            >
-              {periods.map((p: string) => (
-                <option key={p} value={p}>{p}</option>
-              ))}
-            </select>
-          </div>
+          <select
+            aria-label={t('Chu kỳ phân tích', 'Granularity')}
+            value={granularity}
+            onChange={(e) => handleGranularity(e.target.value as any)}
+            className="text-xs font-bold border border-[#DCCBB6] rounded-lg px-2.5 py-1.5 bg-[#3B281A] text-[#FBF7F0] cursor-pointer"
+          >
+            <option value="week">{t('Chu kỳ: Tuần', 'Period: Week')}</option>
+            <option value="month">{t('Chu kỳ: Tháng', 'Period: Month')}</option>
+            <option value="quarter">{t('Chu kỳ: Quý', 'Period: Quarter')}</option>
+            <option value="year">{t('Chu kỳ: Năm', 'Period: Year')}</option>
+          </select>
 
           <select
+            aria-label={t('Chọn kỳ', 'Select Period')}
+            value={period || data?.period || ''}
+            onChange={(e) => setPeriod(e.target.value)}
+            className="text-xs font-semibold border border-[#DCCBB6] rounded-lg px-2.5 py-1.5 bg-white text-[#3B281A] cursor-pointer"
+          >
+            {periods.map((p: string) => (
+              <option key={p} value={p}>{p}</option>
+            ))}
+          </select>
+
+          <select
+            aria-label={t('So sánh', 'Compare')}
             value={compare}
             onChange={(e) => setCompare(e.target.value as any)}
-            className="text-xs font-medium border border-[#DCCBB6] rounded-lg px-2.5 py-1.5 bg-white text-[#563C28]"
+            className="text-xs font-medium border border-[#DCCBB6] rounded-lg px-2.5 py-1.5 bg-white text-[#563C28] cursor-pointer"
           >
             <option value="prev">{t('So với kỳ trước', 'vs Previous Period')}</option>
             <option value="yoy">{t('So với cùng kỳ năm trước', 'vs YoY')}</option>
@@ -339,7 +464,7 @@ export default function SalesCustomerOverviewPanel({ user, onToast, syncTimefram
 
           {data?.compare_period && (
             <span className="text-[11px] font-medium px-2 py-1 rounded-md bg-[#F4ECE0] text-[#563C28]">
-              {t('Kỳ SS:', 'vs')} <b>{data.compare_period}</b>
+              {t('vs', 'vs')} <b>{data.compare_period}</b>
             </span>
           )}
         </div>
@@ -350,18 +475,14 @@ export default function SalesCustomerOverviewPanel({ user, onToast, syncTimefram
               type="button"
               onClick={() => onJumpToMargin(granularity, period || data?.period || '')}
               className="px-3 py-1.5 rounded-lg bg-[#F4ECE0] border border-[#DCCBB6] text-[#3B281A] text-xs font-bold flex items-center gap-1 hover:bg-[#EAE0CE] cursor-pointer"
-              title={t('Mở tab Phân tích Giá & Lợi nhuận đúng theo khung thời gian này', 'Open Price & Margin Analytics synced to this exact period')}
             >
               <TrendingUp className="w-3.5 h-3.5 text-[#234E36]" />
-              {t('Xem Giá & Lợi nhuận kỳ này', 'Price & Margin for Period')}
+              {t('Giá & Lợi nhuận kỳ này', 'Price & Margin')}
               <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
           )}
           {canExport && (
-            <label
-              className="px-3 py-1.5 rounded-lg bg-[#224B85] text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-[#1a3a68] cursor-pointer"
-              title={t('Nạp file transaction_*.csv (POS Header: Khách hàng, Thu ngân, Thanh toán, Hủy/Trả)', 'Import transaction_*.csv (POS Header: Customers, Staff, Payments, Voids/Returns)')}
-            >
+            <label className="px-3 py-1.5 rounded-lg bg-[#224B85] text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-[#1a3a68] cursor-pointer">
               <UploadCloud className="w-3.5 h-3.5" />
               {uploading ? t('Đang nạp...', 'Importing...') : t('Nạp transaction CSV', 'Import transaction CSV')}
               <input type="file" accept=".csv" className="hidden" onChange={handleUploadTransactions} />
@@ -393,10 +514,9 @@ export default function SalesCustomerOverviewPanel({ user, onToast, syncTimefram
               type="button"
               onClick={() => openSlips('all', '', t('Tất cả Hóa đơn bán', 'All Sales Slips'))}
               className="text-left bg-[#FFFDF9] border border-[#E6DAC8] hover:border-[#224B85] rounded-xl p-3.5 shadow-sm transition-colors cursor-pointer"
-              title={t('Click để xem danh sách toàn bộ POS Slips kỳ này', 'Click to view all POS Slips in this period')}
             >
               <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
-                <span className="flex items-center gap-1">{t('Khách hàng / Bill', 'Customers / Slips')} <ArrowUpRight className="w-3 h-3 text-[#224B85]" /></span>
+                <span className="flex items-center gap-1">{t('Khách / Bill', 'Customers')} <ArrowUpRight className="w-3 h-3 text-[#224B85]" /></span>
                 <Users className="w-3.5 h-3.5 text-[#224B85]" />
               </div>
               <div className="text-xl font-extrabold text-[#3B281A] mt-1">{fmtNum(k.customers)}</div>
@@ -408,7 +528,7 @@ export default function SalesCustomerOverviewPanel({ user, onToast, syncTimefram
 
             <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-3.5 shadow-sm">
               <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
-                <span>{t('Doanh thu (incl.)', 'Net Revenue (incl.)')}</span>
+                <span>{t('Doanh thu (incl.)', 'Net Revenue')}</span>
                 <Receipt className="w-3.5 h-3.5 text-[#234E36]" />
               </div>
               <div className="text-xl font-extrabold text-[#234E36] mt-1">{fmtCompactVnd(k.net_sales_incl)}</div>
@@ -420,7 +540,7 @@ export default function SalesCustomerOverviewPanel({ user, onToast, syncTimefram
 
             <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-3.5 shadow-sm">
               <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
-                <span>{t('Items / Khách (UPT)', 'Items / Cust (UPT)')}</span>
+                <span>{t('Items / Khách (UPT)', 'Items / Cust')}</span>
                 <Package className="w-3.5 h-3.5 text-[#B57335]" />
               </div>
               <div className="text-xl font-extrabold text-[#3B281A] mt-1">{k.upt}</div>
@@ -432,7 +552,7 @@ export default function SalesCustomerOverviewPanel({ user, onToast, syncTimefram
 
             <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-3.5 shadow-sm">
               <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
-                <span>{t('DT / Đơn hàng (AOV)', 'Rev / Order (AOV)')}</span>
+                <span>{t('DT / Đơn (AOV)', 'Rev / Order')}</span>
                 <ShoppingBag className="w-3.5 h-3.5 text-[#6B4E71]" />
               </div>
               <div className="text-xl font-extrabold text-[#224B85] mt-1">{fmtCompactVnd(k.aov)}</div>
@@ -444,7 +564,7 @@ export default function SalesCustomerOverviewPanel({ user, onToast, syncTimefram
 
             <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-3.5 shadow-sm">
               <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
-                <span>{t('DT / Khách (ARPC)', 'Rev / Cust (ARPC)')}</span>
+                <span>{t('DT / Khách (ARPC)', 'Rev / Cust')}</span>
                 <BarChart3 className="w-3.5 h-3.5 text-[#234E36]" />
               </div>
               <div className="text-xl font-extrabold text-[#3B281A] mt-1">{fmtCompactVnd(k.arpc)}</div>
@@ -458,10 +578,9 @@ export default function SalesCustomerOverviewPanel({ user, onToast, syncTimefram
               type="button"
               onClick={() => openSlips('void_return', '', t('Hóa đơn Hủy (Delete/Offset) & Trả hàng', 'Voided & Returned Slips'))}
               className="text-left bg-[#FFFDF9] border border-[#E6DAC8] hover:border-rose-400 rounded-xl p-3.5 shadow-sm transition-colors cursor-pointer"
-              title={t('Click để kiểm tra danh sách bill hủy & trả hàng', 'Click to inspect voided & returned slips')}
             >
               <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
-                <span className="flex items-center gap-1">{t('Hủy / Trả hàng', 'Void / Return Rate')} <ArrowUpRight className="w-3 h-3 text-rose-600" /></span>
+                <span className="flex items-center gap-1">{t('Hủy / Trả', 'Void / Ret')} <ArrowUpRight className="w-3 h-3 text-rose-600" /></span>
                 <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
               </div>
               <div className="text-xl font-extrabold text-rose-700 mt-1">{k.delete_rate_slip_pct}%</div>
@@ -474,436 +593,65 @@ export default function SalesCustomerOverviewPanel({ user, onToast, syncTimefram
             </button>
           </div>
 
-          {/* BA Strategic Insights */}
+          {/* 4 Collapsed Executive Role Insight Boxes (Click to Pop-Up) */}
           {!!data?.insights?.length && (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
               {data.insights.map((ins: any, idx: number) => {
                 const toneCls =
-                  ins.tone === 'blue' ? 'bg-blue-50/70 border-blue-200 text-[#1B3A68]'
-                  : ins.tone === 'emerald' ? 'bg-emerald-50/70 border-emerald-200 text-[#1D422E]'
-                  : ins.tone === 'amber' ? 'bg-amber-50/70 border-amber-200 text-[#6F4213]'
-                  : ins.tone === 'rose' ? 'bg-rose-50/70 border-rose-200 text-rose-900'
-                  : 'bg-stone-50 border-stone-200 text-stone-800';
+                  ins.tone === 'blue' ? 'bg-blue-50/80 border-blue-200 text-[#1B3A68] hover:border-blue-400'
+                  : ins.tone === 'emerald' ? 'bg-emerald-50/80 border-emerald-200 text-[#1D422E] hover:border-emerald-400'
+                  : ins.tone === 'amber' ? 'bg-amber-50/80 border-amber-200 text-[#6F4213] hover:border-amber-400'
+                  : ins.tone === 'rose' ? 'bg-rose-50/80 border-rose-200 text-rose-900 hover:border-rose-400'
+                  : 'bg-stone-50 border-stone-200 text-stone-800 hover:border-stone-400';
                 return (
-                  <div key={idx} className={`border rounded-xl p-3 ${toneCls}`}>
-                    <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider opacity-80 mb-1">
-                      <Sparkles className="w-3 h-3" /> {ins.role}
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setActiveInsightIdx(idx)}
+                    className={`border rounded-xl px-3.5 py-2.5 text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${toneCls}`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider opacity-85">
+                        <Sparkles className="w-3 h-3 shrink-0" /> {ins.role}
+                      </div>
+                      <div className="text-xs font-bold truncate mt-0.5">
+                        {lang === 'en' ? ins.titleEn : ins.titleVi}
+                      </div>
                     </div>
-                    <div className="text-xs font-extrabold leading-snug">
-                      {lang === 'en' ? ins.titleEn : ins.titleVi}
-                    </div>
-                    <div className="text-[11px] opacity-85 mt-1 leading-relaxed">
-                      {lang === 'en' ? ins.detailEn : ins.detailVi}
-                    </div>
-                  </div>
+                    <Maximize2 className="w-3.5 h-3.5 shrink-0 opacity-60" />
+                  </button>
                 );
               })}
             </div>
           )}
 
-          {/* Row 1: Payment Methods + Revenue Tiers */}
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-            <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-4 shadow-sm">
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  <CreditCard className="w-4 h-4 text-[#224B85]" />
-                  <div>
-                    <h3 className="text-sm font-extrabold text-[#3B281A]">
-                      {t('Cơ cấu Hình thức Thanh toán', 'Payment Method Mix')}
-                    </h3>
-                    <p className="text-[11px] text-[#7A6656]">
-                      {t('Rê chuột vào miếng bánh để xem hiệu ứng nổi & tỷ trọng %', 'Hover pie slices for elevated shadow & % breakdown')}
-                    </p>
+          {/* 9 Compact Interactive Chart Boxes (Click Any Box to Pop-Up Full Pie Chart + Table) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            {compactCards.map(card => {
+              const Icon = card.icon;
+              return (
+                <button
+                  key={card.key}
+                  type="button"
+                  onClick={() => setActiveCard(card.key)}
+                  className="group bg-[#FFFDF9] border border-[#E6DAC8] hover:border-[#B57335] rounded-2xl p-4 shadow-sm hover:shadow-md transition-all text-left flex items-center gap-3.5 cursor-pointer"
+                >
+                  <div className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${card.accent} text-white flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform`}>
+                    <Icon className="w-5 h-5" />
                   </div>
-                </div>
-              </div>
-              <Suspense fallback={<ChartFallback />}>
-                  <SalesOverviewPieChart
-                    data={paymentPie}
-                    centerLabel={t('Tổng thanh toán', 'Total Paid')}
-                    centerValue={fmtCompactVnd(k.payment_total)}
-                    formatValue={(v) => fmtVnd(v)}
-                    onSliceClick={(d) => openSlips('payment', d.key, d.name)}
-                  />
-              </Suspense>
-              <div className="mt-3 overflow-x-auto">
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="border-b border-[#E6DAC8] text-[#7A6656] text-[10px] uppercase">
-                      <th className="text-left py-1.5">{t('Loại', 'Method')}</th>
-                      <th className="text-right py-1.5">{t('Bill', 'Slips')}</th>
-                      <th className="text-right py-1.5">{t('Doanh thu', 'Amount')}</th>
-                      <th className="text-right py-1.5">{t('Tỷ trọng', 'Share')}</th>
-                      <th className="text-right py-1.5">AOV</th>
-                      <th className="text-right py-1.5">Δ%</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(data?.payments || []).map((p: any) => (
-                      <tr key={p.key} className="border-b border-[#F3ECE0] hover:bg-[#FBF7F0]">
-                        <td className="py-1.5 font-semibold text-[#3B281A] flex items-center gap-1.5">
-                          <span className="w-2 h-2 rounded-full" style={{ background: p.color }} />
-                          {lang === 'en' ? p.labelEn : p.labelVi}
-                        </td>
-                        <td className="py-1.5 text-right font-mono">{fmtNum(p.slips)} <span className="text-[10px] text-[#8C7A6B]">({p.slips_share_pct}%)</span></td>
-                        <td className="py-1.5 text-right font-mono font-bold text-[#3B281A]">{fmtVnd(p.amount)}</td>
-                        <td className="py-1.5 text-right font-mono font-bold text-[#224B85]">{p.share_pct}%</td>
-                        <td className="py-1.5 text-right font-mono text-[#563C28]">{fmtCompactVnd(p.avg_ticket)}</td>
-                        <td className="py-1.5 text-right"><DeltaBadge val={p.amount_delta_pct} /></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-4 shadow-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                <div className="flex items-center gap-2">
-                  <Users className="w-4 h-4 text-[#B57335]" />
-                  <div>
-                    <h3 className="text-sm font-extrabold text-[#3B281A]">
-                      {t('Khách hàng theo Phân khúc Doanh thu', 'Customers by Revenue Tier')}
-                    </h3>
-                    <p className="text-[11px] text-[#7A6656]">
-                      {t('Phân bổ giá trị giỏ hàng & đóng góp doanh thu %', 'Order value distribution & % revenue contribution')}
-                    </p>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-xs font-extrabold text-[#3B281A] group-hover:text-[#224B85] transition-colors truncate">
+                        {card.title}
+                      </span>
+                      <Maximize2 className="w-3.5 h-3.5 text-[#A89888] group-hover:text-[#224B85] shrink-0" />
+                    </div>
+                    <div className="text-[13px] font-bold text-[#234E36] truncate mt-0.5">{card.headline}</div>
+                    <div className="text-[11px] text-[#7A6656] truncate mt-0.5">{card.sub}</div>
                   </div>
-                </div>
-                <div className="inline-flex rounded-md border border-[#DCCBB6] bg-[#FBF7F0] p-0.5 text-[10px] font-bold">
-                  <button
-                    type="button"
-                    onClick={() => setTierMetric('revenue')}
-                    className={`px-2 py-1 rounded cursor-pointer ${tierMetric === 'revenue' ? 'bg-[#3B281A] text-white' : 'text-[#6A5646]'}`}
-                  >
-                    % {t('Doanh thu', 'Revenue')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTierMetric('customers')}
-                    className={`px-2 py-1 rounded cursor-pointer ${tierMetric === 'customers' ? 'bg-[#3B281A] text-white' : 'text-[#6A5646]'}`}
-                  >
-                    % {t('Khách', 'Customers')}
-                  </button>
-                </div>
-              </div>
-              <Suspense fallback={<ChartFallback />}>
-                  <SalesOverviewPieChart
-                    data={revenueTierPie}
-                    centerLabel={tierMetric === 'revenue' ? t('DT bán', 'Gross Sales') : t('Khách hàng', 'Customers')}
-                    centerValue={tierMetric === 'revenue' ? fmtCompactVnd(k.gross_sales_incl) : fmtNum(k.customers)}
-                    formatValue={(v) => tierMetric === 'revenue' ? fmtVnd(v) : `${fmtNum(v)} ${t('khách', 'cust')}`}
-                    onSliceClick={(d) => openSlips('revenue_tier', d.key, d.name)}
-                  />
-              </Suspense>
-              <div className="mt-3 overflow-x-auto">
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="border-b border-[#E6DAC8] text-[#7A6656] text-[10px] uppercase">
-                      <th className="text-left py-1.5">{t('Phân khúc', 'Tier')}</th>
-                      <th className="text-right py-1.5">{t('SL KH', 'Cust')}</th>
-                      <th className="text-right py-1.5">% KH</th>
-                      <th className="text-right py-1.5">{t('Doanh thu', 'Revenue')}</th>
-                      <th className="text-right py-1.5">% DT</th>
-                      <th className="text-right py-1.5">UPT</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(data?.revenue_tiers || []).map((tr: any, i: number) => (
-                      <tr key={tr.key} className="border-b border-[#F3ECE0] hover:bg-[#FBF7F0]">
-                        <td className="py-1.5 font-semibold text-[#3B281A] flex items-center gap-1.5">
-                          <span className="w-2 h-2 rounded-full" style={{ background: TIER_COLORS[i % TIER_COLORS.length] }} />
-                          {lang === 'en' ? tr.labelEn : tr.labelVi}
-                        </td>
-                        <td className="py-1.5 text-right font-mono">{fmtNum(tr.customers)}</td>
-                        <td className="py-1.5 text-right font-mono text-[#7A6656]">{tr.customer_share_pct}%</td>
-                        <td className="py-1.5 text-right font-mono font-bold text-[#3B281A]">{fmtVnd(tr.revenue)}</td>
-                        <td className="py-1.5 text-right font-mono font-bold text-[#234E36]">{tr.revenue_share_pct}%</td>
-                        <td className="py-1.5 text-right font-mono text-[#563C28]">{tr.avg_items}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-
-          {/* Row 2: Basket Size (Items/Customer) + Hour Slots */}
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-            <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-4 shadow-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                <div className="flex items-center gap-2">
-                  <Package className="w-4 h-4 text-[#234E36]" />
-                  <div>
-                    <h3 className="text-sm font-extrabold text-[#3B281A]">
-                      {t('Số lượng Khách theo Items / Đơn (UPT)', 'Customers by Basket Size (Items/Slip)')}
-                    </h3>
-                    <p className="text-[11px] text-[#7A6656]">
-                      {t('Đánh giá hiệu quả Cross-sell & Combo tại cửa hàng', 'Measures cross-sell & bundle effectiveness')}
-                    </p>
-                  </div>
-                </div>
-                <div className="inline-flex rounded-md border border-[#DCCBB6] bg-[#FBF7F0] p-0.5 text-[10px] font-bold">
-                  <button
-                    type="button"
-                    onClick={() => setBasketMetric('customers')}
-                    className={`px-2 py-1 rounded cursor-pointer ${basketMetric === 'customers' ? 'bg-[#3B281A] text-white' : 'text-[#6A5646]'}`}
-                  >
-                    % {t('Khách', 'Customers')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setBasketMetric('revenue')}
-                    className={`px-2 py-1 rounded cursor-pointer ${basketMetric === 'revenue' ? 'bg-[#3B281A] text-white' : 'text-[#6A5646]'}`}
-                  >
-                    % {t('Doanh thu', 'Revenue')}
-                  </button>
-                </div>
-              </div>
-              <Suspense fallback={<ChartFallback />}>
-                <SalesOverviewPieChart
-                  data={basketTierPie}
-                  centerLabel={t('UPT Trung bình', 'Avg UPT')}
-                  centerValue={`${k.upt} SP`}
-                  formatValue={(v) => basketMetric === 'revenue' ? fmtVnd(v) : `${fmtNum(v)} ${t('khách', 'cust')}`}
-                  onSliceClick={(d) => openSlips('basket_tier', d.key, d.name)}
-                />
-              </Suspense>
-            </div>
-
-            <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-4 shadow-sm">
-              <div className="flex items-center gap-2 mb-3">
-                <Clock className="w-4 h-4 text-[#8B4A3A]" />
-                <div>
-                  <h3 className="text-sm font-extrabold text-[#3B281A]">
-                    {t('Phân bổ Doanh thu theo Khung giờ vàng', 'Revenue Share by Time Slot')}
-                  </h3>
-                  <p className="text-[11px] text-[#7A6656]">
-                    {t('Tối ưu ca trực nhân sự & lịch chạy Promo theo khung giờ', 'Optimize staffing shifts & flash promo scheduling')}
-                  </p>
-                </div>
-              </div>
-              <Suspense fallback={<ChartFallback />}>
-                <SalesOverviewPieChart
-                  data={slotPie}
-                  centerLabel={t('Tổng bill bán', 'Sales Slips')}
-                  centerValue={fmtNum(k.sales_slips)}
-                  formatValue={(v) => fmtVnd(v)}
-                  onSliceClick={(d) => openSlips('hour_slot', d.key, d.name)}
-                />
-              </Suspense>
-              {/* Compact hourly bar strip */}
-              <div className="mt-3 pt-3 border-t border-[#EFE6D8]">
-                <div className="text-[10px] font-bold text-[#7A6656] uppercase mb-1.5">
-                  {t('Lưu lượng theo giờ (09h–22h)', 'Hourly Traffic (09h–22h)')}
-                </div>
-                <div className="grid grid-cols-7 sm:grid-cols-14 gap-1 items-end h-[56px]">
-                  {(data?.hourly || []).map((h: any) => {
-                    const pctH = Math.max(8, Math.round((h.revenue / maxHourlyRev) * 100));
-                    return (
-                      <div key={h.hour} className="flex flex-col items-center gap-0.5 h-full justify-end group" title={`${h.label}: ${fmtNum(h.slips)} bill • ${fmtVnd(h.revenue)}`}>
-                        <div
-                          className="w-full rounded-t bg-[#B57335]/80 group-hover:bg-[#224B85] transition-colors"
-                          style={{ height: `${pctH}%` }}
-                        />
-                        <span className="text-[9px] text-[#7A6656] font-mono">{String(h.hour).padStart(2, '0')}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Row 3: Day of Week + Layer 1 Categories */}
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-            <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-4 shadow-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                <div className="flex items-center gap-2">
-                  <Calendar className="w-4 h-4 text-[#224B85]" />
-                  <div>
-                    <h3 className="text-sm font-extrabold text-[#3B281A]">
-                      {t('Doanh thu & Khách theo Ngày trong tuần', 'Revenue & Traffic by Day of Week')}
-                    </h3>
-                    <p className="text-[11px] text-[#7A6656]">
-                      {t('So sánh cuối tuần vs ngày thường', 'Weekend vs weekday performance mix')}
-                    </p>
-                  </div>
-                </div>
-                <div className="inline-flex rounded-md border border-[#DCCBB6] bg-[#FBF7F0] p-0.5 text-[10px] font-bold">
-                  <button
-                    type="button"
-                    onClick={() => setDowMetric('revenue')}
-                    className={`px-2 py-1 rounded cursor-pointer ${dowMetric === 'revenue' ? 'bg-[#3B281A] text-white' : 'text-[#6A5646]'}`}
-                  >
-                    % {t('Doanh thu', 'Revenue')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDowMetric('slips')}
-                    className={`px-2 py-1 rounded cursor-pointer ${dowMetric === 'slips' ? 'bg-[#3B281A] text-white' : 'text-[#6A5646]'}`}
-                  >
-                    % {t('Bill', 'Slips')}
-                  </button>
-                </div>
-              </div>
-              <Suspense fallback={<ChartFallback />}>
-                <SalesOverviewPieChart
-                  data={dowPie}
-                  centerLabel={t('TB / ngày', 'Avg / day')}
-                  centerValue={dowMetric === 'revenue' ? fmtCompactVnd(k.avg_rev_per_day) : String(k.avg_orders_per_day)}
-                  formatValue={(v) => dowMetric === 'revenue' ? fmtVnd(v) : `${fmtNum(v)} ${t('bill', 'slips')}`}
-                  onSliceClick={(d) => openSlips('dow', d.key, d.name)}
-                />
-              </Suspense>
-            </div>
-
-            <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-4 shadow-sm">
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  <BarChart3 className="w-4 h-4 text-[#234E36]" />
-                  <div>
-                    <h3 className="text-sm font-extrabold text-[#3B281A]">
-                      {t('Cơ cấu Ngành hàng Layer 1', 'Layer 1 Category Mix')}
-                    </h3>
-                    <p className="text-[11px] text-[#7A6656]">
-                      {t(`Kỳ Layer 1: ${data?.layer1_period || '—'}`, `Layer 1 period: ${data?.layer1_period || '—'}`)}
-                      {data?.layer1_is_fallback_month && ` (${t('tham chiếu tháng', 'month ref')})`}
-                    </p>
-                  </div>
-                </div>
-              </div>
-              <Suspense fallback={<ChartFallback />}>
-                <SalesOverviewPieChart
-                  data={categoryPie}
-                  centerLabel={t('DT Layer 1', 'Layer 1 Rev')}
-                  centerValue={fmtCompactVnd(data?.category_totals?.net_incl || 0)}
-                  formatValue={(v) => fmtVnd(v)}
-                />
-              </Suspense>
-            </div>
-          </div>
-
-          {/* Layer 1 Category Full Table */}
-          {!!data?.categories?.length && (
-            <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-4 shadow-sm">
-              <h3 className="text-sm font-extrabold text-[#3B281A] mb-2">
-                {t('Bảng phân tích chi tiết Ngành hàng Layer 1', 'Detailed Layer 1 Category Breakdown')} ({data.layer1_period})
-              </h3>
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="border-b border-[#E6DAC8] text-[#7A6656] text-[10px] uppercase">
-                      <th className="text-left py-2">{t('Ngành hàng', 'Category')}</th>
-                      <th className="text-right py-2">{t('Khách hàng', 'Customers')}</th>
-                      <th className="text-right py-2">% KH</th>
-                      <th className="text-right py-2">{t('SL SP', 'Qty')}</th>
-                      <th className="text-right py-2">{t('DT (incl.)', 'Net (incl.)')}</th>
-                      <th className="text-right py-2">% DT</th>
-                      <th className="text-right py-2">{t('DT (excl.)', 'Net (excl.)')}</th>
-                      <th className="text-right py-2">{t('Chiết khấu', 'Disc %')}</th>
-                      <th className="text-right py-2">AOV</th>
-                      <th className="text-right py-2">UPT</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.categories.map((c: any) => (
-                      <tr key={c.layer1} className="border-b border-[#F3ECE0] hover:bg-[#FBF7F0]">
-                        <td className="py-1.5 font-semibold text-[#3B281A]">{c.layer1}</td>
-                        <td className="py-1.5 text-right font-mono">{fmtNum(c.customer)}</td>
-                        <td className="py-1.5 text-right font-mono text-[#7A6656]">{c.customer_share_pct}%</td>
-                        <td className="py-1.5 text-right font-mono">{fmtNum(c.qty)}</td>
-                        <td className="py-1.5 text-right font-mono font-bold text-[#3B281A]">{fmtVnd(c.net_incl)}</td>
-                        <td className="py-1.5 text-right font-mono font-bold text-[#224B85]">{c.revenue_share_pct}%</td>
-                        <td className="py-1.5 text-right font-mono text-[#563C28]">{fmtVnd(c.net_excl)}</td>
-                        <td className="py-1.5 text-right font-mono text-amber-800">{c.discount_rate_pct}%</td>
-                        <td className="py-1.5 text-right font-mono">{fmtCompactVnd(c.aov)}</td>
-                        <td className="py-1.5 text-right font-mono">{c.upt}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {/* Row 4: Staff Productivity + POS Terminals */}
-          <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
-            <div className="xl:col-span-2 bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-4 shadow-sm">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="text-sm font-extrabold text-[#3B281A]">
-                  {t('Hiệu suất Thu ngân / Nhân viên Bán hàng', 'Cashier & Sales Staff Productivity')} ({data?.staff?.length || 0})
-                </h3>
-                {(data?.staff?.length || 0) > 6 && (
-                  <button
-                    type="button"
-                    onClick={() => setShowAllStaff(v => !v)}
-                    className="text-xs font-semibold text-[#224B85] hover:underline cursor-pointer"
-                  >
-                    {showAllStaff ? t('Thu gọn (Top 6)', 'Show Top 6') : t(`Xem tất cả (${data.staff.length})`, `View all (${data.staff.length})`)}
-                  </button>
-                )}
-              </div>
-              <Suspense fallback={<ChartFallback />}>
-                <SalesOverviewPieChart
-                  data={staffPie}
-                  centerLabel={t('Doanh thu', 'Revenue')}
-                  centerValue={fmtCompactVnd(k.net_sales_incl)}
-                  formatValue={(v) => fmtVnd(v)}
-                  onSliceClick={(d) => { if (d.key !== 'OTHER_STAFF') openSlips('staff', d.key, d.name); }}
-                />
-              </Suspense>
-              <div className="mt-3 overflow-x-auto">
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="border-b border-[#E6DAC8] text-[#7A6656] text-[10px] uppercase">
-                      <th className="text-left py-1.5">{t('Nhân viên', 'Staff')}</th>
-                      <th className="text-right py-1.5">{t('Bill', 'Slips')}</th>
-                      <th className="text-right py-1.5">% Bill</th>
-                      <th className="text-right py-1.5">{t('Doanh thu', 'Revenue')}</th>
-                      <th className="text-right py-1.5">% DT</th>
-                      <th className="text-right py-1.5">AOV</th>
-                      <th className="text-right py-1.5">UPT</th>
-                      <th className="text-right py-1.5">{t('Hủy', 'Void')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visibleStaff.map((s: any) => (
-                      <tr key={s.name} className="border-b border-[#F3ECE0] hover:bg-[#FBF7F0]">
-                        <td className="py-1.5 font-semibold text-[#3B281A]">{s.name}</td>
-                        <td className="py-1.5 text-right font-mono">{fmtNum(s.sales_slips)}</td>
-                        <td className="py-1.5 text-right font-mono text-[#7A6656]">{s.slips_share_pct}%</td>
-                        <td className="py-1.5 text-right font-mono font-bold text-[#3B281A]">{fmtVnd(s.revenue)}</td>
-                        <td className="py-1.5 text-right font-mono font-bold text-[#224B85]">{s.revenue_share_pct}%</td>
-                        <td className="py-1.5 text-right font-mono">{fmtCompactVnd(s.aov)}</td>
-                        <td className="py-1.5 text-right font-mono">{s.upt}</td>
-                        <td className={`py-1.5 text-right font-mono ${s.delete_rate_pct > 5 ? 'text-rose-700 font-bold' : 'text-[#7A6656]'}`}>
-                          {s.delete_slips} ({s.delete_rate_pct}%)
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-4 shadow-sm flex flex-col">
-              <h3 className="text-sm font-extrabold text-[#3B281A] mb-1">
-                {t('Tỷ trọng Quầy POS', 'POS Terminal Share')}
-              </h3>
-              <p className="text-[11px] text-[#7A6656] mb-3">
-                {t('Phân tải giao dịch & bill hủy theo máy POS', 'Traffic & void distribution per POS terminal')}
-              </p>
-              <Suspense fallback={<ChartFallback />}>
-                <SalesOverviewPieChart
-                  data={terminalPie}
-                  centerLabel={t('Số quầy', 'Terminals')}
-                  centerValue={String(data?.terminals?.length || 0)}
-                  formatValue={(v) => fmtVnd(v)}
-                  onSliceClick={(d) => openSlips('terminal', d.key, d.name)}
-                />
-              </Suspense>
-            </div>
+                </button>
+              );
+            })}
           </div>
 
           {/* 15-Month Reconciliation Table (Collapsible) */}
@@ -920,7 +668,7 @@ export default function SalesCustomerOverviewPanel({ user, onToast, syncTimefram
                     {t('Đối soát Doanh thu Tháng Hệ thống (POS Receipts vs Layer 1)', 'System Monthly Revenue Reconciliation (POS vs Layer 1)')}
                   </div>
                   <div className="text-[11px] text-[#7A6656]">
-                    {t(`${data?.monthly_reconciliation?.length || 0} tháng liên tục đã đồng bộ vào cơ sở dữ liệu`, `${data?.monthly_reconciliation?.length || 0} consecutive months synced in database`)}
+                    {t(`${data?.monthly_reconciliation?.length || 0} tháng liên tục đã đồng bộ`, `${data?.monthly_reconciliation?.length || 0} consecutive months synced`)}
                   </div>
                 </div>
               </div>
@@ -966,6 +714,326 @@ export default function SalesCustomerOverviewPanel({ user, onToast, syncTimefram
             )}
           </div>
         </>
+      )}
+
+      {/* Pop-Up Modal for Role Insight Detail */}
+      {activeInsight && (
+        <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[1px] flex items-center justify-center p-4" onClick={() => setActiveInsightIdx(null)}>
+          <div className="bg-[#FFFDF9] border border-[#DCCBB6] rounded-2xl shadow-2xl w-full max-w-lg p-5 space-y-3" onClick={e => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#224B85]">
+                <Sparkles className="w-4 h-4" /> {activeInsight.role}
+              </div>
+              <button type="button" onClick={() => setActiveInsightIdx(null)} className="p-1 rounded-lg hover:bg-[#EFE6D8] cursor-pointer">
+                <X className="w-4 h-4 text-[#6A5646]" />
+              </button>
+            </div>
+            <h3 className="text-base font-extrabold text-[#3B281A]">
+              {lang === 'en' ? activeInsight.titleEn : activeInsight.titleVi}
+            </h3>
+            <p className="text-xs sm:text-sm text-[#563C28] leading-relaxed">
+              {lang === 'en' ? activeInsight.detailEn : activeInsight.detailVi}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Pop-Up Modal for Selected Chart & Breakdown Table */}
+      {activeCard && k && (
+        <div className="fixed inset-0 z-40 bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-5" onClick={() => setActiveCard(null)}>
+          <div
+            className="bg-[#FFFDF9] border border-[#DCCBB6] rounded-2xl shadow-2xl w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden"
+            onClick={e => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="px-5 py-3.5 border-b border-[#E6DAC8] bg-[#FBF7F0] flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm sm:text-base font-extrabold text-[#3B281A]">
+                  {compactCards.find(c => c.key === activeCard)?.title}
+                </h3>
+                <p className="text-[11px] text-[#7A6656]">
+                  {t('Kỳ:', 'Period:')} <b>{data?.period}</b> • {t('Rê chuột để nổi miếng bánh • Click miếng bánh để xem danh sách POS Slips', 'Hover slice to elevate • Click slice to inspect POS Slips')}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {activeCard === 'revenue_tiers' && (
+                  <select value={tierMetric} onChange={e => setTierMetric(e.target.value as any)} className="text-xs font-bold border border-[#DCCBB6] rounded-lg px-2 py-1 bg-white text-[#3B281A] cursor-pointer">
+                    <option value="revenue">% {t('Doanh thu', 'Revenue')}</option>
+                    <option value="customers">% {t('Khách hàng', 'Customers')}</option>
+                  </select>
+                )}
+                {activeCard === 'basket_tiers' && (
+                  <select value={basketMetric} onChange={e => setBasketMetric(e.target.value as any)} className="text-xs font-bold border border-[#DCCBB6] rounded-lg px-2 py-1 bg-white text-[#3B281A] cursor-pointer">
+                    <option value="customers">% {t('Khách hàng', 'Customers')}</option>
+                    <option value="revenue">% {t('Doanh thu', 'Revenue')}</option>
+                  </select>
+                )}
+                {activeCard === 'dow' && (
+                  <select value={dowMetric} onChange={e => setDowMetric(e.target.value as any)} className="text-xs font-bold border border-[#DCCBB6] rounded-lg px-2 py-1 bg-white text-[#3B281A] cursor-pointer">
+                    <option value="revenue">% {t('Doanh thu', 'Revenue')}</option>
+                    <option value="slips">% {t('Số Bill', 'Slips')}</option>
+                  </select>
+                )}
+                <button type="button" onClick={() => setActiveCard(null)} className="p-1.5 rounded-lg hover:bg-[#EFE6D8] cursor-pointer">
+                  <X className="w-4 h-4 text-[#6A5646]" />
+                </button>
+              </div>
+            </div>
+
+            {/* Modal Body */}
+            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+              {activeCard === 'payments' && (
+                <>
+                  <Suspense fallback={<ChartFallback />}>
+                    <SalesOverviewPieChart
+                      data={paymentPie}
+                      centerLabel={t('Tổng thanh toán', 'Total Paid')}
+                      centerValue={fmtCompactVnd(k.payment_total)}
+                      formatValue={(v) => fmtVnd(v)}
+                      onSliceClick={(d) => openSlips('payment', d.key, d.name)}
+                    />
+                  </Suspense>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="border-b border-[#E6DAC8] text-[#7A6656] text-[10px] uppercase">
+                          <th className="text-left py-1.5">{t('Loại', 'Method')}</th>
+                          <th className="text-right py-1.5">{t('Bill', 'Slips')}</th>
+                          <th className="text-right py-1.5">{t('Doanh thu', 'Amount')}</th>
+                          <th className="text-right py-1.5">{t('Tỷ trọng', 'Share')}</th>
+                          <th className="text-right py-1.5">AOV</th>
+                          <th className="text-right py-1.5">Δ%</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(data?.payments || []).map((p: any) => (
+                          <tr key={p.key} onClick={() => openSlips('payment', p.key, lang === 'en' ? p.labelEn : p.labelVi)} className="border-b border-[#F3ECE0] hover:bg-[#FBF7F0] cursor-pointer">
+                            <td className="py-1.5 font-semibold text-[#3B281A] flex items-center gap-1.5">
+                              <span className="w-2 h-2 rounded-full" style={{ background: p.color }} />
+                              {lang === 'en' ? p.labelEn : p.labelVi}
+                            </td>
+                            <td className="py-1.5 text-right font-mono">{fmtNum(p.slips)} <span className="text-[10px] text-[#8C7A6B]">({p.slips_share_pct}%)</span></td>
+                            <td className="py-1.5 text-right font-mono font-bold text-[#3B281A]">{fmtVnd(p.amount)}</td>
+                            <td className="py-1.5 text-right font-mono font-bold text-[#224B85]">{p.share_pct}%</td>
+                            <td className="py-1.5 text-right font-mono text-[#563C28]">{fmtCompactVnd(p.avg_ticket)}</td>
+                            <td className="py-1.5 text-right"><DeltaBadge val={p.amount_delta_pct} /></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+
+              {activeCard === 'revenue_tiers' && (
+                <>
+                  <Suspense fallback={<ChartFallback />}>
+                    <SalesOverviewPieChart
+                      data={revenueTierPie}
+                      centerLabel={tierMetric === 'revenue' ? t('DT bán', 'Gross Sales') : t('Khách hàng', 'Customers')}
+                      centerValue={tierMetric === 'revenue' ? fmtCompactVnd(k.gross_sales_incl) : fmtNum(k.customers)}
+                      formatValue={(v) => tierMetric === 'revenue' ? fmtVnd(v) : `${fmtNum(v)} ${t('khách', 'cust')}`}
+                      onSliceClick={(d) => openSlips('revenue_tier', d.key, d.name)}
+                    />
+                  </Suspense>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="border-b border-[#E6DAC8] text-[#7A6656] text-[10px] uppercase">
+                          <th className="text-left py-1.5">{t('Phân khúc', 'Tier')}</th>
+                          <th className="text-right py-1.5">{t('SL KH', 'Cust')}</th>
+                          <th className="text-right py-1.5">% KH</th>
+                          <th className="text-right py-1.5">{t('Doanh thu', 'Revenue')}</th>
+                          <th className="text-right py-1.5">% DT</th>
+                          <th className="text-right py-1.5">UPT</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(data?.revenue_tiers || []).map((tr: any, i: number) => (
+                          <tr key={tr.key} onClick={() => openSlips('revenue_tier', tr.key, lang === 'en' ? tr.labelEn : tr.labelVi)} className="border-b border-[#F3ECE0] hover:bg-[#FBF7F0] cursor-pointer">
+                            <td className="py-1.5 font-semibold text-[#3B281A] flex items-center gap-1.5">
+                              <span className="w-2 h-2 rounded-full" style={{ background: TIER_COLORS[i % TIER_COLORS.length] }} />
+                              {lang === 'en' ? tr.labelEn : tr.labelVi}
+                            </td>
+                            <td className="py-1.5 text-right font-mono">{fmtNum(tr.customers)}</td>
+                            <td className="py-1.5 text-right font-mono text-[#7A6656]">{tr.customer_share_pct}%</td>
+                            <td className="py-1.5 text-right font-mono font-bold text-[#3B281A]">{fmtVnd(tr.revenue)}</td>
+                            <td className="py-1.5 text-right font-mono font-bold text-[#234E36]">{tr.revenue_share_pct}%</td>
+                            <td className="py-1.5 text-right font-mono text-[#563C28]">{tr.avg_items}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+
+              {activeCard === 'basket_tiers' && (
+                <Suspense fallback={<ChartFallback />}>
+                  <SalesOverviewPieChart
+                    data={basketTierPie}
+                    centerLabel={t('UPT Trung bình', 'Avg UPT')}
+                    centerValue={`${k.upt} SP`}
+                    formatValue={(v) => basketMetric === 'revenue' ? fmtVnd(v) : `${fmtNum(v)} ${t('khách', 'cust')}`}
+                    onSliceClick={(d) => openSlips('basket_tier', d.key, d.name)}
+                  />
+                </Suspense>
+              )}
+
+              {activeCard === 'hour_slots' && (
+                <>
+                  <Suspense fallback={<ChartFallback />}>
+                    <SalesOverviewPieChart
+                      data={slotPie}
+                      centerLabel={t('Tổng bill bán', 'Sales Slips')}
+                      centerValue={fmtNum(k.sales_slips)}
+                      formatValue={(v) => fmtVnd(v)}
+                      onSliceClick={(d) => openSlips('hour_slot', d.key, d.name)}
+                    />
+                  </Suspense>
+                  <div className="pt-3 border-t border-[#EFE6D8]">
+                    <div className="text-[10px] font-bold text-[#7A6656] uppercase mb-2">
+                      {t('Lưu lượng theo giờ (09h–22h)', 'Hourly Traffic (09h–22h)')}
+                    </div>
+                    <div className="grid grid-cols-7 sm:grid-cols-14 gap-1.5 items-end h-[72px]">
+                      {(data?.hourly || []).map((h: any) => {
+                        const pctH = Math.max(8, Math.round((h.revenue / maxHourlyRev) * 100));
+                        return (
+                          <div key={h.hour} className="flex flex-col items-center gap-0.5 h-full justify-end group" title={`${h.label}: ${fmtNum(h.slips)} bill • ${fmtVnd(h.revenue)}`}>
+                            <div className="w-full rounded-t bg-[#B57335]/80 group-hover:bg-[#224B85] transition-colors" style={{ height: `${pctH}%` }} />
+                            <span className="text-[9px] text-[#7A6656] font-mono">{String(h.hour).padStart(2, '0')}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {activeCard === 'dow' && (
+                <Suspense fallback={<ChartFallback />}>
+                  <SalesOverviewPieChart
+                    data={dowPie}
+                    centerLabel={t('TB / ngày', 'Avg / day')}
+                    centerValue={dowMetric === 'revenue' ? fmtCompactVnd(k.avg_rev_per_day) : String(k.avg_orders_per_day)}
+                    formatValue={(v) => dowMetric === 'revenue' ? fmtVnd(v) : `${fmtNum(v)} ${t('bill', 'slips')}`}
+                    onSliceClick={(d) => openSlips('dow', d.key, d.name)}
+                  />
+                </Suspense>
+              )}
+
+              {(activeCard === 'layer1_rev' || activeCard === 'layer1_cust') && (
+                <>
+                  <Suspense fallback={<ChartFallback />}>
+                    <SalesOverviewPieChart
+                      data={activeCard === 'layer1_rev' ? categoryRevPie : categoryCustPie}
+                      centerLabel={activeCard === 'layer1_rev' ? t('DT Layer 1', 'Layer 1 Rev') : t('Lượt KH', 'Cat Visits')}
+                      centerValue={activeCard === 'layer1_rev' ? fmtCompactVnd(data?.category_totals?.net_incl || 0) : fmtNum(data?.category_totals?.customer || 0)}
+                      formatValue={(v) => activeCard === 'layer1_rev' ? fmtVnd(v) : `${fmtNum(v)} ${t('KH', 'cust')}`}
+                    />
+                  </Suspense>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="border-b border-[#E6DAC8] text-[#7A6656] text-[10px] uppercase">
+                          <th className="text-left py-2">{t('Ngành hàng Layer 1', 'Layer 1 Category')}</th>
+                          <th className="text-right py-2">{t('KH', 'Cust')}</th>
+                          <th className="text-right py-2">% KH</th>
+                          <th className="text-right py-2">{t('SL SP', 'Qty')}</th>
+                          <th className="text-right py-2">{t('DT (incl.)', 'Net (incl.)')}</th>
+                          <th className="text-right py-2">% DT</th>
+                          <th className="text-right py-2">{t('CK %', 'Disc %')}</th>
+                          <th className="text-right py-2">AOV</th>
+                          <th className="text-right py-2">UPT</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(data?.categories || []).map((c: any) => (
+                          <tr key={c.layer1} className="border-b border-[#F3ECE0] hover:bg-[#FBF7F0]">
+                            <td className="py-1.5 font-semibold text-[#3B281A]">{c.layer1}</td>
+                            <td className="py-1.5 text-right font-mono">{fmtNum(c.customer)}</td>
+                            <td className="py-1.5 text-right font-mono text-[#7A6656]">{c.customer_share_pct}%</td>
+                            <td className="py-1.5 text-right font-mono">{fmtNum(c.qty)}</td>
+                            <td className="py-1.5 text-right font-mono font-bold text-[#3B281A]">{fmtVnd(c.net_incl)}</td>
+                            <td className="py-1.5 text-right font-mono font-bold text-[#224B85]">{c.revenue_share_pct}%</td>
+                            <td className="py-1.5 text-right font-mono text-amber-800">{c.discount_rate_pct}%</td>
+                            <td className="py-1.5 text-right font-mono">{fmtCompactVnd(c.aov)}</td>
+                            <td className="py-1.5 text-right font-mono">{c.upt}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+
+              {activeCard === 'staff' && (
+                <>
+                  <Suspense fallback={<ChartFallback />}>
+                    <SalesOverviewPieChart
+                      data={staffPie}
+                      centerLabel={t('Doanh thu', 'Revenue')}
+                      centerValue={fmtCompactVnd(k.net_sales_incl)}
+                      formatValue={(v) => fmtVnd(v)}
+                      onSliceClick={(d) => { if (d.key !== 'OTHER_STAFF') openSlips('staff', d.key, d.name); }}
+                    />
+                  </Suspense>
+                  <div className="flex justify-end">
+                    {(data?.staff?.length || 0) > 8 && (
+                      <button type="button" onClick={() => setShowAllStaff(v => !v)} className="text-xs font-semibold text-[#224B85] hover:underline cursor-pointer">
+                        {showAllStaff ? t('Thu gọn (Top 8)', 'Show Top 8') : t(`Xem tất cả (${data.staff.length})`, `View all (${data.staff.length})`)}
+                      </button>
+                    )}
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="border-b border-[#E6DAC8] text-[#7A6656] text-[10px] uppercase">
+                          <th className="text-left py-1.5">{t('Nhân viên', 'Staff')}</th>
+                          <th className="text-right py-1.5">{t('Bill', 'Slips')}</th>
+                          <th className="text-right py-1.5">% Bill</th>
+                          <th className="text-right py-1.5">{t('Doanh thu', 'Revenue')}</th>
+                          <th className="text-right py-1.5">% DT</th>
+                          <th className="text-right py-1.5">AOV</th>
+                          <th className="text-right py-1.5">UPT</th>
+                          <th className="text-right py-1.5">{t('Hủy', 'Void')}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {visibleStaff.map((s: any) => (
+                          <tr key={s.name} onClick={() => openSlips('staff', s.name, s.name)} className="border-b border-[#F3ECE0] hover:bg-[#FBF7F0] cursor-pointer">
+                            <td className="py-1.5 font-semibold text-[#3B281A]">{s.name}</td>
+                            <td className="py-1.5 text-right font-mono">{fmtNum(s.sales_slips)}</td>
+                            <td className="py-1.5 text-right font-mono text-[#7A6656]">{s.slips_share_pct}%</td>
+                            <td className="py-1.5 text-right font-mono font-bold text-[#3B281A]">{fmtVnd(s.revenue)}</td>
+                            <td className="py-1.5 text-right font-mono font-bold text-[#224B85]">{s.revenue_share_pct}%</td>
+                            <td className="py-1.5 text-right font-mono">{fmtCompactVnd(s.aov)}</td>
+                            <td className="py-1.5 text-right font-mono">{s.upt}</td>
+                            <td className={`py-1.5 text-right font-mono ${s.delete_rate_pct > 5 ? 'text-rose-700 font-bold' : 'text-[#7A6656]'}`}>
+                              {s.delete_slips} ({s.delete_rate_pct}%)
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+
+              {activeCard === 'terminals' && (
+                <Suspense fallback={<ChartFallback />}>
+                  <SalesOverviewPieChart
+                    data={terminalPie}
+                    centerLabel={t('Số quầy', 'Terminals')}
+                    centerValue={String(data?.terminals?.length || 0)}
+                    formatValue={(v) => fmtVnd(v)}
+                    onSliceClick={(d) => openSlips('terminal', d.key, d.name)}
+                  />
+                </Suspense>
+              )}
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Lazy-loaded POS Slips Drill-Down Modal */}

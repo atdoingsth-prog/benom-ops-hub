@@ -54,6 +54,7 @@ status: active
 | `Phase 14` | 2026-12-13 | Module Sales: Customer Insight 5W+1H, Friction Pareto, Hàng đợi Follow-up, Quick-Capture 30s trong BM-01/05 & Khung tối ưu sau giao lắp | Current Sprint | [PHASE-14-SALES-CUSTOMER-INSIGHT.md](./evolution/PHASE-14-SALES-CUSTOMER-INSIGHT.md) |
 | `Phase 15` | 2026-12-13 | Tách Best-Sellers & Slow-Moving từ Dashboard sang Sales & Insight; Phân tích Giá bán, SL, Chi phí, Doanh thu, Lợi nhuận, LN/DT %, DT/CP, GMROI & BCG theo Tuần/Tháng/Quý/Năm × Barcode/Ngành hàng/NCC cho 5 cấp quản lý (VI/EN) | Current Sprint | [PHASE-15-SALES-MARGIN-INTELLIGENCE.md](./evolution/PHASE-15-SALES-MARGIN-INTELLIGENCE.md) |
 | `Phase 16` | 2026-12-14 | Tổng quan Khách hàng, Đơn hàng (Slips), Doanh thu, Thanh toán, Khung giờ/Ngày, Ngành hàng Layer 1 & Hiệu suất Thu ngân (Tuần/Tháng/Quý/Năm) kèm biểu đồ quạt/bánh đổ bóng rê chuột nổi + Nạp `transaction_*.csv` (POS Header) & đối soát 15 tháng | Current Sprint | [PHASE-16-SALES-CUSTOMER-PAYMENT-OVERVIEW.md](./evolution/PHASE-16-SALES-CUSTOMER-PAYMENT-OVERVIEW.md) |
+| `Phase 17` | 2026-12-16 | Tái cấu trúc UX/UI **benom hub**: Bỏ hẳn sidebar, màn hình Home dạng iPhone App Launcher chia theo phòng ban, điều hướng phân tầng (Level 1 → Level 2 → Level 3) cho toàn bộ 9 module & tinh gọn bộ lọc sang Dropdown | Current Sprint | [PHASE-17-BENOM-HUB-APP-LAUNCHER-UX.md](./evolution/PHASE-17-BENOM-HUB-APP-LAUNCHER-UX.md) |
 
 ---
 

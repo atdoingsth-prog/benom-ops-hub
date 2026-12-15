@@ -6,6 +6,7 @@ import {
 import { apiGet, apiSend, AuthUser, canDo, fmtVnd, NavIntent, PrintDoc } from '../api';
 import { useI18n } from '../i18n';
 import NumberInput from '../components/NumberInput';
+import SubModuleLauncher, { SubModuleHeaderBar } from '../components/SubModuleLauncher';
 
 const Bm03Modal = lazy(() => import('../components/Bm03Modal'));
 const Bm04Modal = lazy(() => import('../components/Bm04Modal'));
@@ -34,17 +35,19 @@ interface Props {
 type SubTab = 'warranty' | 'bm03' | 'bm04' | 'qc' | 'support';
 
 export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, navIntent, onConsumeIntent }: Props) {
-  const { t, tr, pName } = useI18n();
+  const { lang, t, tr, pName } = useI18n();
   const canCreateOrEditQc = canDo(user, 'warranty', 'create');
   const canUpdateTicketOrLog = canDo(user, 'warranty', 'update');
 
-  const [subTab, setSubTabState] = useState<SubTab>(() => {
-    const s = localStorage.getItem('benom_war_subtab') as SubTab;
-    return ['warranty', 'bm03', 'bm04', 'qc', 'support'].includes(s) ? s : 'warranty';
+  const [subTab, setSubTabState] = useState<SubTab | null>(() => {
+    if (navIntent?.subTab && ['warranty', 'bm03', 'bm04', 'qc', 'support'].includes(navIntent.subTab)) {
+      return navIntent.subTab as SubTab;
+    }
+    if (navIntent?.openTicketNo) return 'warranty';
+    return null;
   });
-  const setSubTab = (v: SubTab) => {
+  const setSubTab = (v: SubTab | null) => {
     setSubTabState(v);
-    localStorage.setItem('benom_war_subtab', v);
   };
 
   const [tickets, setTickets] = useState<any[]>([]);
@@ -123,7 +126,7 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
   };
 
   useEffect(() => { loadCounts(); }, []);
-  useEffect(() => { loadTab(subTab); }, [subTab]);
+  useEffect(() => { if (subTab) loadTab(subTab); }, [subTab]);
 
   // Cross-module deep-link consumer (BM-02 Ticket / BM-03 / BM-04)
   useEffect(() => {
@@ -353,31 +356,83 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
     return Array.from(m.values()).sort((a, b) => b.units - a.units);
   }, [qcList]);
 
+  const warrantyTiles = [
+    {
+      id: 'warranty',
+      labelVi: 'Bảo hành BM-02',
+      labelEn: 'Warranty BM-02',
+      descVi: 'Tra cứu bảo hành theo SĐT/Hóa đơn & xử lý ticket khách hàng',
+      descEn: 'Instant warranty lookup & customer claim ticket tracking',
+      badge: loadedTabs.current.has('warranty') ? tickets.length : counts.warranty,
+      icon: ShieldCheck,
+      gradient: 'bg-gradient-to-br from-[#2F6B4A] to-[#1C422D]',
+    },
+    {
+      id: 'bm03',
+      labelVi: 'Kiểm định BM-03',
+      labelEn: 'Inspection BM-03',
+      descVi: 'Thu hồi Cấp 3, biên bản kiểm định lỗi & xử lý kho',
+      descEn: 'Tier-3 product return inspection & disposition',
+      badge: loadedTabs.current.has('bm03') ? bm03List.length : counts.bm03,
+      icon: ClipboardList,
+      gradient: 'bg-gradient-to-br from-[#2C64B3] to-[#1A3B6E]',
+    },
+    {
+      id: 'bm04',
+      labelVi: 'Sự cố 3PL BM-04',
+      labelEn: '3PL Claims BM-04',
+      descVi: 'Biên bản hư hại vận chuyển & đòi bồi thường 3PL trong 48h',
+      descEn: 'Transit damage reports & 48h 3PL carrier claims',
+      badge: loadedTabs.current.has('bm04') ? bm04List.length : counts.bm04,
+      icon: AlertOctagon,
+      gradient: 'bg-gradient-to-br from-[#B83B35] to-[#7D201B]',
+    },
+    {
+      id: 'qc',
+      labelVi: 'QC Trả xưởng NCC',
+      labelEn: 'Factory QC Returns',
+      descVi: 'Theo dõi lỗi sản xuất theo NCC & hàng trả xưởng bảo hành',
+      descEn: 'Supplier defect analytics & back-to-factory units',
+      badge: `${totalDefective} ${t('sp', 'pcs')}`,
+      icon: Factory,
+      gradient: 'bg-gradient-to-br from-[#C97B35] to-[#8F4F1B]',
+    },
+    {
+      id: 'support',
+      labelVi: 'Giờ Support chéo',
+      labelEn: 'Cross-Team Support',
+      descVi: 'Ghi nhận giờ KTV/Ops hỗ trợ xưởng, trưng bày & phòng ban khác',
+      descEn: 'Log cross-department support hours & tasks',
+      badge: `${totalSupportHours}h`,
+      icon: Clock,
+      gradient: 'bg-gradient-to-br from-[#5B4636] to-[#3B281A]',
+    },
+  ].filter(tile => canDo(user, `warranty.${tile.id}`, 'view'));
+
+  if (!subTab) {
+    return (
+      <SubModuleLauncher
+        title={t('Bảo hành & QC Hậu mãi', 'Warranty & After-Sales QC')}
+        subtitle={t(
+          'Chọn biểu mẫu BM-02, BM-03, BM-04, QC Xưởng NCC hoặc Nhật ký Support.',
+          'Select BM-02 Warranty, BM-03 Inspection, BM-04 3PL Claims, Factory QC, or Support Logs.'
+        )}
+        tiles={warrantyTiles}
+        onSelect={(id) => setSubTab(id as SubTab)}
+      />
+    );
+  }
+
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-[#3B281A]">{t('Hậu Mãi (BM-02 / 03 / 04), QC Xưởng Đồ Gỗ & Support', 'After-Sales (BM-02 / 03 / 04), Factory QC & Support')}</h1>
-          <p className="text-xs text-[#6e5543]">{t('Quy trình khép kín BEN-PRO-WarrantyReturn & SOP-BENOM-SCM-03: tra cứu bảo hành, thu hồi Cấp 3, claim 3PL 48h & theo dõi chất lượng xưởng NCC.', 'Closed-loop BEN-PRO-WarrantyReturn & SOP-BENOM-SCM-03: warranty lookup, Tier-3 returns, 48h 3PL claims & factory defect tracking.')}</p>
-        </div>
-        <div className="flex flex-wrap bg-[#EFE7DC] p-1 rounded-lg self-start gap-0.5">
-          {[
-            ['warranty', `BM-02 (${loadedTabs.current.has('warranty') ? tickets.length : counts.warranty})`],
-            ['bm03', `BM-03 (${loadedTabs.current.has('bm03') ? bm03List.length : counts.bm03})`],
-            ['bm04', `BM-04 (${loadedTabs.current.has('bm04') ? bm04List.length : counts.bm04})`],
-            ['qc', `${t('QC Xưởng', 'Factory QC')} (${totalDefective} ${t('sp', 'pcs')})`],
-            ['support', `Support (${totalSupportHours}h)`],
-          ].map(([id, lbl]) => (
-            <button
-              key={id}
-              onClick={() => setSubTab(id as SubTab)}
-              className={`px-2.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer ${subTab === id ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
-            >
-              {lbl}
-            </button>
-          ))}
-        </div>
-      </div>
+    <div className="space-y-4">
+      <SubModuleHeaderBar
+        moduleLabel={t('Bảo hành & QC', 'Warranty & QC')}
+        currentLabel={warrantyTiles.find(x => x.id === subTab)?.[lang === 'en' ? 'labelEn' : 'labelVi'] || subTab}
+        onBack={() => setSubTab(null)}
+        siblings={warrantyTiles.map(x => ({ id: x.id, label: lang === 'en' ? x.labelEn : x.labelVi }))}
+        activeId={subTab}
+        onSelectSibling={(id) => setSubTab(id as SubTab)}
+      />
 
       {/* TAB 1: WARRANTY BM-02 */}
       {subTab === 'warranty' && (

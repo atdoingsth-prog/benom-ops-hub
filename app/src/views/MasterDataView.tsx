@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { apiGet, apiGetPage, apiSend, apiUpload, AuthUser, canDo, fmtNum, fmtVnd, NavIntent, normalizeRole } from '../api';
 import { useI18n } from '../i18n';
+import SubModuleLauncher, { SubModuleHeaderBar } from '../components/SubModuleLauncher';
 import type { GuideLightboxData } from '../components/GuideLightboxModal';
 
 const GuideLightboxModal = lazy(() => import('../components/GuideLightboxModal'));
@@ -87,7 +88,7 @@ function classifyGuideCategory(g: any): GuideCategory {
 }
 
 export default function MasterDataView({ user, onToast, onNavigate, navIntent, onConsumeIntent }: Props) {
-  const { t, pName } = useI18n();
+  const { lang, t, pName } = useI18n();
   const canCreateMaster = canDo(user, 'master', 'create');
   const canUpdateMaster = canDo(user, 'master', 'update');
   const canDeleteMaster = canDo(user, 'master', 'delete');
@@ -95,14 +96,15 @@ export default function MasterDataView({ user, onToast, onNavigate, navIntent, o
   const canEditMaster = canCreateMaster || canUpdateMaster;
   const isKtvGuidesOnly = normalizeRole(user.role) === 'KTV' && !canUpdateMaster && !canCreateMaster;
 
-  const [subTab, setSubTabState] = useState<MasterSubTab>(() => {
+  const [subTab, setSubTabState] = useState<MasterSubTab | null>(() => {
     if (isKtvGuidesOnly) return 'guides';
-    const s = localStorage.getItem('benom_master_subtab');
-    return s === 'guides' || s === 'dict' ? s : 'products';
+    if (navIntent?.subTab === 'guides' || navIntent?.subTab === 'dict' || navIntent?.subTab === 'products') {
+      return navIntent.subTab as MasterSubTab;
+    }
+    return null;
   });
-  const setSubTab = (v: MasterSubTab) => {
+  const setSubTab = (v: MasterSubTab | null) => {
     setSubTabState(v);
-    localStorage.setItem('benom_master_subtab', v);
   };
 
   const [q, setQ] = useState('');
@@ -263,62 +265,75 @@ export default function MasterDataView({ user, onToast, onNavigate, navIntent, o
   const totals = summary?.totals || {};
   const byCategory: any[] = summary?.by_category || [];
 
-  return (
-    <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-[#3B281A]">{t('Master Data Sản Phẩm, Từ Điển & Thư Viện HDLR', 'Product Master Data, Dictionary & Assembly Guides')}</h1>
-          <p className="text-xs text-[#6e5543]">
-            {t(
-              'Nguồn dữ liệu chuẩn cho 648+ SKU (Category, Product Family, KT đóng gói, POS 3001) liên kết trực tiếp Kho vận & Aging Stock.',
-              'Single source of truth for 648+ SKUs (Category, Product Family, Packing Dims, POS 3001) linked to Warehouse & Aging Stock.'
-            )}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex bg-[#EFE7DC] p-1 rounded-lg">
-            {!isKtvGuidesOnly && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setSubTab('products')}
-                  className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subTab === 'products' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
-                >
-                  <Package className="w-3.5 h-3.5" /> {t('Master Data SKU', 'SKU Master Data')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSubTab('dict')}
-                  className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subTab === 'dict' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
-                >
-                  <Sparkles className="w-3.5 h-3.5" /> {t('Từ điển Tên SP', 'Naming Dict')}
-                </button>
-              </>
-            )}
-            <button
-              type="button"
-              onClick={() => setSubTab('guides')}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${subTab === 'guides' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
-            >
-              <BookOpen className="w-3.5 h-3.5" /> {t('Thư viện HDLR / HDBQ', 'Guides')}
-            </button>
-          </div>
+  const masterTiles = [
+    ...(!isKtvGuidesOnly ? [
+      {
+        id: 'products',
+        labelVi: 'Master Data SKU',
+        labelEn: 'SKU Master Data',
+        descVi: 'Quản lý 648+ SKU: Category, Family, kích thước đóng gói, POS 3001',
+        descEn: 'Manage 648+ SKUs: Category, Family, packing dims & POS status',
+        badge: totals.product_skus || undefined,
+        icon: Package,
+        gradient: 'bg-gradient-to-br from-[#B55D3C] to-[#7D381F]',
+      },
+      {
+        id: 'dict',
+        labelVi: 'Từ điển Tên SP',
+        labelEn: 'Naming Dictionary',
+        descVi: 'Quy chuẩn đặt tên sản phẩm, chất liệu & ý nghĩa mã dòng hàng',
+        descEn: 'Product naming standards, materials & family meanings',
+        icon: Sparkles,
+        gradient: 'bg-gradient-to-br from-[#2C64B3] to-[#1A3B6E]',
+      },
+    ] : []),
+    {
+      id: 'guides',
+      labelVi: 'Thư viện HDLR / HDBQ',
+      labelEn: 'Assembly & Care Guides',
+      descVi: 'Hướng dẫn lắp ráp & bảo quản trực quan cho KTV và khách hàng',
+      descEn: 'Visual assembly & care guides for technicians and customers',
+      badge: guides.length || undefined,
+      icon: BookOpen,
+      gradient: 'bg-gradient-to-br from-[#2F6B4A] to-[#1C422D]',
+    },
+  ].filter(tile => canDo(user, `master.${tile.id}`, 'view'));
 
-          {onNavigate && canDo(user, 'allowance', 'view') && !isKtvGuidesOnly && (
-            <button
-              type="button"
-              onClick={() => onNavigate('allowance', { subTab: 'rates' })}
-              className="px-3 py-1.5 rounded-lg border border-[#D6BCA5] bg-white hover:bg-[#FAF7F2] text-xs font-semibold text-[#3B281A] inline-flex items-center gap-1.5 cursor-pointer"
-              title={t('Mở tab Định mức P_Handling & P_Install trong Phụ cấp KTV', 'Open P_Handling & P_Install tab in Allowance')}
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-[#234E36]" />
-              {t('P_Handling & P_Install (Phụ cấp)', 'P_Handling & P_Install')}
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-      </div>
+  if (!subTab) {
+    return (
+      <SubModuleLauncher
+        title={t('Master Data & Thư viện HDLR', 'Product Master & Guides')}
+        subtitle={t(
+          'Chọn danh mục Master SKU, Từ điển tên sản phẩm hoặc Thư viện hướng dẫn lắp ráp.',
+          'Select SKU Master Data, Naming Dictionary, or Visual Assembly Guides.'
+        )}
+        tiles={masterTiles}
+        onSelect={(id) => setSubTab(id as MasterSubTab)}
+      />
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <SubModuleHeaderBar
+        moduleLabel={t('Master & HDLR', 'Master & Guides')}
+        currentLabel={masterTiles.find(x => x.id === subTab)?.[lang === 'en' ? 'labelEn' : 'labelVi'] || subTab}
+        onBack={() => setSubTab(null)}
+        siblings={masterTiles.map(x => ({ id: x.id, label: lang === 'en' ? x.labelEn : x.labelVi }))}
+        activeId={subTab}
+        onSelectSibling={(id) => setSubTab(id as MasterSubTab)}
+        rightSlot={onNavigate && canDo(user, 'allowance', 'view') && !isKtvGuidesOnly ? (
+          <button
+            type="button"
+            onClick={() => onNavigate('allowance', { subTab: 'rates' })}
+            className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white hover:bg-[#FAF7F2] text-xs font-semibold text-[#3B281A] inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5 text-[#234E36]" />
+            {t('P_Handling & P_Install', 'P_Handling & P_Install')}
+            <ArrowUpRight className="w-3.5 h-3.5" />
+          </button>
+        ) : undefined}
+      />
 
       {subTab === 'products' && (
         <>

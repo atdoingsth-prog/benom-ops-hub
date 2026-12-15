@@ -16,6 +16,229 @@ import {
 
 export const dashboardRouter = Router();
 
+// ─── 6-PILLAR EXECUTIVE HUB SUMMARY (benom hub 2.0 Dashboard) ───
+dashboardRouter.get('/api/dashboard/hub-summary', requirePerm('dashboard', 'view'), wrap(async (_req, res) => {
+  const cached = getServerCache('dashboard:hub_summary');
+  if (cached) return res.json(cached);
+
+  const [
+    salesLatestMonthRow,
+    ciStats,
+    orderStats,
+    handoverStats,
+    warrantyStats,
+    qcStats,
+    latestErpMonths,
+    agingLatest,
+    logisticsLatestMonthRow,
+    allowanceLockRow,
+    allowanceOrderStats,
+    staffKtvCount,
+    productStats,
+    poStats,
+    partnerStats,
+    guideStats,
+  ] = await Promise.all([
+    dbGet(`SELECT MAX(sales_month) as m FROM pos_receipts`),
+    dbGet(`SELECT COUNT(*) as total, SUM(CASE WHEN COALESCE(w_why,'') != '' OR COALESCE(ci_demographics,'') != '' THEN 1 ELSE 0 END) as filled FROM customer_insights`),
+    dbGet(`
+      SELECT COUNT(*) as total,
+             COALESCE(SUM(CASE WHEN status IN ('New','Scheduled','In Progress') THEN 1 ELSE 0 END), 0) as open_count,
+             COALESCE(SUM(CASE WHEN status = 'Done' THEN 1 ELSE 0 END), 0) as done_count,
+             COALESCE(SUM(CASE WHEN require_install = 1 THEN 1 ELSE 0 END), 0) as install_count
+      FROM orders WHERE status != 'Merged' AND merged_into_order_id IS NULL
+    `),
+    dbGet(`SELECT COUNT(*) as total, ROUND(AVG(CASE WHEN csat_rating > 0 THEN csat_rating END), 2) as avg_csat, SUM(CASE WHEN csat_rating > 0 THEN 1 ELSE 0 END) as csat_count FROM handovers`),
+    dbGet(`SELECT COUNT(*) as total, COALESCE(SUM(CASE WHEN status NOT IN ('Closed','Resolved') THEN 1 ELSE 0 END), 0) as open_count FROM warranty_tickets`),
+    dbGet(`SELECT COUNT(*) as skus, COALESCE(SUM(defective_qty), 0) as units FROM qc_factory_returns WHERE status != 'Closed'`),
+    dbAll(`SELECT store_code, MAX(target_month) as m FROM erp_snapshots WHERE store_code IN ('9005','3001') GROUP BY store_code`),
+    dbGet(`SELECT MAX(report_month) as m FROM stock_aging_snapshots`),
+    dbGet(`SELECT MAX(sales_month) as m FROM delivery_tracking WHERE sales_month != ''`),
+    dbGet(`SELECT month_ym, locked_at, locked_by FROM allowance_locks ORDER BY month_ym DESC LIMIT 1`),
+    dbGet(`
+      SELECT COUNT(*) as eligible_orders,
+             COALESCE(SUM(CASE WHEN status = 'Done' THEN 1 ELSE 0 END), 0) as completed_installs
+      FROM orders
+      WHERE require_install = 1 AND status != 'Cancelled' AND status != 'Merged' AND merged_into_order_id IS NULL
+    `),
+    dbGet(`SELECT COUNT(*) as c FROM staff WHERE active = 1`),
+    dbGet(`
+      SELECT COUNT(*) as total_skus,
+             COALESCE(SUM(CASE WHEN pos_status = 'Đang bán' THEN 1 ELSE 0 END), 0) as selling_pos,
+             COALESCE(SUM(CASE WHEN product_type = 'Hàng sản xuất' THEN 1 ELSE 0 END), 0) as manufactured
+      FROM products
+    `),
+    dbGet(`
+      SELECT COUNT(*) as total_pos,
+             COALESCE(SUM(CASE WHEN status NOT IN ('Completed','Cancelled') THEN 1 ELSE 0 END), 0) as open_pos,
+             COALESCE(SUM(total_after_vat), 0) as total_value
+      FROM purchase_orders
+    `),
+    dbGet(`SELECT COUNT(*) as c FROM partners`),
+    dbGet(`SELECT COUNT(*) as c FROM product_guides`),
+  ]);
+
+  const latestSalesMonth = salesLatestMonthRow?.m || '';
+  const erpMap = new Map(latestErpMonths.map(r => [r.store_code, r.m]));
+  const m9005 = erpMap.get('9005') || '';
+  const m3001 = erpMap.get('3001') || '';
+  const agingMonth = agingLatest?.m || '';
+  const logMonth = logisticsLatestMonthRow?.m || '';
+
+  const [
+    salesMonthAgg,
+    salesAllAgg,
+    wh9005Agg,
+    st3001Agg,
+    agingOver6m,
+    logMonthAgg,
+    logAllAgg,
+    wh9005Footprint,
+    recentSalesMonths,
+  ] = await Promise.all([
+    latestSalesMonth
+      ? dbGet(`
+          SELECT
+            SUM(CASE WHEN div_type = 'Sales' THEN 1 ELSE 0 END) as slips,
+            ROUND(SUM(CASE WHEN div_type IN ('Sales','Return') THEN net_sales_incl ELSE 0 END)) as net_sales_incl,
+            ROUND(SUM(CASE WHEN div_type IN ('Sales','Return') THEN items ELSE 0 END)) as items,
+            ROUND(SUM(CASE WHEN div_type IN ('Sales','Return') THEN (credit + bank + momo + vnpay + receivable) ELSE 0 END)) as cashless,
+            ROUND(SUM(CASE WHEN div_type IN ('Sales','Return') THEN (cash + credit + bank + momo + vnpay + receivable) ELSE 0 END)) as pay_total
+          FROM pos_receipts WHERE sales_month = ?
+        `, [latestSalesMonth])
+      : Promise.resolve(null),
+    dbGet(`
+      SELECT
+        COUNT(DISTINCT sales_month) as months,
+        SUM(CASE WHEN div_type = 'Sales' THEN 1 ELSE 0 END) as slips,
+        ROUND(SUM(CASE WHEN div_type IN ('Sales','Return') THEN net_sales_incl ELSE 0 END)) as net_sales_incl
+      FROM pos_receipts
+    `),
+    m9005
+      ? dbGet(`SELECT COUNT(*) as skus, ROUND(SUM(close_qty)) as qty, ROUND(SUM(close_cst)) as cost FROM erp_snapshots WHERE store_code = '9005' AND target_month = ? AND close_qty > 0`, [m9005])
+      : Promise.resolve(null),
+    m3001
+      ? dbGet(`SELECT COUNT(*) as skus, ROUND(SUM(close_qty)) as qty, ROUND(SUM(close_cst)) as cost FROM erp_snapshots WHERE store_code = '3001' AND target_month = ? AND close_qty > 0`, [m3001])
+      : Promise.resolve(null),
+    agingMonth
+      ? dbGet(`
+          SELECT ROUND(SUM(amt_7_12 + amt_13_24 + amt_25_36 + amt_gt36)) as over_6m_val,
+                 ROUND(SUM(close_cst)) as total_val
+          FROM stock_aging_snapshots WHERE report_month = ?
+        `, [agingMonth])
+      : Promise.resolve(null),
+    logMonth
+      ? dbGet(`
+          SELECT
+            SUM(CASE WHEN COALESCE(merged_into,'') = '' THEN 1 ELSE 0 END) as slips,
+            ROUND(SUM(fee_3pl)) as fee_3pl,
+            ROUND(SUM(delivery_cust_pay + install_cust_pay)) as cust_paid,
+            ROUND(SUM(net_sales_excl_tax)) as net_sales
+          FROM delivery_tracking WHERE sales_month = ?
+        `, [logMonth])
+      : Promise.resolve(null),
+    dbGet(`
+      SELECT
+        SUM(CASE WHEN COALESCE(merged_into,'') = '' THEN 1 ELSE 0 END) as slips,
+        ROUND(SUM(fee_3pl)) as fee_3pl,
+        ROUND(SUM(delivery_cust_pay + install_cust_pay)) as cust_paid
+      FROM delivery_tracking
+    `),
+    calcWarehouse9005Footprint(false).catch(() => null),
+    dbAll(`
+      SELECT sales_month,
+             SUM(CASE WHEN div_type = 'Sales' THEN 1 ELSE 0 END) as slips,
+             ROUND(SUM(CASE WHEN div_type IN ('Sales','Return') THEN net_sales_incl ELSE 0 END)) as net_sales_incl
+      FROM pos_receipts
+      GROUP BY sales_month
+      ORDER BY sales_month DESC
+      LIMIT 6
+    `),
+  ]);
+
+  const sSlips = num(salesMonthAgg?.slips);
+  const sRev = num(salesMonthAgg?.net_sales_incl);
+  const sItems = num(salesMonthAgg?.items);
+  const sPayTotal = num(salesMonthAgg?.pay_total);
+  const sCashless = num(salesMonthAgg?.cashless);
+
+  const lFee = num(logMonthAgg?.fee_3pl);
+  const lNet = num(logMonthAgg?.net_sales);
+
+  const payload = {
+    sales: {
+      latest_month: latestSalesMonth,
+      slips: sSlips,
+      net_sales_incl: sRev,
+      aov: sSlips > 0 ? Math.round(sRev / sSlips) : 0,
+      upt: sSlips > 0 ? Number((sItems / sSlips).toFixed(2)) : 0,
+      cashless_pct: sPayTotal > 0 ? Number(((sCashless / sPayTotal) * 100).toFixed(1)) : 0,
+      total_months: num(salesAllAgg?.months),
+      total_slips_all: num(salesAllAgg?.slips),
+      total_rev_all: num(salesAllAgg?.net_sales_incl),
+      ci_total: num(ciStats?.total),
+      ci_filled: num(ciStats?.filled),
+      recent_months: [...recentSalesMonths].reverse(),
+    },
+    operations: {
+      total_orders: num(orderStats?.total),
+      open_orders: num(orderStats?.open_count),
+      done_orders: num(orderStats?.done_count),
+      install_orders: num(orderStats?.install_count),
+      handovers_total: num(handoverStats?.total),
+      avg_csat: Number(handoverStats?.avg_csat || 0),
+      csat_count: num(handoverStats?.csat_count),
+      warranty_open: num(warrantyStats?.open_count),
+      warranty_total: num(warrantyStats?.total),
+      qc_defective_units: num(qcStats?.units),
+    },
+    warehouse: {
+      month_9005: m9005,
+      skus_9005: num(wh9005Agg?.skus),
+      qty_9005: num(wh9005Agg?.qty),
+      cost_9005: num(wh9005Agg?.cost),
+      footprint_m2: Number(wh9005Footprint?.total_area_m2 || 0),
+      capacity_m2: 300,
+      month_3001: m3001,
+      skus_3001: num(st3001Agg?.skus),
+      qty_3001: num(st3001Agg?.qty),
+      cost_3001: num(st3001Agg?.cost),
+      aging_month: agingMonth,
+      aging_over_6m_val: num(agingOver6m?.over_6m_val),
+      aging_total_val: num(agingOver6m?.total_val),
+    },
+    logistics: {
+      latest_month: logMonth,
+      month_slips: num(logMonthAgg?.slips),
+      month_fee_3pl: lFee,
+      month_cust_paid: num(logMonthAgg?.cust_paid),
+      month_net_sales: lNet,
+      fee_ratio_pct: lNet > 0 ? Number(((lFee / lNet) * 100).toFixed(1)) : 0,
+      total_slips_all: num(logAllAgg?.slips),
+      total_fee_all: num(logAllAgg?.fee_3pl),
+    },
+    allowance: {
+      latest_locked_month: allowanceLockRow?.month_ym || '',
+      locked_by: allowanceLockRow?.locked_by || '',
+      eligible_orders: num(allowanceOrderStats?.eligible_orders),
+      completed_installs: num(allowanceOrderStats?.completed_installs),
+      active_staff: num(staffKtvCount?.c),
+    },
+    products: {
+      total_skus: num(productStats?.total_skus),
+      selling_pos: num(productStats?.selling_pos),
+      manufactured: num(productStats?.manufactured),
+      total_pos: num(poStats?.total_pos),
+      open_pos: num(poStats?.open_pos),
+      po_total_value: num(poStats?.total_value),
+      suppliers_count: num(partnerStats?.c),
+      guides_count: num(guideStats?.c),
+    },
+  };
+
+  res.json(setServerCache('dashboard:hub_summary', payload, 45000));
+}));
+
 dashboardRouter.get('/api/dashboard', requirePerm('dashboard', 'view'), wrap(async (_req, res) => {
   const cached = getServerCache('dashboard:summary');
   if (cached) return res.json(cached);

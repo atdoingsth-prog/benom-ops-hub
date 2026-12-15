@@ -38,8 +38,8 @@ export default function LoginScreen({ onSuccess }: Props) {
             <button type="button" onClick={() => setLang('vi')} className={`px-2 py-0.5 rounded cursor-pointer ${lang === 'vi' ? 'bg-[#F8F4EC] text-[#3B281A]' : 'text-[#D6BCA5]'}`}>VI</button>
             <button type="button" onClick={() => setLang('en')} className={`px-2 py-0.5 rounded cursor-pointer ${lang === 'en' ? 'bg-[#F8F4EC] text-[#3B281A]' : 'text-[#D6BCA5]'}`}>EN</button>
           </div>
-          <div className="text-4xl font-bold tracking-tight">benom</div>
-          <div className="text-xs uppercase tracking-widest text-[#D6BCA5] mt-1">Operations Hub • Kohnan Việt Nam</div>
+          <div className="text-4xl font-bold tracking-tight">benom hub 2.0</div>
+          <div className="text-xs uppercase tracking-widest text-[#D6BCA5] mt-1">Kohnan Việt Nam</div>
         </div>
 
         <form onSubmit={handleSubmit} className="p-7 space-y-4">

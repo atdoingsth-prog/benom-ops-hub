@@ -6,6 +6,7 @@ import {
 import { apiDownload, apiGet, apiSend, apiUpload, AuthUser, canDo, fmtNum, fmtVnd, NavIntent } from '../api';
 import { useI18n } from '../i18n';
 import { ciLabel, FRICTION_TAG_MAP, OUTCOME_META } from '../constants/customerInsight';
+import SubModuleLauncher, { SubModuleHeaderBar } from '../components/SubModuleLauncher';
 import type { SalesPerfViewMode } from '../components/SalesPerformancePanel';
 import type { SharedSalesTimeframe } from '../components/SalesCustomerOverviewPanel';
 
@@ -147,7 +148,7 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
   const canEdit = canDo(user, 'sales', 'update');
   const canExport = canDo(user, 'sales', 'export');
 
-  const [subTab, setSubTab] = useState<'overview' | 'performance' | 'insight'>('overview');
+  const [subTab, setSubTab] = useState<'overview' | 'performance' | 'insight' | null>(null);
   const [sharedTf, setSharedTf] = useState<SharedSalesTimeframe | null>(null);
   const [showFramework, setShowFramework] = useState(false);
   const [perfInitialView, setPerfInitialView] = useState<SalesPerfViewMode | undefined>(undefined);
@@ -349,36 +350,80 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
     );
   };
 
+  const salesTiles = useMemo(() => [
+    {
+      id: 'overview',
+      labelVi: 'Tổng quan Khách hàng & Thanh toán',
+      labelEn: 'Customer & Payment Overview',
+      descVi: 'Khách hàng, Slips, AOV, UPT, hình thức thanh toán & khung giờ vàng',
+      descEn: 'Customers, Slips, AOV, UPT, payment mix & peak hours',
+      icon: BarChart3,
+      gradient: 'bg-gradient-to-br from-[#2C64B3] to-[#1A3B6E]',
+    },
+    {
+      id: 'performance',
+      labelVi: 'Phân tích Bán hàng, Giá & Lợi nhuận',
+      labelEn: 'Sales, Price & Margin Analytics',
+      descVi: 'So sánh giá bán, COGS, biên lợi nhuận, GMROI & Ma trận BCG đa kỳ',
+      descEn: 'Price, COGS, profit margin, GMROI & BCG Matrix across periods',
+      icon: TrendingUp,
+      gradient: 'bg-gradient-to-br from-[#2F6B4A] to-[#1C422D]',
+    },
+    {
+      id: 'insight',
+      labelVi: 'Customer Insight 5W+1H',
+      labelEn: 'Customer Insight 5W+1H',
+      descVi: 'Hành trình giao lắp, Pareto trở ngại & hàng đợi chăm sóc sau bán',
+      descEn: 'Post-delivery 5W+1H journey, friction Pareto & follow-up queue',
+      badge: data ? stats.total_tracked : undefined,
+      icon: Users,
+      gradient: 'bg-gradient-to-br from-[#C97B35] to-[#8F4F1B]',
+    },
+  ].filter(tile => canDo(user, `sales.${tile.id}`, 'view')), [user, data, stats.total_tracked]);
+
+  if (!subTab) {
+    return (
+      <SubModuleLauncher
+        title={t('Sales & Insight', 'Sales & Insight')}
+        subtitle={t(
+          'Chọn phân hệ con để xem phân tích khách hàng, lợi nhuận hoặc hồ sơ 5W+1H.',
+          'Choose a sub-module for customer analytics, margin intelligence, or 5W+1H insights.'
+        )}
+        tiles={salesTiles}
+        onSelect={(id) => setSubTab(id as any)}
+      />
+    );
+  }
+
   return (
-    <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-[#3B281A] flex items-center gap-2">
-            <Users className="w-6 h-6 text-[#224B85]" />
-            {t('Sales & Commercial Insight', 'Sales & Commercial Insight')}
-          </h1>
-          <p className="text-xs text-[#6e5543] mt-0.5">
-            {t(
-              'Phân tích Bán hàng, Giá bán & Lợi nhuận đa kỳ (Tuần/Tháng/Quý/Năm) cho 5 cấp quản lý và hành trình Customer Insight 5W+1H.',
-              'Multi-period Sales, Price & Margin Intelligence (Week/Month/Quarter/Year) for 5 executive roles plus 5W+1H Customer Insights.'
-            )}
-          </p>
-        </div>
-        {subTab === 'insight' && (
-          <div className="flex flex-wrap items-center gap-2">
+    <div className="space-y-4">
+      <SubModuleHeaderBar
+        moduleLabel={t('Sales & Insight', 'Sales & Insight')}
+        currentLabel={
+          subTab === 'overview'
+            ? t('Tổng quan Khách hàng & Thanh toán', 'Customer & Payment Overview')
+            : subTab === 'performance'
+              ? t('Phân tích Bán hàng, Giá & Lợi nhuận', 'Sales, Price & Margin Analytics')
+              : 'Customer Insight 5W+1H'
+        }
+        onBack={() => setSubTab(null)}
+        siblings={salesTiles.map(x => ({ id: x.id, label: lang === 'en' ? x.labelEn : x.labelVi }))}
+        activeId={subTab}
+        onSelectSibling={(id) => setSubTab(id as any)}
+        rightSlot={subTab === 'insight' ? (
+          <>
             {canCreate && (
               <button
                 type="button"
                 onClick={openOrderPicker}
-                className="px-3.5 py-2 rounded-xl bg-[#3B281A] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#563C28] cursor-pointer"
+                className="px-3 py-1.5 rounded-lg bg-[#3B281A] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#563C28] cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" /> {t('Ghi nhận đơn đã giao', 'Log From Orders')}
               </button>
             )}
             {canExport && (
               <>
-                <label className="px-3 py-2 rounded-xl bg-[#224B85] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#1a3a68] cursor-pointer">
+                <label className="px-3 py-1.5 rounded-lg bg-[#224B85] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#1a3a68] cursor-pointer">
                   <UploadCloud className="w-3.5 h-3.5" />
                   {importing ? t('Đang nạp...', 'Importing...') : t('Nạp CSV 5W+1H', 'Import 5W+1H CSV')}
                   <input type="file" accept=".csv" className="hidden" onChange={handleImportCsv} />
@@ -387,41 +432,16 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
                   type="button"
                   disabled={exporting}
                   onClick={handleExport}
-                  className="px-3 py-2 rounded-xl bg-[#234E36] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#1b3d2a] cursor-pointer disabled:opacity-60"
+                  className="px-3 py-1.5 rounded-lg bg-[#234E36] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#1b3d2a] cursor-pointer disabled:opacity-60"
                 >
                   <Download className="w-3.5 h-3.5" />
                   {exporting ? t('Đang xuất...', 'Exporting...') : t('Xuất Excel', 'Export Excel')}
                 </button>
               </>
             )}
-          </div>
-        )}
-      </div>
-
-      {/* Sub-Tabs (3 clean top-level workspaces) */}
-      <div className="inline-flex flex-wrap rounded-xl bg-white border border-[#E6DDD1] p-1 gap-1">
-        {[
-          { id: 'overview', icon: BarChart3, label: t('Tổng quan Khách hàng & Thanh toán', 'Customer & Payment Overview') },
-          { id: 'performance', icon: TrendingUp, label: t('Phân tích Bán hàng, Giá & Lợi nhuận', 'Sales, Price & Margin Analytics') },
-          { id: 'insight', icon: Users, label: `${t('Customer Insight 5W+1H', 'Customer Insight 5W+1H')}${data ? ` (${stats.total_tracked})` : ''}` },
-        ].map(tb => {
-          const Icon = tb.icon;
-          const active = subTab === tb.id;
-          return (
-            <button
-              key={tb.id}
-              type="button"
-              onClick={() => setSubTab(tb.id as any)}
-              className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                active ? 'bg-[#3B281A] text-white' : 'text-[#3B281A] hover:bg-[#F8F4EC]'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              {tb.label}
-            </button>
-          );
-        })}
-      </div>
+          </>
+        ) : undefined}
+      />
 
       {/* Tab 0: Customer, Orders, Revenue, Payment & Category Overview */}
       {subTab === 'overview' && (

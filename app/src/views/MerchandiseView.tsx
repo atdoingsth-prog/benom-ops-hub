@@ -2,6 +2,7 @@ import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { ArrowUpRight, BookOpen, Building2, PackagePlus, ShoppingBag, Warehouse } from 'lucide-react';
 import { AuthUser, canDo, NavIntent, PrintDoc } from '../api';
 import { useI18n } from '../i18n';
+import SubModuleLauncher, { SubModuleHeaderBar } from '../components/SubModuleLauncher';
 import type { PoPrefillPayload } from '../components/PurchaseOrderFormModal';
 import type { PurchaseSeason } from '../components/SupplierOrderModal';
 
@@ -34,16 +35,17 @@ export default function MerchandiseView({
   navIntent,
   onConsumeIntent,
 }: Props) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const canEdit = canDo(user, 'merchandise', 'create') || canDo(user, 'merchandise', 'update');
 
-  const [subTab, setSubTabState] = useState<'planning' | 'orders' | 'suppliers'>(() => {
-    const saved = localStorage.getItem('benom_merch_subtab');
-    return saved === 'orders' || saved === 'suppliers' ? saved : 'planning';
+  const [subTab, setSubTabState] = useState<'planning' | 'orders' | 'suppliers' | null>(() => {
+    if (navIntent?.subTab === 'orders' || navIntent?.subTab === 'po' || navIntent?.openPoId || navIntent?.prefillNewPo) return 'orders';
+    if (navIntent?.subTab === 'suppliers') return 'suppliers';
+    if (navIntent?.subTab === 'planning' || navIntent?.openSupplierModal) return 'planning';
+    return null;
   });
-  const setSubTab = (v: 'planning' | 'orders' | 'suppliers') => {
+  const setSubTab = (v: 'planning' | 'orders' | 'suppliers' | null) => {
     setSubTabState(v);
-    localStorage.setItem('benom_merch_subtab', v);
   };
 
   const [season, setSeason] = useState<PurchaseSeason>(getDefaultSeason);
@@ -78,87 +80,82 @@ export default function MerchandiseView({
     }
   }, [navIntent?.nonce]);
 
+  const merchTiles = [
+    {
+      id: 'orders',
+      labelVi: 'Đơn Đặt Hàng (PO)',
+      labelEn: 'Purchase Orders (PO)',
+      descVi: 'Tạo, duyệt PO, theo dõi đặt cọc/thanh toán & tạo phiếu NK 9005',
+      descEn: 'Create & track supplier POs, deposits & DC 9005 inbound slips',
+      icon: ShoppingBag,
+      gradient: 'bg-gradient-to-br from-[#7B4B94] to-[#4E2C61]',
+    },
+    {
+      id: 'suppliers',
+      labelVi: 'Hồ sơ Nhà Cung Cấp',
+      labelEn: 'Supplier Directory',
+      descVi: 'Danh bạ 26+ NCC chuẩn hóa: pháp lý, MST, ngân hàng & điều khoản',
+      descEn: 'Standardized supplier master: legal, tax code, banking & terms',
+      icon: Building2,
+      gradient: 'bg-gradient-to-br from-[#2C64B3] to-[#1A3B6E]',
+    },
+    {
+      id: 'planning',
+      labelVi: 'Tồn An Toàn & Đề Xuất',
+      labelEn: 'Safety Stock & Planning',
+      descVi: 'Hoạch định định mức tồn 3001 + 9005 & gợi ý đặt hàng theo mùa',
+      descEn: 'Safety stock planning (3001 + 9005) & seasonal order suggestions',
+      icon: PackagePlus,
+      gradient: 'bg-gradient-to-br from-[#2F6B4A] to-[#1C422D]',
+    },
+  ].filter(tile => canDo(user, `merchandise.${tile.id}`, 'view'));
+
+  if (!subTab) {
+    return (
+      <SubModuleLauncher
+        title={t('Đặt hàng & Nhà cung cấp (PO)', 'Merchandise & Purchasing')}
+        subtitle={t(
+          'Chọn phân hệ con để quản lý đơn đặt hàng PO, hồ sơ NCC hoặc hoạch định tồn an toàn.',
+          'Select a workspace for Purchase Orders, Suppliers, or Safety Stock planning.'
+        )}
+        tiles={merchTiles}
+        onSelect={(id) => setSubTab(id as any)}
+      />
+    );
+  }
+
   return (
-    <div className="space-y-5">
-      {/* SOD Header: Product Team — Merchandise Senior */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-bold text-[#3B281A]">
-              {t('Đặt Hàng & Thu Mua (Merchandise)', 'Merchandise & Purchasing')}
-            </h1>
-            <span className="px-2.5 py-0.5 rounded-full bg-[#EFE7DC] text-[#3B281A] border border-[#D6BCA5] text-[10px] font-bold uppercase tracking-wide">
-              Product Team • Merchandise Senior
-            </span>
-          </div>
-          <p className="text-xs text-[#6e5543] mt-0.5">
-            {t(
-              'Hoạch định tồn kho an toàn (3001 + 9005), đặt hàng Nhà Cung Cấp (PO), theo dõi công nợ cọc/thanh toán & tạo phiếu Nhập Kho 9005.',
-              'Safety stock planning (3001 + 9005), supplier Purchase Orders (PO), deposit/balance tracking & direct 9005 inbound NK slips.'
-            )}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
-          <div className="flex bg-[#EFE7DC] p-1 rounded-lg gap-0.5">
+    <div className="space-y-4">
+      <SubModuleHeaderBar
+        moduleLabel={t('Đặt hàng (PO)', 'Merchandise')}
+        currentLabel={merchTiles.find(x => x.id === subTab)?.[lang === 'en' ? 'labelEn' : 'labelVi'] || subTab}
+        onBack={() => setSubTab(null)}
+        siblings={merchTiles.map(x => ({ id: x.id, label: lang === 'en' ? x.labelEn : x.labelVi }))}
+        activeId={subTab}
+        onSelectSibling={(id) => setSubTab(id as any)}
+        rightSlot={onNavigate ? (
+          <>
             <button
               type="button"
-              onClick={() => setSubTab('planning')}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                subTab === 'planning' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'
-              }`}
+              onClick={() => onNavigate('warehouse', { subTab: 'slips' })}
+              className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-[#3B281A] text-xs font-semibold hover:bg-[#FAF7F2] inline-flex items-center gap-1 cursor-pointer"
             >
-              <PackagePlus className="w-3.5 h-3.5" />
-              {t('Tồn An Toàn & Đề Xuất', 'Safety Stock & Planning')}
+              <Warehouse className="w-3.5 h-3.5 text-[#224B85]" />
+              {t('Kho 9005 (NK)', 'WH 9005')}
+              <ArrowUpRight className="w-3 h-3 opacity-60" />
             </button>
             <button
               type="button"
-              onClick={() => setSubTab('orders')}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                subTab === 'orders' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'
-              }`}
+              onClick={() => onNavigate('master')}
+              className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-[#3B281A] text-xs font-semibold hover:bg-[#FAF7F2] inline-flex items-center gap-1 cursor-pointer"
             >
-              <ShoppingBag className="w-3.5 h-3.5" />
-              {t('Đơn Đặt Hàng (PO)', 'Purchase Orders (PO)')}
+              <BookOpen className="w-3.5 h-3.5 text-[#234E36]" />
+              {t('Master SKU', 'Master SKU')}
+              <ArrowUpRight className="w-3 h-3 opacity-60" />
             </button>
-            <button
-              type="button"
-              onClick={() => setSubTab('suppliers')}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                subTab === 'suppliers' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'
-              }`}
-            >
-              <Building2 className="w-3.5 h-3.5" />
-              {t('Nhà Cung Cấp (NCC)', 'Suppliers')}
-            </button>
-          </div>
-
-          {onNavigate && (
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => onNavigate('warehouse', { subTab: 'slips' })}
-                className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-[#3B281A] text-[11px] font-semibold hover:bg-[#FAF7F2] inline-flex items-center gap-1 cursor-pointer"
-                title={t('Mở phân hệ Kho 9005 (NK/XK)', 'Open Warehouse 9005 Slips')}
-              >
-                <Warehouse className="w-3.5 h-3.5 text-[#224B85]" />
-                {t('Kho 9005 (NK)', 'WH 9005')}
-                <ArrowUpRight className="w-3 h-3 opacity-60" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('master')}
-                className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-[#3B281A] text-[11px] font-semibold hover:bg-[#FAF7F2] inline-flex items-center gap-1 cursor-pointer"
-                title={t('Mở Master SKU & Nhà Cung Cấp', 'Open Master SKU & Suppliers')}
-              >
-                <BookOpen className="w-3.5 h-3.5 text-[#234E36]" />
-                {t('Master SKU & NCC', 'Master & NCC')}
-                <ArrowUpRight className="w-3 h-3 opacity-60" />
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
+          </>
+        ) : undefined}
+      />
 
       {/* Sub-tab 1: Safety Stock & Reorder Suggestions */}
       {subTab === 'planning' && (

@@ -1,633 +1,437 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  AlertTriangle, ArrowRightLeft, BarChart3, CheckCircle2, Flame,
-  PackagePlus, ShieldAlert, ShoppingBag, Star, Store, TrendingUp, Truck, Warehouse
+  ArrowUpRight, BarChart3, BookOpen, Calculator, Clock, CreditCard,
+  LayoutDashboard, Lock, Package, RefreshCw, ShieldCheck, ShoppingBag,
+  Star, Truck, Users, Warehouse,
 } from 'lucide-react';
-import {
-  Bar, BarChart, CartesianGrid, Cell, ComposedChart, Legend, Line,
-  ResponsiveContainer, Tooltip, XAxis, YAxis
-} from 'recharts';
-import { apiGet, AuthUser, canDo, fmtMonth, fmtNum, fmtVnd, NavIntent } from '../api';
+import { apiGet, AuthUser, canDo, fmtNum, fmtVnd, NavIntent } from '../api';
 import { useI18n } from '../i18n';
 
 interface Props {
   user: AuthUser;
   onToast: (msg: string, tone?: 'ok' | 'err') => void;
-  onNavigate: (tab: string, intent?: NavIntent) => void;
+  onNavigate?: (tab: string, intent?: NavIntent) => void;
+}
+
+function fmtShortVnd(v: number): string {
+  const abs = Math.abs(v);
+  if (abs >= 1_000_000_000) return `${(v / 1_000_000_000).toFixed(2)}B`;
+  if (abs >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
+  if (abs >= 1_000) return `${Math.round(v / 1_000)}k`;
+  return String(Math.round(v));
 }
 
 export default function DashboardView({ user, onToast, onNavigate }: Props) {
-  const { t, pName } = useI18n();
-  const canOpenWarehouse = canDo(user, 'warehouse', 'view');
-  const canUploadErp = canDo(user, 'warehouse', 'approve');
-  const canOpenMerchandise = canDo(user, 'merchandise', 'view');
-  const canOpenSales = canDo(user, 'sales', 'view');
+  const { t } = useI18n();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
-  const [sup3001Metric, setSup3001Metric] = useState<'cost_m' | 'qty'>('cost_m');
-
-  const load = async () => {
+  const load = async (force = false) => {
     setLoading(true);
     try {
-      setData(await apiGet('/api/dashboard', { cacheMs: 30000 }));
-    } catch (e: any) {
-      onToast(e.message, 'err');
+      const res = await apiGet('/api/dashboard/hub-summary', { force, cacheMs: 30000 });
+      setData(res);
+    } catch (err: any) {
+      onToast(err.message, 'err');
     } finally {
       setLoading(false);
     }
   };
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const openWh9005Stock = (supplier = 'ALL') => {
-    onNavigate('warehouse', { subTab: 'wh9005', wh9005Sub: 'stock', selectedSupplier: supplier });
+  const jump = (tab: string, intent?: NavIntent) => {
+    onNavigate?.(tab, intent);
   };
 
-  const openStore3001Stock = (supplier = 'ALL') => {
-    onNavigate('warehouse', { subTab: 'store3001', store3001Sub: 'stock', selectedSupplier: supplier });
-  };
-
-  const trendChart = useMemo(() => (data?.store3001Trend || []).map((r: any) => ({
-    month: fmtMonth(r.target_month),
-    salesM: Number((r.sales_amt / 1e6).toFixed(1)),
-    inv3001M: Number((r.close_cst / 1e6).toFixed(1)),
-    inv9005M: Number(((r.close_cst_9005 || 0) / 1e6).toFixed(1)),
-    invTotalM: Number((((r.close_cst || 0) + (r.close_cst_9005 || 0)) / 1e6).toFixed(1)),
-    gp: r.gp_pct,
-  })), [data?.store3001Trend]);
-
-  const wh9005Suppliers: any[] = data?.wh9005?.suppliers || [];
-  const wh3001Suppliers: any[] = data?.wh3001?.suppliers || [];
-
-  const sup9005Chart = useMemo(() => wh9005Suppliers.slice(0, 8).map((s: any) => ({
-    fullSupplier: s.supplier,
-    name: s.supplier.length > 16 ? s.supplier.slice(0, 16) + '…' : s.supplier,
-    area: s.area_m2,
-    qty: s.qty,
-    skuCount: s.sku_count || 0,
-    sharePct: s.share_pct || 0,
-  })), [wh9005Suppliers]);
-
-  const sup3001Chart = useMemo(() => {
-    const sorted = [...wh3001Suppliers].sort((a, b) => (Number(b[sup3001Metric]) || 0) - (Number(a[sup3001Metric]) || 0));
-    return sorted.slice(0, 8).map((s: any) => ({
-      fullSupplier: s.supplier,
-      name: s.supplier.length > 16 ? s.supplier.slice(0, 16) + '…' : s.supplier,
-      val: sup3001Metric === 'cost_m' ? s.cost_m : s.qty,
-      costM: s.cost_m,
-      cost: s.cost,
-      qty: s.qty,
-      skuCount: s.sku_count || 0,
-      sharePct: s.share_pct || 0,
-    }));
-  }, [wh3001Suppliers, sup3001Metric]);
-
-  if (loading || !data) {
-    return <div className="p-8 text-center text-[#6e5543] text-sm">{t('Đang tải dữ liệu vận hành benom...', 'Loading benom operations data...')}</div>;
+  if (loading && !data) {
+    return (
+      <div className="p-12 text-center text-sm text-[#7A6656]">
+        {t('Đang tổng hợp bảng điều hành 6 phân hệ...', 'Loading 6-pillar executive dashboard...')}
+      </div>
+    );
   }
 
-  const { orderStats, tracking3plStats, wh9005, wh3001, negativeStock, replenishAlerts, slowMovingTotal, bestSellersTotal, ticketStats, qcStats, csatStats } = data;
-  const t3 = tracking3plStats || {
-    slip_count: orderStats.total_orders,
-    total_3pl_cost: orderStats.total_3pl_cost,
-    total_cust_fee: orderStats.total_cust_fee,
-    fee_to_sales_pct: 0,
-    freeship_count: orderStats.promo_free_orders,
-  };
-  const otifPct = orderStats.total_orders > 0 ? Math.round((orderStats.done_orders / orderStats.total_orders) * 100) : 0;
-  const isOverCap = wh9005.total_area_m2 >= 285;
-  const bestSummary = bestSellersTotal || { count: 0, total_qty: 0, total_sales_amt: 0 };
-  const slowSummary = slowMovingTotal || { count: 0, total_cost: 0 };
+  const s = data?.sales || {};
+  const o = data?.operations || {};
+  const w = data?.warehouse || {};
+  const l = data?.logistics || {};
+  const a = data?.allowance || {};
+  const p = data?.products || {};
+
+  const recentMonths = s.recent_months || [];
+  const maxMonthRev = Math.max(1, ...recentMonths.map((m: any) => Number(m.net_sales_incl || 0)));
+  const agingOver6mPct = w.aging_total_val > 0 ? Number(((w.aging_over_6m_val / w.aging_total_val) * 100).toFixed(1)) : 0;
+  const whUtilPct = w.capacity_m2 > 0 ? Math.min(100, Math.round((w.footprint_m2 / w.capacity_m2) * 100)) : 0;
 
   return (
     <div className="space-y-6">
-      {/* Page Title */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-[#3B281A]">{t('Tổng Quan Vận Hành benom', 'benom Operations Dashboard')}</h1>
+          <h1 className="text-2xl font-extrabold text-[#3B281A] flex items-center gap-2">
+            <LayoutDashboard className="w-6 h-6 text-[#234E36]" />
+            {t('Tổng quan Điều hành — benom hub 2.0', 'Executive Overview — benom hub 2.0')}
+          </h1>
           <p className="text-xs text-[#6e5543] mt-0.5">
-            {t(`Dữ liệu thực tế ERP 3001 (${fmtMonth(data.latest3001)}) • Kho 9005 Toàn Nhất (${fmtMonth(wh9005.target_month)}) • Điều phối & Hậu mãi`, `Live ERP Store 3001 (${fmtMonth(data.latest3001)}) • DC 9005 (${fmtMonth(wh9005.target_month)}) • Dispatch & After-sales`)}
+            {t(
+              'Toàn cảnh 6 trụ cột: Sales · Operations · Warehouse · Logistics · Allowance · Products — bấm vào từng nút để đi thẳng vào phân hệ chi tiết.',
+              'Live 6-pillar overview: Sales · Operations · Warehouse · Logistics · Allowance · Products — click any link to jump directly into its module.'
+            )}
           </p>
         </div>
-        {canOpenWarehouse && (
-          <button
-            onClick={() => onNavigate('warehouse', { subTab: canUploadErp ? 'erp' : 'wh9005' })}
-            className="self-start sm:self-auto px-3.5 py-2 rounded-lg bg-[#3B281A] text-[#F8F4EC] text-xs font-semibold hover:bg-[#563C28] cursor-pointer"
-          >
-            {canUploadErp ? t('+ Nạp file ERP CSV / Toàn Nhất mới', '+ Import ERP CSV / Warehouse Slips') : t('Mở Kho Vận & ERP', 'Open Warehouse & ERP')}
-          </button>
-        )}
-      </div>
-
-      {/* KPI Grid (clickable quick-navigation cards) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <button
           type="button"
-          onClick={() => onNavigate('orders', { subTab: 'orders' })}
-          title={t('Số liệu từ module Điều Phối (đơn điều phối 2025–2026)', 'Source: Dispatch orders register (2025–2026)')}
-          className="text-left bg-white rounded-xl p-4 border border-[#E6DDD1] shadow-xs hover:border-[#3B281A]/40 transition-colors cursor-pointer"
+          onClick={() => load(true)}
+          disabled={loading}
+          className="px-3 py-1.5 rounded-lg bg-white border border-[#DCCBB6] text-xs font-semibold text-[#3B281A] inline-flex items-center gap-1.5 hover:bg-[#FBF7F0] cursor-pointer disabled:opacity-60"
         >
-          <div className="flex items-center justify-between text-xs text-[#6e5543] font-medium">
-            <span>{t('Đơn Điều Phối & Lắp', 'Dispatch & Install Orders')}</span>
-            <Truck className="w-4 h-4 text-[#224B85]" />
-          </div>
-          <div className="text-2xl font-bold text-[#3B281A] mt-2">{fmtNum(orderStats.total_orders)}</div>
-          <div className="text-[11px] text-[#234E36] mt-1 font-medium">
-            {t('Hoàn tất:', 'Done:')} {otifPct}% • {t('Có lắp đặt:', 'Install:')} {orderStats.install_orders}
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('delivery3pl', { subTab: 'report', delivery3plMonth: 'ALL' })}
-          title={t('Đồng bộ trực tiếp với Báo cáo Theo dõi 3PL (Tất cả hóa đơn POS 2026)', 'Synced directly with 3PL Delivery Tracking Report (All 2026 POS slips)')}
-          className="text-left bg-white rounded-xl p-4 border border-[#E6DDD1] shadow-xs hover:border-[#3B281A]/40 transition-colors cursor-pointer"
-        >
-          <div className="flex items-center justify-between text-xs text-[#6e5543] font-medium">
-            <span>{t('Chi Phí Ship 3PL (POS)', '3PL Shipping Cost (POS)')}</span>
-            <TrendingUp className="w-4 h-4 text-[#3B281A]" />
-          </div>
-          <div className="text-2xl font-bold text-[#3B281A] mt-2">{fmtVnd(t3.total_3pl_cost)}</div>
-          <div className="text-[11px] text-[#6e5543] mt-1">
-            {t('Khách đóng:', 'Cust. Paid:')} {fmtVnd(t3.total_cust_fee)} • {fmtNum(t3.slip_count)} {t('đơn POS', 'POS slips')}
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('warehouse', { subTab: 'wh9005', wh9005Sub: 'stock' })}
-          className={`text-left bg-white rounded-xl p-4 border shadow-xs hover:border-[#3B281A]/40 transition-colors cursor-pointer ${isOverCap ? 'border-[#9A2B26]' : 'border-[#E6DDD1]'}`}
-        >
-          <div className="flex items-center justify-between text-xs text-[#6e5543] font-medium">
-            <span>{t('Diện Tích Kho 9005', 'DC 9005 Footprint')}</span>
-            <Warehouse className={`w-4 h-4 ${isOverCap ? 'text-[#9A2B26]' : 'text-[#234E36]'}`} />
-          </div>
-          <div className="text-2xl font-bold text-[#3B281A] mt-2">
-            {wh9005.total_area_m2} <span className="text-sm font-normal text-[#6e5543]">/ 300 m²</span>
-          </div>
-          <div className="w-full h-2 bg-[#F8F4EC] rounded-full overflow-hidden mt-2">
-            <div
-              className={`h-full rounded-full ${wh9005.utilization_pct >= 95 ? 'bg-[#9A2B26]' : wh9005.utilization_pct >= 85 ? 'bg-amber-600' : 'bg-[#234E36]'}`}
-              style={{ width: `${Math.min(100, wh9005.utilization_pct)}%` }}
-            />
-          </div>
-          <div className="text-[11px] text-[#6e5543] mt-1">
-            {wh9005.utilization_pct}% {t('trần HĐ 019-2026', 'of 300m² cap')} • {fmtNum(wh9005.total_qty)} {t('sp', 'pcs')} ({wh9005.sku_count} SKU)
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('warranty', { subTab: 'warranty' })}
-          className="text-left bg-white rounded-xl p-4 border border-[#E6DDD1] shadow-xs hover:border-[#3B281A]/40 transition-colors cursor-pointer"
-        >
-          <div className="flex items-center justify-between text-xs text-[#6e5543] font-medium">
-            <span>{t('CSAT & Hậu Mãi', 'CSAT & After-sales')}</span>
-            <Star className="w-4 h-4 text-amber-500" />
-          </div>
-          <div className="text-2xl font-bold text-[#3B281A] mt-2">
-            {csatStats.avg_rating ? `${csatStats.avg_rating} ★` : t('Chưa có', 'N/A')}
-          </div>
-          <div className="text-[11px] text-[#9A2B26] mt-1 font-medium">
-            {t('BH đang mở:', 'Open Tickets:')} {ticketStats.open_count} • QC: {qcStats.units} {t('cái', 'pcs')} ({qcStats.skus} SKU)
-          </div>
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          {t('Làm mới', 'Refresh')}
         </button>
       </div>
 
-      {/* Sales & Stacked Ending Inventory Trend Chart (Store 3001 + WH 9005) */}
-      <div className="bg-white rounded-xl p-5 border border-[#E6DDD1]">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
-          <div>
-            <h2 className="font-bold text-[#3B281A] text-sm">
-              {t('Doanh Số & Giá Trị Tồn Kho 3001 + 9005 (Triệu VND)', 'Sales & Stacked Ending Inventory 3001 + 9005 (M VND)')}
-            </h2>
-            <p className="text-[11px] text-[#6e5543]">
-              {t('Theo dữ liệu ERP InventoryPLU (Tồn Kho 9005 chồng trên Tồn Store 3001 + Đường Doanh số Store 3001)', 'Source: ERP InventoryPLU Snapshots (WH 9005 stacked on Store 3001 + Store 3001 Sales Line)')}
-            </p>
-          </div>
-          <div className="text-xs text-[#6e5543] flex flex-wrap items-center gap-3">
-            {wh3001 && (
-              <span>
-                Store 3001: <strong className="text-[#234E36]">{fmtNum(wh3001.total_qty)} {t('sp', 'pcs')}</strong> • <strong className="text-[#3B281A]">{fmtVnd(wh3001.total_cost)}</strong>
+      {/* 6 Executive Pillars Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-5">
+        {/* 1. SALES PILLAR */}
+        <section className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-2xl p-5 shadow-sm flex flex-col justify-between gap-4">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#2C64B3] to-[#1A3B6E] text-white flex items-center justify-center shadow-sm">
+                  <Users className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-extrabold text-[#3B281A]">Sales</h2>
+                  <div className="text-[11px] text-[#7A6656]">
+                    {t('Kỳ POS mới nhất:', 'Latest POS month:')} <b>{s.latest_month || '—'}</b>
+                  </div>
+                </div>
+              </div>
+              <span className="px-2 py-0.5 rounded-full bg-blue-50 text-[#224B85] border border-blue-200 text-[10px] font-bold">
+                {s.total_months || 0} {t('tháng', 'mo')}
               </span>
-            )}
-            {wh9005 && (
-              <span>
-                {t('Kho 9005:', 'WH 9005:')} <strong className="text-[#224B85]">{fmtNum(wh9005.total_qty)} {t('sp', 'pcs')}</strong> • <strong className="text-[#224B85]">{fmtVnd(wh9005.total_cost)}</strong>
-              </span>
-            )}
-          </div>
-        </div>
-        <div className="h-64">
-          <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={trendChart}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#EFE7DC" />
-              <XAxis dataKey="month" tick={{ fontSize: 10, fill: '#6e5543' }} interval={0} angle={-20} textAnchor="end" height={42} />
-              <YAxis tick={{ fontSize: 11, fill: '#6e5543' }} />
-              <Tooltip
-                content={({ active, payload, label }) => {
-                  if (!active || !payload?.length) return null;
-                  const p = payload[0].payload;
-                  return (
-                    <div className="bg-white border border-[#D6BCA5] rounded-lg px-3 py-2 shadow-md text-xs space-y-0.5">
-                      <div className="font-bold text-[#3B281A]">{label}</div>
-                      <div className="text-[#3B281A]">
-                        {t('Doanh số 3001:', '3001 Sales:')} <strong>{fmtNum(p.salesM)}M</strong>
-                      </div>
-                      <div className="text-[#8a6547]">
-                        {t('Tồn Store 3001:', 'Store 3001 Inv:')} <strong>{fmtNum(p.inv3001M)}M</strong>
-                      </div>
-                      <div className="text-[#224B85]">
-                        {t('Tồn Kho 9005:', 'WH 9005 Inv:')} <strong>{fmtNum(p.inv9005M)}M</strong>
-                      </div>
-                      <div className="border-t border-[#EFE7DC] pt-0.5 font-bold text-[#234E36]">
-                        {t('Tổng tồn (3001 + 9005):', 'Total Inv (3001 + 9005):')} {fmtNum(p.invTotalM)}M
-                      </div>
-                    </div>
-                  );
-                }}
-              />
-              <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Bar dataKey="inv3001M" stackId="inv" name={t('Tồn Store 3001 (tr đ)', 'Store 3001 Inv (M VND)')} fill="#D6BCA5" />
-              <Bar dataKey="inv9005M" stackId="inv" name={t('Tồn Kho 9005 (tr đ)', 'WH 9005 Inv (M VND)')} fill="#224B85" radius={[4, 4, 0, 0]} />
-              <Line type="monotone" dataKey="salesM" name={t('Doanh số tháng (tr đ)', 'Monthly Sales (M VND)')} stroke="#3B281A" strokeWidth={2.5} dot={{ r: 3 }} />
-            </ComposedChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
-
-      {/* Side-by-side Supplier Distribution Charts: Kho 9005 & Store 3001 */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        {/* Kho 9005 Supplier Breakdown */}
-        <div className="bg-white rounded-xl p-5 border border-[#E6DDD1] flex flex-col">
-          <div className="flex items-start justify-between gap-2 mb-1">
-            <div>
-              <h2 className="font-bold text-[#3B281A] text-sm flex items-center gap-1.5">
-                <Warehouse className="w-4 h-4 text-[#224B85]" />
-                {t('Kho 9005 — Phân Bổ Diện Tích Theo NCC (m²)', 'Warehouse 9005 — Area Allocation by Supplier (m²)')}
-              </h2>
-              <p className="text-[11px] text-[#6e5543]">
-                {t('Nhấn cột hoặc tên NCC để mở bảng tồn chi tiết từng Barcode bên Kho Vận', 'Click any bar or supplier pill to open barcode details in Warehouse')}
-              </p>
             </div>
-          </div>
-          <div className="h-60 mt-2">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={sup9005Chart} layout="vertical" margin={{ left: 4, right: 16 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#EFE7DC" />
-                <XAxis type="number" tick={{ fontSize: 11, fill: '#6e5543' }} />
-                <YAxis dataKey="name" type="category" width={108} tick={{ fontSize: 10, fill: '#3B281A' }} />
-                <Tooltip
-                  content={({ active, payload }) => {
-                    if (!active || !payload?.length) return null;
-                    const p = payload[0].payload;
-                    return (
-                      <div className="bg-white border border-[#D6BCA5] rounded-lg px-3 py-2 shadow-md text-xs">
-                        <div className="font-bold text-[#3B281A]">{p.fullSupplier}</div>
-                        <div className="text-[#224B85] font-semibold mt-0.5">
-                          {t('Diện tích:', 'Area:')} {p.area} m² ({p.sharePct}%)
-                        </div>
-                        <div className="text-[#6e5543]">
-                          {t('Tồn 9005:', 'WH 9005 Stock:')} <strong>{fmtNum(p.qty)}</strong> {t('sp', 'pcs')} • <strong>{p.skuCount}</strong> SKU
-                        </div>
-                        <div className="text-[10px] text-[#234E36] mt-1 font-medium">
-                          ▸ {t('Nhấn để mở chi tiết trong Kho 9005', 'Click to open details in WH 9005')}
-                        </div>
-                      </div>
-                    );
-                  }}
-                />
-                <Bar
-                  dataKey="area"
-                  radius={[0, 4, 4, 0]}
-                  cursor="pointer"
-                  onClick={(entry: any) => {
-                    if (entry?.fullSupplier) openWh9005Stock(entry.fullSupplier);
-                  }}
-                >
-                  {sup9005Chart.map((entry: any) => (
-                    <Cell key={entry.fullSupplier} fill="#224B85" />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
 
-          <div className="mt-3 pt-2.5 border-t border-[#EFE7DC] flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
-            {wh9005Suppliers.map((s: any) => (
-              <button
-                key={s.supplier}
-                onClick={() => openWh9005Stock(s.supplier)}
-                className="px-2 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer border bg-[#FAF7F2] text-[#3B281A] border-[#E6DDD1] hover:border-[#224B85] hover:bg-[#F3ECE2]"
-                title={`${s.supplier}: ${s.area_m2} m² • ${fmtNum(s.qty)} ${t('sp', 'pcs')} • ${s.sku_count} SKU`}
-              >
-                {s.supplier} <span className="text-[#6e5543]">({s.area_m2}m² · {s.sku_count})</span>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Store 3001 Supplier Breakdown */}
-        <div className="bg-white rounded-xl p-5 border border-[#E6DDD1] flex flex-col">
-          <div className="flex items-start justify-between gap-2 mb-1">
-            <div>
-              <h2 className="font-bold text-[#3B281A] text-sm flex items-center gap-1.5">
-                <Store className="w-4 h-4 text-[#234E36]" />
-                {t(`Store 3001 — Phân Bổ Tồn Kho Theo NCC (${sup3001Metric === 'cost_m' ? 'Triệu VND' : 'SL tồn'})`, `Store 3001 — Inventory by Supplier (${sup3001Metric === 'cost_m' ? 'M VND' : 'Qty'})`)}
-              </h2>
-              <p className="text-[11px] text-[#6e5543]">
-                {t('Nhấn cột hoặc tên NCC để mở bảng tồn chi tiết từng Barcode bên Kho Vận', 'Click any bar or supplier pill to open barcode details in Warehouse')}
-              </p>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <div className="inline-flex rounded-md border border-[#E6DDD1] bg-[#FAF7F2] p-0.5 text-[10px]">
-                <button
-                  onClick={() => setSup3001Metric('cost_m')}
-                  className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${sup3001Metric === 'cost_m' ? 'bg-[#234E36] text-white' : 'text-[#6e5543]'}`}
-                >
-                  {t('Vốn (Tr đ)', 'Cost (M VND)')}
-                </button>
-                <button
-                  onClick={() => setSup3001Metric('qty')}
-                  className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${sup3001Metric === 'qty' ? 'bg-[#234E36] text-white' : 'text-[#6e5543]'}`}
-                >
-                  {t('SL tồn', 'Qty (Stock)')}
-                </button>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="bg-[#FBF7F0] rounded-xl p-3 border border-[#EFE6D8]">
+                <div className="text-[10px] font-semibold text-[#7A6656]">{t('Doanh thu kỳ mới', 'Latest Revenue')}</div>
+                <div className="text-lg font-extrabold text-[#234E36] mt-0.5">{fmtShortVnd(s.net_sales_incl || 0)}</div>
+                <div className="text-[10px] text-[#7A6656]">{fmtNum(s.slips || 0)} {t('bill bán', 'slips')}</div>
+              </div>
+              <div className="bg-[#FBF7F0] rounded-xl p-3 border border-[#EFE6D8]">
+                <div className="text-[10px] font-semibold text-[#7A6656]">AOV • UPT</div>
+                <div className="text-lg font-extrabold text-[#224B85] mt-0.5">{fmtShortVnd(s.aov || 0)}</div>
+                <div className="text-[10px] text-[#7A6656]">UPT {s.upt || 0} • <CreditCard className="w-2.5 h-2.5 inline" /> {s.cashless_pct || 0}%</div>
               </div>
             </div>
-          </div>
-          <div className="h-60 mt-2">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={sup3001Chart} layout="vertical" margin={{ left: 4, right: 16 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#EFE7DC" />
-                <XAxis type="number" tick={{ fontSize: 11, fill: '#6e5543' }} />
-                <YAxis dataKey="name" type="category" width={108} tick={{ fontSize: 10, fill: '#3B281A' }} />
-                <Tooltip
-                  content={({ active, payload }) => {
-                    if (!active || !payload?.length) return null;
-                    const p = payload[0].payload;
+
+            {/* Compact 6-month revenue trend strip */}
+            {recentMonths.length > 0 && (
+              <div className="pt-1">
+                <div className="flex items-center justify-between text-[10px] text-[#7A6656] mb-1">
+                  <span>{t('Xu hướng 6 tháng gần nhất', 'Last 6 Months Revenue')}</span>
+                  <span className="font-mono font-semibold text-[#3B281A]">
+                    {t('Lũy kế:', 'Total:')} {fmtShortVnd(s.total_rev_all || 0)}
+                  </span>
+                </div>
+                <div className="grid grid-cols-6 gap-1.5 items-end h-[46px]">
+                  {recentMonths.map((m: any) => {
+                    const h = Math.max(14, Math.round((Number(m.net_sales_incl || 0) / maxMonthRev) * 100));
                     return (
-                      <div className="bg-white border border-[#D6BCA5] rounded-lg px-3 py-2 shadow-md text-xs">
-                        <div className="font-bold text-[#3B281A]">{p.fullSupplier}</div>
-                        <div className="text-[#234E36] font-semibold mt-0.5">
-                          {t('Vốn tồn:', 'Stock Cost:')} {fmtVnd(p.cost)} ({p.sharePct}%)
-                        </div>
-                        <div className="text-[#6e5543]">
-                          {t('Tồn 3001:', '3001 Stock:')} <strong>{fmtNum(p.qty)}</strong> {t('sp', 'pcs')} • <strong>{p.skuCount}</strong> SKU
-                        </div>
-                        <div className="text-[10px] text-[#224B85] mt-1 font-medium">
-                          ▸ {t('Nhấn để mở chi tiết trong Store 3001', 'Click to open details in Store 3001')}
-                        </div>
+                      <div key={m.sales_month} className="flex flex-col items-center gap-0.5 h-full justify-end" title={`${m.sales_month}: ${fmtVnd(m.net_sales_incl)} (${m.slips} slips)`}>
+                        <div className="w-full rounded-t bg-[#224B85]/80 hover:bg-[#224B85]" style={{ height: `${h}%` }} />
+                        <span className="text-[9px] font-mono text-[#7A6656]">{String(m.sales_month).slice(5)}</span>
                       </div>
                     );
-                  }}
-                />
-                <Bar
-                  dataKey="val"
-                  radius={[0, 4, 4, 0]}
-                  cursor="pointer"
-                  onClick={(entry: any) => {
-                    if (entry?.fullSupplier) openStore3001Stock(entry.fullSupplier);
-                  }}
-                >
-                  {sup3001Chart.map((entry: any) => (
-                    <Cell key={entry.fullSupplier} fill="#234E36" />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
-          <div className="mt-3 pt-2.5 border-t border-[#EFE7DC] flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
-            {wh3001Suppliers.map((s: any) => (
-              <button
-                key={s.supplier}
-                onClick={() => openStore3001Stock(s.supplier)}
-                className="px-2 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer border bg-[#FAF7F2] text-[#3B281A] border-[#E6DDD1] hover:border-[#234E36] hover:bg-[#F3ECE2]"
-                title={`${s.supplier}: ${fmtVnd(s.cost)} • ${fmtNum(s.qty)} ${t('sp', 'pcs')} • ${s.sku_count} SKU`}
-              >
-                {s.supplier}{' '}
-                <span className="text-[#6e5543]">
-                  ({sup3001Metric === 'cost_m' ? `${s.cost_m}${t('tr', 'M')}` : `${fmtNum(s.qty)}${t('sp', 'pcs')}`} · {s.sku_count})
+          <div className="flex flex-wrap gap-1.5 pt-3 border-t border-[#EFE6D8]">
+            {canDo(user, 'sales', 'view') && (
+              <>
+                <button type="button" onClick={() => jump('sales', { subTab: 'overview' })} className="px-2.5 py-1.5 rounded-lg bg-[#224B85] text-white text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#1a3a68] cursor-pointer">
+                  {t('KH & Thanh toán', 'Customers & Pay')} <ArrowUpRight className="w-3 h-3" />
+                </button>
+                <button type="button" onClick={() => jump('sales', { subTab: 'performance' })} className="px-2.5 py-1.5 rounded-lg bg-[#F4ECE0] text-[#3B281A] text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#E8DBC8] cursor-pointer">
+                  {t('Giá & Lợi nhuận', 'Price & Margin')} <ArrowUpRight className="w-3 h-3" />
+                </button>
+                <button type="button" onClick={() => jump('sales', { subTab: 'insight' })} className="px-2.5 py-1.5 rounded-lg bg-[#F4ECE0] text-[#3B281A] text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#E8DBC8] cursor-pointer">
+                  5W+1H ({s.ci_filled || 0}/{s.ci_total || 0}) <ArrowUpRight className="w-3 h-3" />
+                </button>
+              </>
+            )}
+          </div>
+        </section>
+
+        {/* 2. OPERATIONS PILLAR */}
+        <section className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-2xl p-5 shadow-sm flex flex-col justify-between gap-4">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#C97B35] to-[#8F4F1B] text-white flex items-center justify-center shadow-sm">
+                  <Truck className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-extrabold text-[#3B281A]">Operations</h2>
+                  <div className="text-[11px] text-[#7A6656]">{t('Điều phối, Báo giá & Hậu mãi', 'Dispatch, Quotes & After-Sales')}</div>
+                </div>
+              </div>
+              {o.avg_csat > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-900 border border-amber-200 text-[10px] font-bold inline-flex items-center gap-1">
+                  <Star className="w-3 h-3 fill-amber-500 text-amber-500" /> {o.avg_csat}/5
                 </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="bg-[#FBF7F0] rounded-xl p-3 border border-[#EFE6D8]">
+                <div className="text-[10px] font-semibold text-[#7A6656]">{t('Tổng đơn giao/lắp', 'Total Dispatch Orders')}</div>
+                <div className="text-lg font-extrabold text-[#3B281A] mt-0.5">{fmtNum(o.total_orders || 0)}</div>
+                <div className="text-[10px] text-[#7A6656]">
+                  {t('Đang xử lý:', 'Open:')} <b className="text-amber-800">{fmtNum(o.open_orders || 0)}</b> • {t('Xong:', 'Done:')} <b className="text-[#234E36]">{fmtNum(o.done_orders || 0)}</b>
+                </div>
+              </div>
+              <div className="bg-[#FBF7F0] rounded-xl p-3 border border-[#EFE6D8]">
+                <div className="text-[10px] font-semibold text-[#7A6656]">{t('Biên bản & Bảo hành', 'Handovers & QC')}</div>
+                <div className="text-lg font-extrabold text-[#234E36] mt-0.5">{fmtNum(o.handovers_total || 0)} <span className="text-xs font-semibold text-[#7A6656]">BM</span></div>
+                <div className="text-[10px] text-[#7A6656]">
+                  BM-02 {t('mở:', 'open:')} <b className="text-rose-700">{o.warranty_open || 0}</b> • QC: <b>{o.qc_defective_units || 0}</b>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5 pt-3 border-t border-[#EFE6D8]">
+            {canDo(user, 'orders', 'view') && (
+              <>
+                <button type="button" onClick={() => jump('orders', { subTab: 'orders' })} className="px-2.5 py-1.5 rounded-lg bg-[#8F4F1B] text-white text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#703d14] cursor-pointer">
+                  {t('Điều phối', 'Dispatch')} <ArrowUpRight className="w-3 h-3" />
+                </button>
+                <button type="button" onClick={() => jump('quote')} className="px-2.5 py-1.5 rounded-lg bg-[#F4ECE0] text-[#3B281A] text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#E8DBC8] cursor-pointer">
+                  {t('Báo giá Ship & Lắp', 'Shipping Quote')} <ArrowUpRight className="w-3 h-3" />
+                </button>
+              </>
+            )}
+            {canDo(user, 'warranty', 'view') && (
+              <button type="button" onClick={() => jump('warranty', { subTab: 'warranty' })} className="px-2.5 py-1.5 rounded-lg bg-[#F4ECE0] text-[#3B281A] text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#E8DBC8] cursor-pointer">
+                <ShieldCheck className="w-3 h-3 text-rose-700" /> {t('Bảo hành & QC', 'Warranty & QC')} <ArrowUpRight className="w-3 h-3" />
               </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Quick Navigation Strip to Dedicated Warehouse 9005 & Store 3001 Stock Tables (avoids UI duplication) */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-white rounded-xl p-4 border border-[#E6DDD1] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-[#F8F4EC] text-[#224B85]">
-              <BarChart3 className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="font-bold text-sm text-[#3B281A]">
-                {t('Tra Cứu & Biểu Đồ Tồn Kho 9005', 'Warehouse 9005 — Inventory Lookup & Charts')} ({wh9005.sku_count} SKU • {wh9005Suppliers.length} {t('NCC', 'Suppliers')})
-              </div>
-              <div className="text-[11px] text-[#6e5543]">
-                {t('Xem tồn kho từng Barcode, diện tích m² & tạo phiếu NK/XK bên Kho vận.', 'View per-barcode stock, m² footprint & slips in Warehouse.')}
-              </div>
-            </div>
-          </div>
-          <button
-            onClick={() => openWh9005Stock('ALL')}
-            className="px-3.5 py-2 rounded-lg bg-[#224B85] text-white text-xs font-semibold hover:bg-[#1a3a68] cursor-pointer shrink-0"
-          >
-            {t('Mở chi tiết 9005 →', 'Open 9005 Details →')}
-          </button>
-        </div>
-
-        {wh3001 && (
-          <div className="bg-white rounded-xl p-4 border border-[#E6DDD1] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="p-2 rounded-lg bg-[#F8F4EC] text-[#234E36]">
-                <Store className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="font-bold text-sm text-[#3B281A]">
-                  {t('Tra Cứu & Biểu Đồ Tồn Store 3001', 'Store 3001 — Inventory Lookup & Charts')} ({wh3001.sku_count} SKU • {wh3001Suppliers.length} {t('NCC', 'Suppliers')})
-                </div>
-                <div className="text-[11px] text-[#6e5543]">
-                  {t('Xem tồn kho từng Barcode, sức bán 3T & cảnh báo tại Store Lê Thánh Tôn.', 'View per-barcode stock, 3M velocity & alerts at Store 3001.')}
-                </div>
-              </div>
-            </div>
-            <button
-              onClick={() => openStore3001Stock('ALL')}
-              className="px-3.5 py-2 rounded-lg bg-[#234E36] text-white text-xs font-semibold hover:bg-[#1a3c29] cursor-pointer shrink-0"
-            >
-              {t('Mở chi tiết 3001 →', 'Open 3001 Details →')}
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* Compact Executive Alert Cards (full interactive remediation lives in Warehouse -> Store 3001 -> Alerts) */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <div className="bg-white rounded-xl p-5 border border-[#E6DDD1] flex flex-col justify-between gap-3">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <div className="flex items-center gap-2">
-                <ShieldAlert className="w-5 h-5 text-[#9A2B26]" />
-                <h2 className="font-bold text-[#3B281A] text-sm">{t('Cảnh Báo Tồn Kho Âm Store 3001', 'Negative Stock Alerts (Store 3001)')} ({negativeStock.length} SKU)</h2>
-              </div>
-              <span className="text-[11px] px-2 py-0.5 rounded-full bg-red-50 text-[#9A2B26] font-semibold">{t('Cần điều chỉnh ERP', 'Needs ERP Adj')}</span>
-            </div>
-            {negativeStock.length === 0 ? (
-              <div className="text-xs text-[#234E36] flex items-center gap-1.5 py-2"><CheckCircle2 className="w-4 h-4" /> {t('Không có mã tồn âm!', 'No negative stock SKUs!')}</div>
-            ) : (
-              <div className="divide-y divide-[#EFE7DC] text-xs">
-                {negativeStock.slice(0, 3).map((it: any) => (
-                  <div key={it.barcode} className="py-2 flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="font-semibold text-[#3B281A] truncate">{pName(it.barcode, it.product_name)}</div>
-                      <div className="font-mono text-[10px] text-[#6e5543]">{it.barcode}</div>
-                    </div>
-                    <span className="px-2 py-0.5 rounded bg-red-50 text-[#9A2B26] font-bold shrink-0">{it.close_qty}</span>
-                  </div>
-                ))}
-              </div>
             )}
           </div>
-          {negativeStock.length > 0 && canOpenWarehouse && (
-            <button
-              type="button"
-              onClick={() => onNavigate('warehouse', { subTab: 'store3001', store3001Sub: 'alerts' })}
-              className="self-start text-xs font-semibold text-[#9A2B26] hover:underline cursor-pointer"
-            >
-              {t(`Xem tất cả ${negativeStock.length} SKU & xử lý bên Store 3001 →`, `Open all ${negativeStock.length} SKUs in Store 3001 →`)}
-            </button>
-          )}
-        </div>
+        </section>
 
-        <div className="bg-white rounded-xl p-5 border border-[#E6DDD1] flex flex-col justify-between gap-3">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <div className="flex items-center gap-2">
-                <ArrowRightLeft className="w-5 h-5 text-[#224B85]" />
-                <h2 className="font-bold text-[#3B281A] text-sm">{t('Đề Xuất Châm Hàng 9005 → 3001', 'Store Replenishment 9005 → 3001')} ({replenishAlerts.length} SKU)</h2>
-              </div>
-              {canOpenMerchandise && (
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('merchandise', { subTab: 'planning' })}
-                    className="text-[11px] px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-300 text-amber-900 font-semibold hover:bg-amber-100 inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <PackagePlus className="w-3 h-3" /> {t('Đặt hàng NCC →', 'Order PO →')}
-                  </button>
+        {/* 3. WAREHOUSE PILLAR */}
+        <section className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-2xl p-5 shadow-sm flex flex-col justify-between gap-4">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#5B4636] to-[#3B281A] text-white flex items-center justify-center shadow-sm">
+                  <Warehouse className="w-5 h-5" />
                 </div>
-              )}
-            </div>
-            {replenishAlerts.length === 0 ? (
-              <div className="text-xs text-[#234E36] py-2">{t('Tồn kho các mã bán chạy tại Store 3001 đang ổn định.', 'Best-seller stock levels at Store 3001 are healthy.')}</div>
-            ) : (
-              <div className="divide-y divide-[#EFE7DC] text-xs">
-                {replenishAlerts.slice(0, 3).map((it: any) => (
-                  <div key={it.barcode} className="py-2 flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="font-semibold text-[#3B281A] truncate">{pName(it.barcode, it.product_name)}</div>
-                      <div className="text-[10px] text-[#6e5543]">
-                        3001: <strong className="text-[#9A2B26]">{it.stock_3001}</strong> • 9005: <strong className="text-[#234E36]">{it.stock_9005}</strong> • 3T: {it.sold_3m}
-                      </div>
-                    </div>
-                  </div>
-                ))}
+                <div>
+                  <h2 className="text-sm font-extrabold text-[#3B281A]">Warehouse</h2>
+                  <div className="text-[11px] text-[#7A6656]">DC 9005 ({w.month_9005 || '—'}) • Store 3001 ({w.month_3001 || '—'})</div>
+                </div>
               </div>
+              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${whUtilPct > 90 ? 'bg-rose-50 text-rose-800 border-rose-200' : 'bg-emerald-50 text-[#234E36] border-emerald-200'}`}>
+                9005: {w.footprint_m2 ? `${w.footprint_m2.toFixed(0)}/${w.capacity_m2}m²` : '—'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="bg-[#FBF7F0] rounded-xl p-3 border border-[#EFE6D8]">
+                <div className="text-[10px] font-semibold text-[#7A6656]">{t('Tồn Kho 9005 (DC)', 'WH 9005 Stock')}</div>
+                <div className="text-lg font-extrabold text-[#3B281A] mt-0.5">{fmtShortVnd(w.cost_9005 || 0)}</div>
+                <div className="text-[10px] text-[#7A6656]">{fmtNum(w.qty_9005 || 0)} pcs • {fmtNum(w.skus_9005 || 0)} SKU</div>
+              </div>
+              <div className="bg-[#FBF7F0] rounded-xl p-3 border border-[#EFE6D8]">
+                <div className="text-[10px] font-semibold text-[#7A6656]">{t('Tồn Store 3001', 'Store 3001 Stock')}</div>
+                <div className="text-lg font-extrabold text-[#224B85] mt-0.5">{fmtShortVnd(w.cost_3001 || 0)}</div>
+                <div className="text-[10px] text-[#7A6656]">{fmtNum(w.qty_3001 || 0)} pcs • {fmtNum(w.skus_3001 || 0)} SKU</div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between text-[11px] bg-amber-50/70 border border-amber-200 rounded-xl px-3 py-2 text-amber-950">
+              <span className="inline-flex items-center gap-1 font-semibold">
+                <Clock className="w-3.5 h-3.5 text-amber-700" />
+                {t('Tồn Aging > 6 tháng:', 'Aging > 6M Stock:')}
+              </span>
+              <span className="font-mono font-bold">{fmtShortVnd(w.aging_over_6m_val || 0)} ({agingOver6mPct}%)</span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5 pt-3 border-t border-[#EFE6D8]">
+            {canDo(user, 'warehouse', 'view') && (
+              <>
+                <button type="button" onClick={() => jump('warehouse', { subTab: 'wh9005' })} className="px-2.5 py-1.5 rounded-lg bg-[#3B281A] text-white text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#563C28] cursor-pointer">
+                  {t('Kho 9005', 'WH 9005')} <ArrowUpRight className="w-3 h-3" />
+                </button>
+                <button type="button" onClick={() => jump('warehouse', { subTab: 'store3001' })} className="px-2.5 py-1.5 rounded-lg bg-[#F4ECE0] text-[#3B281A] text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#E8DBC8] cursor-pointer">
+                  Store 3001 <ArrowUpRight className="w-3 h-3" />
+                </button>
+                <button type="button" onClick={() => jump('warehouse', { subTab: 'aging' })} className="px-2.5 py-1.5 rounded-lg bg-[#F4ECE0] text-[#3B281A] text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#E8DBC8] cursor-pointer">
+                  Aging Stock <ArrowUpRight className="w-3 h-3" />
+                </button>
+              </>
             )}
           </div>
-          {replenishAlerts.length > 0 && canOpenWarehouse && (
-            <button
-              type="button"
-              onClick={() => onNavigate('warehouse', { subTab: 'store3001', store3001Sub: 'alerts' })}
-              className="self-start text-xs font-semibold text-[#224B85] hover:underline cursor-pointer"
-            >
-              {t(`Mở tạo phiếu XK 9005 → 3001 (${replenishAlerts.length} SKU) →`, `Open transfer XK wizard (${replenishAlerts.length} SKUs) →`)}
-            </button>
-          )}
-        </div>
-      </div>
+        </section>
 
-      {/* Cross-Module Card: Standalone Merchandise & Purchasing (Product Team) */}
-      <div className="bg-white rounded-xl p-4 sm:p-5 border border-[#E6DDD1] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <div className="p-2.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 shrink-0">
-            <PackagePlus className="w-5 h-5" />
-          </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-bold text-[#3B281A] text-sm">
-                {t('Phân hệ Đặt Hàng & Thu Mua — Product Team (Merchandise)', 'Merchandise & Purchasing Module — Product Team')}
-              </h2>
-              <span className="px-2 py-0.5 rounded-full bg-[#EFE7DC] text-[#3B281A] text-[10px] font-bold">SOD: Merchandise Senior</span>
+        {/* 4. LOGISTICS (3PL) PILLAR */}
+        <section className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-2xl p-5 shadow-sm flex flex-col justify-between gap-4">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#2D7A8C] to-[#194E5C] text-white flex items-center justify-center shadow-sm">
+                  <BarChart3 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-extrabold text-[#3B281A]">Logistics (3PL)</h2>
+                  <div className="text-[11px] text-[#7A6656]">
+                    {t('Kỳ đối soát 3PL mới nhất:', 'Latest 3PL period:')} <b>{l.latest_month || '—'}</b>
+                  </div>
+                </div>
+              </div>
+              <span className="px-2 py-0.5 rounded-full bg-teal-50 text-teal-900 border border-teal-200 text-[10px] font-bold">
+                {l.fee_ratio_pct || 0}% / DT
+              </span>
             </div>
-            <p className="text-[11px] text-[#6e5543] mt-0.5">
-              {t(
-                'Đặt hàng nhà cung cấp (PO), kế hoạch tồn an toàn 3001 + 9005 theo mùa vụ (Black Friday / Tết), công nợ & tạo phiếu nhập kho 9005 đã tách thành phân hệ độc lập.',
-                'Safety stock planning (3001 + 9005, BF/Tet seasonality), supplier POs, payment tracking & 9005 inbound slips now live in a dedicated Product Team module.'
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="bg-[#FBF7F0] rounded-xl p-3 border border-[#EFE6D8]">
+                <div className="text-[10px] font-semibold text-[#7A6656]">{t('Phí 3PL thực chi (tháng)', '3PL Cost (Month)')}</div>
+                <div className="text-lg font-extrabold text-rose-700 mt-0.5">{fmtShortVnd(l.month_fee_3pl || 0)}</div>
+                <div className="text-[10px] text-[#7A6656]">{fmtNum(l.month_slips || 0)} {t('đơn giao', 'slips')}</div>
+              </div>
+              <div className="bg-[#FBF7F0] rounded-xl p-3 border border-[#EFE6D8]">
+                <div className="text-[10px] font-semibold text-[#7A6656]">{t('Khách trả Giao & Lắp', 'Customer Paid')}</div>
+                <div className="text-lg font-extrabold text-[#234E36] mt-0.5">{fmtShortVnd(l.month_cust_paid || 0)}</div>
+                <div className="text-[10px] text-[#7A6656]">{t('Lũy kế:', 'All-time:')} {fmtNum(l.total_slips_all || 0)} slips</div>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5 pt-3 border-t border-[#EFE6D8]">
+            {canDo(user, 'delivery3pl', 'view') && (
+              <button type="button" onClick={() => jump('delivery3pl')} className="px-2.5 py-1.5 rounded-lg bg-[#194E5C] text-white text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#133b46] cursor-pointer">
+                {t('Mở Báo cáo 3PL (POS)', 'Open 3PL Report (POS)')} <ArrowUpRight className="w-3 h-3" />
+              </button>
+            )}
+            {canDo(user, 'orders', 'view') && (
+              <button type="button" onClick={() => jump('quote')} className="px-2.5 py-1.5 rounded-lg bg-[#F4ECE0] text-[#3B281A] text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#E8DBC8] cursor-pointer">
+                {t('Báo giá cước 3PL', '3PL Rate Quote')} <ArrowUpRight className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+        </section>
+
+        {/* 5. ALLOWANCE PILLAR */}
+        <section className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-2xl p-5 shadow-sm flex flex-col justify-between gap-4">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#8C5B32] to-[#5C381A] text-white flex items-center justify-center shadow-sm">
+                  <Calculator className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-extrabold text-[#3B281A]">Allowance</h2>
+                  <div className="text-[11px] text-[#7A6656]">{t('Phụ cấp KTV & Định mức lắp đặt', 'Tech Allowance & Install Rates')}</div>
+                </div>
+              </div>
+              {a.latest_locked_month && (
+                <span className="px-2 py-0.5 rounded-full bg-stone-100 text-[#3B281A] border border-[#DCCBB6] text-[10px] font-bold inline-flex items-center gap-1">
+                  <Lock className="w-2.5 h-2.5" /> {a.latest_locked_month}
+                </span>
               )}
-            </p>
-          </div>
-        </div>
-        {canOpenMerchandise && (
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => onNavigate('merchandise', { subTab: 'planning' })}
-              className="px-3.5 py-2 rounded-lg bg-[#3B281A] text-white text-xs font-semibold hover:bg-[#563C28] inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <PackagePlus className="w-3.5 h-3.5" /> {t('Mở Kế hoạch Tồn an toàn →', 'Open Safety Stock Plan →')}
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('merchandise', { subTab: 'orders' })}
-              className="px-3.5 py-2 rounded-lg bg-[#FAF7F2] border border-[#D6BCA5] text-[#3B281A] text-xs font-semibold hover:bg-[#EFE7DC] inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <ShoppingBag className="w-3.5 h-3.5" /> {t('Quản lý Đơn Đặt Hàng (PO) →', 'Manage Purchase Orders →')}
-            </button>
-          </div>
-        )}
-      </div>
+            </div>
 
-      {/* Moved to Sales & Insight: Compact Executive Gateway for Best-Sellers, Slow-Moving & Margin Analytics */}
-      {canOpenSales && (
-        <div className="bg-white rounded-xl p-5 border border-[#E6DDD1] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-start gap-2.5">
-            <Flame className="w-5 h-5 text-[#234E36] shrink-0 mt-0.5" />
-            <div>
-              <h2 className="font-bold text-[#3B281A] text-sm">
-                {t('Phân Tích Bán Chạy, Hàng Chậm & Lợi Nhuận (Đã tách sang Sales & Insight)', 'Best-Sellers, Slow-Moving & Margin Intelligence (Moved to Sales & Insight)')}
-              </h2>
-              <p className="text-xs text-[#6e5543] mt-0.5">
-                {t(
-                  `90 ngày gần nhất: ${fmtNum(bestSummary.count)} SKU bán chạy (${fmtNum(bestSummary.total_qty)} sp • ${fmtVnd(bestSummary.total_sales_amt)}) • ${fmtNum(slowSummary.count)} SKU chậm luân chuyển (${fmtVnd(slowSummary.total_cost)} vốn đọng). So sánh chuyên sâu theo Tuần / Tháng / Quý / Năm tại phân hệ Sales & Insight.`,
-                  `Last 90 days: ${fmtNum(bestSummary.count)} Best-Sellers (${fmtNum(bestSummary.total_qty)} pcs • ${fmtVnd(bestSummary.total_sales_amt)}) • ${fmtNum(slowSummary.count)} Slow-Moving (${fmtVnd(slowSummary.total_cost)} tied capital). Explore Weekly / Monthly / Quarterly / Yearly price & margin comparisons inside Sales & Insight.`
-                )}
-              </p>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="bg-[#FBF7F0] rounded-xl p-3 border border-[#EFE6D8]">
+                <div className="text-[10px] font-semibold text-[#7A6656]">{t('Đơn lắp đặt đủ chuẩn', 'Eligible Install Jobs')}</div>
+                <div className="text-lg font-extrabold text-[#3B281A] mt-0.5">{fmtNum(a.completed_installs || 0)}</div>
+                <div className="text-[10px] text-[#7A6656]">{t('Tổng đơn lắp:', 'Total install:')} {fmtNum(a.eligible_orders || 0)}</div>
+              </div>
+              <div className="bg-[#FBF7F0] rounded-xl p-3 border border-[#EFE6D8]">
+                <div className="text-[10px] font-semibold text-[#7A6656]">{t('Nhân sự hoạt động', 'Active Staff')}</div>
+                <div className="text-lg font-extrabold text-[#8C5B32] mt-0.5">{fmtNum(a.active_staff || 0)}</div>
+                <div className="text-[10px] text-[#7A6656]">
+                  {a.latest_locked_month ? `${t('Kỳ chốt:', 'Locked:')} ${a.latest_locked_month}` : t('Chưa khóa kỳ', 'No locked period')}
+                </div>
+              </div>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => onNavigate('sales', { subTab: 'performance', salesPerfView: 'bestsellers' })}
-              className="px-3.5 py-2 rounded-lg bg-[#234E36] text-white text-xs font-semibold hover:bg-[#1a3c29] inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Flame className="w-3.5 h-3.5" /> {t('Phân tích Bán chạy & Lợi nhuận →', 'Best-Sellers & Margin Analytics →')}
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('sales', { subTab: 'performance', salesPerfView: 'slowmoving' })}
-              className="px-3.5 py-2 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <AlertTriangle className="w-3.5 h-3.5" /> {t('Hàng chậm & Clearance →', 'Slow-Moving & Clearance →')}
-            </button>
+
+          <div className="flex flex-wrap gap-1.5 pt-3 border-t border-[#EFE6D8]">
+            {canDo(user, 'allowance', 'view') && (
+              <>
+                <button type="button" onClick={() => jump('allowance', { subTab: 'calc' })} className="px-2.5 py-1.5 rounded-lg bg-[#5C381A] text-white text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#462a13] cursor-pointer">
+                  {t('Bảng tính Phụ cấp', 'Allowance Payout')} <ArrowUpRight className="w-3 h-3" />
+                </button>
+                <button type="button" onClick={() => jump('allowance', { subTab: 'rates' })} className="px-2.5 py-1.5 rounded-lg bg-[#F4ECE0] text-[#3B281A] text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#E8DBC8] cursor-pointer">
+                  {t('Định mức P_Handling/Install', 'Handling/Install Rates')} <ArrowUpRight className="w-3 h-3" />
+                </button>
+              </>
+            )}
           </div>
-        </div>
-      )}
+        </section>
+
+        {/* 6. PRODUCTS PILLAR */}
+        <section className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-2xl p-5 shadow-sm flex flex-col justify-between gap-4">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#7B4B94] to-[#4E2C61] text-white flex items-center justify-center shadow-sm">
+                  <Package className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-extrabold text-[#3B281A]">Products</h2>
+                  <div className="text-[11px] text-[#7A6656]">{t('Master SKU, PO, NCC & HDLR', 'Master SKU, PO, Suppliers & Guides')}</div>
+                </div>
+              </div>
+              <span className="px-2 py-0.5 rounded-full bg-purple-50 text-purple-900 border border-purple-200 text-[10px] font-bold">
+                {fmtNum(p.suppliers_count || 0)} NCC
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="bg-[#FBF7F0] rounded-xl p-3 border border-[#EFE6D8]">
+                <div className="text-[10px] font-semibold text-[#7A6656]">{t('Master Data SKU', 'Master SKUs')}</div>
+                <div className="text-lg font-extrabold text-[#3B281A] mt-0.5">{fmtNum(p.total_skus || 0)}</div>
+                <div className="text-[10px] text-[#7A6656]">{t('Đang bán POS:', 'Selling:')} <b className="text-[#234E36]">{fmtNum(p.selling_pos || 0)}</b></div>
+              </div>
+              <div className="bg-[#FBF7F0] rounded-xl p-3 border border-[#EFE6D8]">
+                <div className="text-[10px] font-semibold text-[#7A6656]">{t('Đơn đặt hàng (PO)', 'Purchase Orders')}</div>
+                <div className="text-lg font-extrabold text-[#4E2C61] mt-0.5">{fmtNum(p.total_pos || 0)}</div>
+                <div className="text-[10px] text-[#7A6656]">
+                  {t('Đang mở:', 'Open:')} <b>{p.open_pos || 0}</b> • HDLR: <b>{p.guides_count || 0}</b>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5 pt-3 border-t border-[#EFE6D8]">
+            {canDo(user, 'merchandise', 'view') && (
+              <>
+                <button type="button" onClick={() => jump('merchandise', { subTab: 'orders' })} className="px-2.5 py-1.5 rounded-lg bg-[#4E2C61] text-white text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#3c214b] cursor-pointer">
+                  <ShoppingBag className="w-3 h-3" /> {t('Đặt hàng (PO)', 'POs')} <ArrowUpRight className="w-3 h-3" />
+                </button>
+                <button type="button" onClick={() => jump('merchandise', { subTab: 'suppliers' })} className="px-2.5 py-1.5 rounded-lg bg-[#F4ECE0] text-[#3B281A] text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#E8DBC8] cursor-pointer">
+                  {t('Hồ sơ NCC', 'Suppliers')} <ArrowUpRight className="w-3 h-3" />
+                </button>
+              </>
+            )}
+            {canDo(user, 'master', 'view') && (
+              <button type="button" onClick={() => jump('master', { subTab: 'products' })} className="px-2.5 py-1.5 rounded-lg bg-[#F4ECE0] text-[#3B281A] text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#E8DBC8] cursor-pointer">
+                <BookOpen className="w-3 h-3 text-[#B55D3C]" /> {t('Master & HDLR', 'Master & Guides')} <ArrowUpRight className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+        </section>
+      </div>
     </div>
   );
 }
