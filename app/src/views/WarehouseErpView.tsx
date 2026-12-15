@@ -36,8 +36,8 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
   const [subTab, setSubTabState] = useState<TopWhTab | null>(() => {
     if (isKtvRestricted) return 'spare_parts';
     if (navIntent?.subTab) {
-      if (['slips', 'max_stack', 'reconcile', 'wh9005'].includes(navIntent.subTab)) return 'wh9005';
-      if (['store3001', 'aging', 'erp', 'spare_parts'].includes(navIntent.subTab)) return navIntent.subTab as TopWhTab;
+      if (['slips', 'max_stack', 'reconcile', 'wh9005', 'erp'].includes(navIntent.subTab)) return 'wh9005';
+      if (['store3001', 'aging', 'spare_parts'].includes(navIntent.subTab)) return navIntent.subTab as TopWhTab;
     }
     if (navIntent?.openSlipId || navIntent?.openSlipNo) return 'wh9005';
     return null;
@@ -59,7 +59,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
   const [openSlipTrigger, setOpenSlipTrigger] = useState<{ id?: number; slipNo?: string; nonce: number } | null>(null);
 
   // ERP Upload State (embedded modal inside WH 9005 & Store 3001)
-  const [showErpModal, setShowErpModal] = useState(false);
+  const [showErpModal, setShowErpModal] = useState<boolean>(() => Boolean(navIntent?.subTab === 'erp' && canUploadErp));
   const [erpUploading, setErpUploading] = useState(false);
   const [erpResult, setErpResult] = useState<any>(null);
 
@@ -217,7 +217,16 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
           icon: Wrench,
           gradient: 'bg-gradient-to-br from-[#5B4636] to-[#3B281A]',
         },
-      ]).filter(tile => canDo(user, `warehouse.${tile.id}`, 'view'));
+        {
+          id: 'erp',
+          labelVi: 'Nạp ERP CSV (9005 & 3001)',
+          labelEn: 'Import ERP CSV (9005 & 3001)',
+          descVi: 'Cập nhật snapshot tồn kho, bán hàng & giá vốn tháng từ ERP',
+          descEn: 'Upload monthly ERP stock, sales & COGS CSV snapshots',
+          icon: UploadCloud,
+          gradient: 'bg-gradient-to-br from-[#224B85] to-[#17335C]',
+        },
+      ]).filter(tile => tile.id === 'erp' ? canUploadErp : canDo(user, `warehouse.${tile.id}`, 'view'));
 
   if (!subTab) {
     return (
@@ -228,7 +237,14 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
           'Select a workspace for DC 9005, Store 3001, FIFO Aging Stock, ERP upload, or Spare Parts.'
         )}
         tiles={whTiles}
-        onSelect={(id) => setSubTab(id as TopWhTab)}
+        onSelect={(id) => {
+          if (id === 'erp') {
+            setSubTab('wh9005');
+            setShowErpModal(true);
+            return;
+          }
+          setSubTab(id as TopWhTab);
+        }}
       />
     );
   }
@@ -239,7 +255,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
         moduleLabel={t('Kho vận & ERP', 'Warehouse & ERP')}
         currentLabel={whTiles.find(x => x.id === subTab)?.[lang === 'en' ? 'labelEn' : 'labelVi'] || subTab}
         onBack={() => setSubTab(null)}
-        siblings={whTiles.map(x => ({ id: x.id, label: lang === 'en' ? x.labelEn : x.labelVi }))}
+        siblings={whTiles.filter(x => x.id !== 'erp').map(x => ({ id: x.id, label: lang === 'en' ? x.labelEn : x.labelVi }))}
         activeId={subTab}
         onSelectSibling={(id) => setSubTab(id as TopWhTab)}
         rightSlot={

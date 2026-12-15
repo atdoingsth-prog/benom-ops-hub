@@ -71,6 +71,9 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
     if (navIntent?.openOrderId || navIntent?.openOrderInvoice || navIntent?.openHandoverId) {
       return navIntent.openHandoverId ? 'handovers' : 'orders';
     }
+    if (isKtvOnlyOrders && canDo(user, 'orders.ktv_today', 'view')) {
+      return 'ktv_today';
+    }
     return null;
   });
   const setSubTab = (v: OrdersSubTab | null) => {

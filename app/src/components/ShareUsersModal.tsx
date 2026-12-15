@@ -118,6 +118,13 @@ function PermissionMatrixEditor({ role, matrix, onChange, lang }: MatrixEditorPr
     onChange(cloneMatrix(baseMatrix));
   };
 
+  const allGroupsOpen = PERMISSION_GROUPS.every(g => Boolean(openGroups[g.id]));
+  const toggleAllGroups = () => {
+    const nextState: Record<string, boolean> = {};
+    for (const g of PERMISSION_GROUPS) nextState[g.id] = !allGroupsOpen;
+    setOpenGroups(nextState);
+  };
+
   return (
     <div className="bg-white border border-[#D6BCA5] rounded-xl overflow-hidden">
       <div className="px-3.5 py-2.5 bg-[#FAF7F2] border-b border-[#E6DDD1] flex flex-wrap items-center justify-between gap-2">
@@ -138,15 +145,24 @@ function PermissionMatrixEditor({ role, matrix, onChange, lang }: MatrixEditorPr
             </span>
           )}
         </div>
-        <button
-          type="button"
-          onClick={resetDefaults}
-          disabled={stats.total === 0}
-          className="px-2.5 py-1 rounded-lg border border-[#D6BCA5] bg-white text-[#3B281A] hover:bg-[#F8F4EC] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
-        >
-          <RotateCcw className="w-3 h-3" />
-          {lang === 'en' ? 'Reset to Role Default' : 'Khôi phục mặc định vai trò'}
-        </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={toggleAllGroups}
+            className="px-2.5 py-1 rounded-lg border border-[#D6BCA5] bg-white text-[#6e5543] hover:bg-[#F8F4EC] text-[11px] font-semibold cursor-pointer"
+          >
+            {allGroupsOpen ? (lang === 'en' ? 'Collapse All' : 'Thu gọn tất cả') : (lang === 'en' ? 'Expand All' : 'Mở rộng tất cả')}
+          </button>
+          <button
+            type="button"
+            onClick={resetDefaults}
+            disabled={stats.total === 0}
+            className="px-2.5 py-1 rounded-lg border border-[#D6BCA5] bg-white text-[#3B281A] hover:bg-[#F8F4EC] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
+          >
+            <RotateCcw className="w-3 h-3" />
+            {lang === 'en' ? 'Reset to Role Default' : 'Khôi phục mặc định vai trò'}
+          </button>
+        </div>
       </div>
 
       <div className="overflow-x-auto">

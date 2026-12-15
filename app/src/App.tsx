@@ -134,10 +134,22 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
+  const applyKtvFastEntry = (u: AuthUser, forceCheckHash = true) => {
+    const h = window.location.hash.replace(/^#/, '').trim();
+    const atRoot = !forceCheckHash || !h || h === 'home';
+    if (atRoot && normalizeRole(u.role) === 'KTV' && !canDo(u, 'dashboard', 'view') && canDo(u, 'orders', 'view')) {
+      setTabState('orders');
+      if (window.location.hash !== '#orders') window.history.replaceState(null, '', '#orders');
+      return true;
+    }
+    return false;
+  };
+
   const refreshMe = async () => {
     const res = await apiGet<{ user: AuthUser; mode: string }>('/api/auth/me', { force: true });
     setUser(res.user);
     setDbMode(res.mode || 'local-sqlite');
+    applyKtvFastEntry(res.user, true);
   };
 
   useEffect(() => {
@@ -349,8 +361,10 @@ export default function App() {
       <LoginScreen
         onSuccess={u => {
           setUser(u);
-          setTabState('home');
-          window.history.replaceState(null, '', '#home');
+          if (!applyKtvFastEntry(u, false)) {
+            setTabState('home');
+            window.history.replaceState(null, '', '#home');
+          }
         }}
       />
     );

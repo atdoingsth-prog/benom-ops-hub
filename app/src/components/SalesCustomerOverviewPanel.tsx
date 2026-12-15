@@ -104,15 +104,14 @@ export default function SalesCustomerOverviewPanel({
     setPeriod(syncTimeframe.period || '');
   }, [syncTimeframe?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const load = useCallback(async (g = granularity, p = period, c = compare, opts?: { silent?: boolean }) => {
+  const load = useCallback(async (g = granularity, p = period, c = compare, opts?: { silent?: boolean; force?: boolean }) => {
     if (!opts?.silent) setLoading(true);
     try {
       const qs = new URLSearchParams({ granularity: g, compare: c });
       if (p) qs.set('period', p);
-      const res = await apiGet(`/api/sales/overview?${qs.toString()}`);
+      const res = await apiGet(`/api/sales/overview?${qs.toString()}`, { cacheMs: 30000, force: opts?.force });
       setData(res);
       if (res?.period) {
-        if (!p) setPeriod(res.period);
         onTimeframeChange?.(g, res.period);
       }
     } catch (err: any) {
@@ -151,7 +150,7 @@ export default function SalesCustomerOverviewPanel({
         )
       );
       if (granularity === 'month' && res.latest_month) setPeriod(res.latest_month);
-      await load(granularity, granularity === 'month' && res.latest_month ? res.latest_month : period, compare, { silent: true });
+      await load(granularity, granularity === 'month' && res.latest_month ? res.latest_month : period, compare, { silent: true, force: true });
     } catch (err: any) {
       onToast(err.message, 'err');
     } finally {
@@ -516,7 +515,9 @@ export default function SalesCustomerOverviewPanel({
               className="text-left bg-[#FFFDF9] border border-[#E6DAC8] hover:border-[#224B85] rounded-xl p-3.5 shadow-sm transition-colors cursor-pointer"
             >
               <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
-                <span className="flex items-center gap-1">{t('Khách / Bill', 'Customers')} <ArrowUpRight className="w-3 h-3 text-[#224B85]" /></span>
+                <span className="flex items-center gap-1" title={t('Số phiếu thu POS (Sales slip) — mỗi bill thanh toán tại quầy/online', 'POS Sales receipts count — each checkout bill')}>
+                  {t('Bill / GD (Slips)', 'Bills / Slips')} <ArrowUpRight className="w-3 h-3 text-[#224B85]" />
+                </span>
                 <Users className="w-3.5 h-3.5 text-[#224B85]" />
               </div>
               <div className="text-xl font-extrabold text-[#3B281A] mt-1">{fmtNum(k.customers)}</div>
@@ -552,12 +553,16 @@ export default function SalesCustomerOverviewPanel({
 
             <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-3.5 shadow-sm">
               <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
-                <span>{t('DT / Đơn (AOV)', 'Rev / Order')}</span>
+                <span>{t('DT / Bill (AOV)', 'Rev / Bill (AOV)')}</span>
                 <ShoppingBag className="w-3.5 h-3.5 text-[#6B4E71]" />
               </div>
               <div className="text-xl font-extrabold text-[#224B85] mt-1">{fmtCompactVnd(k.aov)}</div>
               <div className="flex items-center justify-between gap-1 mt-1">
-                <span className="text-[10px] text-[#7A6656]">{fmtVnd(k.aov)}</span>
+                <span className="text-[10px] text-[#7A6656]" title={k.merch_aov > 0 ? t('AOV lọc bỏ bill chỉ thu phụ phí dịch vụ (< 50k)', 'AOV excluding pure micro-service slips (< 50k)') : ''}>
+                  {k.merch_aov > 0 && k.merch_aov !== k.aov
+                    ? t(`Hàng hóa: ${fmtCompactVnd(k.merch_aov)}`, `Merch: ${fmtCompactVnd(k.merch_aov)}`)
+                    : fmtVnd(k.aov)}
+                </span>
                 <DeltaBadge val={k.delta?.aov_pct} />
               </div>
             </div>

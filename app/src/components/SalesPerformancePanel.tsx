@@ -350,12 +350,15 @@ export default function SalesPerformancePanel({
 
   const SortTh = ({ k, label, sub, align = 'right' }: { k: SortKey; label: string; sub?: string; align?: 'left' | 'right' }) => {
     const active = sortKey === k;
+    const isName = k === 'name';
     return (
       <th
         onClick={() => toggleSort(k)}
         className={`py-2.5 px-2.5 cursor-pointer select-none hover:bg-[#EFE7DC]/70 transition whitespace-nowrap ${
           align === 'left' ? 'text-left' : 'text-right'
-        } ${active ? 'text-[#224B85] bg-[#EFE7DC]/50' : 'text-[#6e5543]'}`}
+        } ${active ? 'text-[#224B85] bg-[#EFE7DC]/50' : 'text-[#6e5543]'} ${
+          isName ? 'sticky left-0 z-30 bg-[#F6EFE4] shadow-[2px_0_4px_-2px_rgba(59,40,26,0.12)]' : ''
+        }`}
       >
         <div className={`inline-flex items-center gap-1 ${align === 'right' ? 'justify-end' : ''}`}>
           <div>
@@ -615,7 +618,7 @@ export default function SalesPerformancePanel({
         <div className="space-y-2">
 
           {showBcgGuide && (() => {
-            const avgRev = Number(data?.bcg_thresholds?.avg_sold_rev || data?.averages?.rev || 0);
+            const benchRev = Number(data?.bcg_thresholds?.median_sold_rev || data?.bcg_thresholds?.avg_sold_rev || data?.averages?.rev || 0);
             const marginBench = Number(data?.bcg_thresholds?.overall_margin_pct ?? data?.totals?.margin_pct ?? 0);
             return (
               <div className="rounded-xl bg-[#FAF7F2] border border-[#E6DDD1] p-3 space-y-2 text-[11px]">
@@ -624,8 +627,8 @@ export default function SalesPerformancePanel({
                     {t('Cách đọc các con số trong Ma trận BCG (tính tự động theo kỳ đang chọn):', 'How BCG Matrix Numbers Are Calculated (dynamic for the active period):')}
                   </div>
                   <div className="text-[#6e5543]">
-                    {t('Ngưỡng phân loại:', 'Thresholds:')}{' '}
-                    <strong className="text-[#224B85] font-mono">{t('DT TB', 'Avg Rev')} = {fmtVnd(avgRev)}</strong> •{' '}
+                    {t('Ngưỡng phân loại (Trung vị tránh lệch SKU giá cao):', 'Thresholds (Median avoids luxury-SKU skew):')}{' '}
+                    <strong className="text-[#224B85] font-mono">{t('Trung vị DT', 'Median Rev')} = {fmtVnd(benchRev)}</strong> •{' '}
                     <strong className="text-[#234E36] font-mono">{t('Biên LN chung', 'Overall Margin')} = {marginBench}%</strong>
                   </div>
                 </div>
@@ -633,7 +636,7 @@ export default function SalesPerformancePanel({
                   <div className="rounded-lg bg-emerald-50/80 border border-emerald-200 p-2 space-y-0.5">
                     <div className="font-bold text-[#234E36]">⭐ {t('Ngôi sao', 'Star')} ({bcgCounts.STAR || 0})</div>
                     <div className="text-[10px] text-[#234E36]/90">
-                      {t(`DT ≥ ${fmtVnd(avgRev)} & LN/DT ≥ ${marginBench}%`, `Rev ≥ ${fmtVnd(avgRev)} & Margin ≥ ${marginBench}%`)}
+                      {t(`DT ≥ ${fmtVnd(benchRev)} & LN/DT ≥ ${marginBench}%`, `Rev ≥ ${fmtVnd(benchRev)} & Margin ≥ ${marginBench}%`)}
                     </div>
                     <div className="text-[10px] text-[#3B281A]">
                       {t('Chủ lực sinh lời cao → ưu tiên tồn kho & mở rộng.', 'High-margin winners → protect stock & scale.')}
@@ -642,7 +645,7 @@ export default function SalesPerformancePanel({
                   <div className="rounded-lg bg-blue-50/80 border border-blue-200 p-2 space-y-0.5">
                     <div className="font-bold text-[#224B85]">🐄 {t('Bò sữa', 'Cash Cow')} ({bcgCounts.CASH_COW || 0})</div>
                     <div className="text-[10px] text-[#224B85]/90">
-                      {t(`DT ≥ ${fmtVnd(avgRev)} & LN/DT < ${marginBench}%`, `Rev ≥ ${fmtVnd(avgRev)} & Margin < ${marginBench}%`)}
+                      {t(`DT ≥ ${fmtVnd(benchRev)} & LN/DT < ${marginBench}%`, `Rev ≥ ${fmtVnd(benchRev)} & Margin < ${marginBench}%`)}
                     </div>
                     <div className="text-[10px] text-[#3B281A]">
                       {t('Bán chạy tạo dòng tiền → đàm phán giảm giá vốn NCC.', 'Strong cashflow volume → renegotiate COGS.')}
@@ -651,7 +654,7 @@ export default function SalesPerformancePanel({
                   <div className="rounded-lg bg-purple-50/80 border border-purple-200 p-2 space-y-0.5">
                     <div className="font-bold text-purple-800">❓ {t('Tiềm năng', 'Question')} ({bcgCounts.QUESTION || 0})</div>
                     <div className="text-[10px] text-purple-800/90">
-                      {t(`DT < ${fmtVnd(avgRev)} & LN/DT ≥ ${marginBench}%`, `Rev < ${fmtVnd(avgRev)} & Margin ≥ ${marginBench}%`)}
+                      {t(`DT < ${fmtVnd(benchRev)} & LN/DT ≥ ${marginBench}%`, `Rev < ${fmtVnd(benchRev)} & Margin ≥ ${marginBench}%`)}
                     </div>
                     <div className="text-[10px] text-[#3B281A]">
                       {t('Biên lợi nhuận tốt nhưng bán ít → phù hợp chạy Ads / Bundle.', 'High margin, low volume → boost with Ads/Bundles.')}
@@ -660,7 +663,7 @@ export default function SalesPerformancePanel({
                   <div className="rounded-lg bg-amber-50/80 border border-amber-200 p-2 space-y-0.5">
                     <div className="font-bold text-amber-900">🐕 {t('Cân nhắc bỏ', 'Dog / Review')} ({bcgCounts.DOG || 0})</div>
                     <div className="text-[10px] text-amber-900/90">
-                      {t(`DT < ${fmtVnd(avgRev)} & LN/DT < ${marginBench}%`, `Rev < ${fmtVnd(avgRev)} & Margin < ${marginBench}%`)}
+                      {t(`DT < ${fmtVnd(benchRev)} & LN/DT < ${marginBench}%`, `Rev < ${fmtVnd(benchRev)} & Margin < ${marginBench}%`)}
                     </div>
                     <div className="text-[10px] text-[#3B281A]">
                       {t('Bán chậm & biên thấp → cân nhắc ngừng nhập mới.', 'Low rev & low margin → review to discontinue.')}
@@ -744,9 +747,14 @@ export default function SalesPerformancePanel({
           <div className="text-base sm:text-lg font-extrabold text-[#3B281A] font-mono mt-1">
             {fmtNum(sliceSummary.total.qty)} <span className="text-xs font-semibold text-[#6e5543]">{t('sp', 'pcs')}</span>
           </div>
-          <div className="flex items-center justify-between mt-1">
+          <div className="flex items-center justify-between mt-1 gap-1">
             <span className="text-[10px] font-mono font-bold text-[#C2410C]">{fmtVnd(sliceSummary.total.avg_price)}</span>
-            <span className="text-[10px] text-[#6e5543]">GMROI: {sliceSummary.total.gmroi_pct}%</span>
+            <span className="text-[10px] text-[#6e5543]" title={Number(data?.annual_multiplier || 1) > 1.05 ? t(`GMROI năm hóa (~12 tháng): ${Math.round(sliceSummary.total.gmroi_pct * Number(data?.annual_multiplier || 1))}%`, `Annualized GMROI: ${Math.round(sliceSummary.total.gmroi_pct * Number(data?.annual_multiplier || 1))}%`) : ''}>
+              GMROI: {sliceSummary.total.gmroi_pct}%
+              {Number(data?.annual_multiplier || 1) > 1.05 && (
+                <span className="text-[#234E36] font-semibold"> ({Math.round(sliceSummary.total.gmroi_pct * Number(data?.annual_multiplier || 1))}%/yr)</span>
+              )}
+            </span>
           </div>
         </div>
       </div>
@@ -1085,7 +1093,23 @@ export default function SalesPerformancePanel({
                             <span className="text-[#8E7C6D]"> / </span>
                             <span className="text-[#224B85]">{fmtNum(r.stock_9005)}</span>
                           </div>
-                          <div className="text-[10px] text-[#6e5543]">{r.inv_cost_3001 > 0 ? fmtMoney(r.inv_cost_3001) : '—'}</div>
+                          <div className="flex items-center justify-end gap-1 mt-0.5 text-[10px] text-[#6e5543]">
+                            <span>{r.inv_cost_3001 > 0 ? fmtMoney(r.inv_cost_3001) : '—'}</span>
+                            {r.weeks_of_cover != null && r.weeks_of_cover > 0 && (
+                              <span
+                                title={t(`Số tuần tồn kho hiện tại (${r.weeks_of_cover} tuần theo tốc độ bán kỳ này)`, `${r.weeks_of_cover} weeks of stock cover at current velocity`)}
+                                className={`px-1 rounded text-[9px] font-bold border ${
+                                  r.weeks_of_cover < 2
+                                    ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                    : r.weeks_of_cover > 26
+                                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                      : 'bg-stone-50 text-[#6e5543] border-stone-200'
+                                }`}
+                              >
+                                {r.weeks_of_cover}w
+                              </span>
+                            )}
+                          </div>
                         </td>
                       )}
 
@@ -1095,7 +1119,12 @@ export default function SalesPerformancePanel({
                           <span className={`inline-block px-2 py-0.5 rounded-full border text-[10px] font-bold whitespace-nowrap ${bcg.cls}`}>
                             {lang === 'en' ? bcg.en : bcg.vi}
                           </span>
-                          <div className="font-mono text-[10px] font-bold text-[#6e5543] mt-0.5">GMROI {r.gmroi_pct}%</div>
+                          <div className="font-mono text-[10px] font-bold text-[#6e5543] mt-0.5">
+                            GMROI {r.gmroi_pct}%
+                            {r.annualized_gmroi_pct > 0 && Number(data?.annual_multiplier || 1) > 1.05 && (
+                              <span className="text-[9px] font-normal text-[#234E36]"> ({r.annualized_gmroi_pct}%/yr)</span>
+                            )}
+                          </div>
                         </td>
                       )}
 

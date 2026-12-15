@@ -102,6 +102,8 @@ const HOUR_SLOTS = [
 
 function summarizeSlice(rows) {
   let salesSlips = 0;
+  let merchSalesSlips = 0;
+  let merchGrossSales = 0;
   let returnSlips = 0;
   let deleteSlips = 0;
   let offsetSlips = 0;
@@ -126,6 +128,10 @@ function summarizeSlice(rows) {
       netItems += qty;
       grossSalesOnly += val;
       netSalesIncl += val;
+      if (val >= 50000) {
+        merchSalesSlips++;
+        merchGrossSales += val;
+      }
       totalDiscOnTotal += Math.abs(num(r.disc_on_total));
       if (r.sales_date) activeDates.add(r.sales_date);
       for (const pk of PAYMENT_KEYS) {
@@ -156,6 +162,7 @@ function summarizeSlice(rows) {
   const customerCount = salesSlips; // 1 Sales slip = 1 checkout customer transaction
   const activeDays = Math.max(1, activeDates.size);
   const aov = customerCount > 0 ? Math.round(grossSalesOnly / customerCount) : 0;
+  const merchAov = merchSalesSlips > 0 ? Math.round(merchGrossSales / merchSalesSlips) : aov;
   const arpc = customerCount > 0 ? Math.round(netSalesIncl / customerCount) : 0;
   const upt = customerCount > 0 ? Number((salesItems / customerCount).toFixed(2)) : 0;
   const avgOrdersPerDay = Number((customerCount / activeDays).toFixed(1));
@@ -181,6 +188,8 @@ function summarizeSlice(rows) {
     delete_value_incl: Math.round(deleteValueIncl),
     total_disc_on_total: Math.round(totalDiscOnTotal),
     aov,
+    merch_aov: merchAov,
+    merch_slips: merchSalesSlips,
     arpc,
     upt,
     avg_orders_per_day: avgOrdersPerDay,

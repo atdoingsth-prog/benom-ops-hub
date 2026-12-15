@@ -477,10 +477,21 @@ export async function computeSalesPerformance(params = {}) {
     });
   }
 
-  // Benchmarks for BCG quadrant classification (using active selling rows)
+  // Benchmarks for BCG quadrant classification (Median avoids outlier skew from luxury sofas)
   const soldRows = rawRows.filter(r => r.qty > 0 && r.rev > 0);
   const avgSoldRev = soldRows.length ? soldRows.reduce((s, r) => s + r.rev, 0) / soldRows.length : 0;
+  const sortedRevs = soldRows.map(r => r.rev).sort((a, b) => a - b);
+  const midIdx = Math.floor(sortedRevs.length / 2);
+  const medianSoldRev = sortedRevs.length === 0
+    ? 0
+    : (sortedRevs.length % 2 === 1 ? sortedRevs[midIdx] : (sortedRevs[midIdx - 1] + sortedRevs[midIdx]) / 2);
+  const bcgRevBench = medianSoldRev > 0 ? medianSoldRev : avgSoldRev;
   const overallMarginPct = totRev > 0 ? (totProfit / totRev) * 100 : 0;
+
+  // Time span multiplier for annualized GMROI & inventory Weeks-of-Cover
+  const curMonthsCount = granularity === 'week' ? 0 : Math.max(1, resolveMonthsForToken(period).length);
+  const periodWeeks = granularity === 'week' ? 1 : (curMonthsCount * (52 / 12));
+  const annualMultiplier = granularity === 'week' ? 52 : (12 / curMonthsCount);
 
   const rows = rawRows.map(r => {
     const avg_price = r.qty > 0 ? Math.round(r.rev / r.qty) : 0;
@@ -491,6 +502,10 @@ export async function computeSalesPerformance(params = {}) {
     const rev_to_cost_pct = r.cost > 0 ? round1((r.rev / r.cost) * 100) : 0;
     const prev_rev_to_cost_pct = r.prev_cost > 0 ? round1((r.prev_rev / r.prev_cost) * 100) : 0;
     const gmroi_pct = r.total_inv_cost > 0 ? round1((r.profit / r.total_inv_cost) * 100) : 0;
+    const annualized_gmroi_pct = r.total_inv_cost > 0 ? round1(gmroi_pct * annualMultiplier) : 0;
+    const totalStockUnits = (r.stock_3001 || 0) + (r.stock_9005 || 0);
+    const weeklyVel = r.qty > 0 && periodWeeks > 0 ? (r.qty / periodWeeks) : 0;
+    const weeks_of_cover = weeklyVel > 0 ? round1(totalStockUnits / weeklyVel) : null;
 
     // Promo / Realized discount vs Retail Price (or POS discount)
     let promo_gap_pct = 0;
@@ -505,9 +520,9 @@ export async function computeSalesPerformance(params = {}) {
     let bcg_quadrant = 'DOG';
     if (r.qty <= 0 && r.stock_3001 > 0) bcg_quadrant = 'SLOW_MOVING';
     else if (r.qty <= 0) bcg_quadrant = 'INACTIVE';
-    else if (r.rev >= avgSoldRev && margin_pct >= overallMarginPct) bcg_quadrant = 'STAR';
-    else if (r.rev >= avgSoldRev && margin_pct < overallMarginPct) bcg_quadrant = 'CASH_COW';
-    else if (r.rev < avgSoldRev && margin_pct >= overallMarginPct) bcg_quadrant = 'QUESTION';
+    else if (r.rev >= bcgRevBench && margin_pct >= overallMarginPct) bcg_quadrant = 'STAR';
+    else if (r.rev >= bcgRevBench && margin_pct < overallMarginPct) bcg_quadrant = 'CASH_COW';
+    else if (r.rev < bcgRevBench && margin_pct >= overallMarginPct) bcg_quadrant = 'QUESTION';
     else bcg_quadrant = 'DOG';
 
     return {
@@ -532,6 +547,8 @@ export async function computeSalesPerformance(params = {}) {
       prev_rev_to_cost_pct,
       rev_to_cost_delta_pp: round1(rev_to_cost_pct - prev_rev_to_cost_pct),
       gmroi_pct,
+      annualized_gmroi_pct,
+      weeks_of_cover,
       bcg_quadrant,
     };
   });
@@ -578,6 +595,9 @@ export async function computeSalesPerformance(params = {}) {
     inv_cost_9005: Math.round(totInv9005),
     total_inv_cost: Math.round(totInvAll),
     gmroi_pct: totInvAll > 0 ? round1((totProfit / totInvAll) * 100) : 0,
+    annualized_gmroi_pct: totInvAll > 0 ? round1(((totProfit / totInvAll) * 100) * annualMultiplier) : 0,
+    annual_multiplier: Number(annualMultiplier.toFixed(2)),
+    period_weeks: round1(periodWeeks),
   };
 
   const activeForAvg = rows.filter(r => r.qty > 0);
@@ -657,9 +677,12 @@ export async function computeSalesPerformance(params = {}) {
     bcg_counts,
     bcg_thresholds: {
       avg_sold_rev: Math.round(avgSoldRev),
+      median_sold_rev: Math.round(medianSoldRev),
       overall_margin_pct: round1(overallMarginPct),
       sold_count: soldRows.length,
     },
+    annual_multiplier: Number(annualMultiplier.toFixed(2)),
+    period_weeks: round1(periodWeeks),
     slip_context,
     trend,
     rows,

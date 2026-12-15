@@ -170,7 +170,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
         {/* 2. OPERATIONS PILLAR */}
         <section className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-2xl p-5 shadow-sm flex flex-col justify-between gap-4">
           <div className="space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#C97B35] to-[#8F4F1B] text-white flex items-center justify-center shadow-sm">
                   <Truck className="w-5 h-5" />
@@ -180,28 +180,45 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                   <div className="text-[11px] text-[#7A6656]">{t('Điều phối, Báo giá & Hậu mãi', 'Dispatch, Quotes & After-Sales')}</div>
                 </div>
               </div>
-              {o.avg_csat > 0 && (
-                <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-900 border border-amber-200 text-[10px] font-bold inline-flex items-center gap-1">
-                  <Star className="w-3 h-3 fill-amber-500 text-amber-500" /> {o.avg_csat}/5
-                </span>
-              )}
+              <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                {o.month_orders > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-[#234E36] border border-emerald-200 text-[10px] font-bold">
+                    {o.current_month?.slice(5)}: {o.month_completion_pct || 0}% ({o.month_done}/{o.month_orders})
+                  </span>
+                )}
+                {o.avg_csat > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-900 border border-amber-200 text-[10px] font-bold inline-flex items-center gap-1">
+                    <Star className="w-3 h-3 fill-amber-500 text-amber-500" /> {o.avg_csat}/5
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
-              <div className="bg-[#FBF7F0] rounded-xl p-3 border border-[#EFE6D8]">
+              <button
+                type="button"
+                onClick={() => canDo(user, 'orders', 'view') && jump('orders', { subTab: 'orders' })}
+                className="text-left bg-[#FBF7F0] hover:bg-[#F3EADF] rounded-xl p-3 border border-[#EFE6D8] transition cursor-pointer"
+              >
                 <div className="text-[10px] font-semibold text-[#7A6656]">{t('Tổng đơn giao/lắp', 'Total Dispatch Orders')}</div>
                 <div className="text-lg font-extrabold text-[#3B281A] mt-0.5">{fmtNum(o.total_orders || 0)}</div>
                 <div className="text-[10px] text-[#7A6656]">
                   {t('Đang xử lý:', 'Open:')} <b className="text-amber-800">{fmtNum(o.open_orders || 0)}</b> • {t('Xong:', 'Done:')} <b className="text-[#234E36]">{fmtNum(o.done_orders || 0)}</b>
                 </div>
-              </div>
-              <div className="bg-[#FBF7F0] rounded-xl p-3 border border-[#EFE6D8]">
+              </button>
+              <button
+                type="button"
+                onClick={() => canDo(user, 'warranty', 'view') ? jump('warranty', { subTab: 'warranty' }) : jump('orders', { subTab: 'handovers' })}
+                className="text-left bg-[#FBF7F0] hover:bg-[#F3EADF] rounded-xl p-3 border border-[#EFE6D8] transition cursor-pointer"
+              >
                 <div className="text-[10px] font-semibold text-[#7A6656]">{t('Biên bản & Bảo hành', 'Handovers & QC')}</div>
                 <div className="text-lg font-extrabold text-[#234E36] mt-0.5">{fmtNum(o.handovers_total || 0)} <span className="text-xs font-semibold text-[#7A6656]">BM</span></div>
                 <div className="text-[10px] text-[#7A6656]">
-                  BM-02 {t('mở:', 'open:')} <b className="text-rose-700">{o.warranty_open || 0}</b> • QC: <b>{o.qc_defective_units || 0}</b>
+                  BM-02: <b className="text-rose-700">{o.warranty_open || 0}</b>
+                  {o.warranty_overdue > 0 && <span className="text-rose-700 font-bold"> ({o.warranty_overdue} {t('quá SLA', 'overdue')})</span>}
+                  {' '}• QC: <b>{o.qc_defective_units || 0}</b>
                 </div>
-              </div>
+              </button>
             </div>
           </div>
 
@@ -210,6 +227,9 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
               <>
                 <button type="button" onClick={() => jump('orders', { subTab: 'orders' })} className="px-2.5 py-1.5 rounded-lg bg-[#8F4F1B] text-white text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#703d14] cursor-pointer">
                   {t('Điều phối', 'Dispatch')} <ArrowUpRight className="w-3 h-3" />
+                </button>
+                <button type="button" onClick={() => jump('orders', { subTab: 'handovers' })} className="px-2.5 py-1.5 rounded-lg bg-[#F4ECE0] text-[#3B281A] text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#E8DBC8] cursor-pointer">
+                  {t('Biên bản BM-01/05', 'Handovers')} <ArrowUpRight className="w-3 h-3" />
                 </button>
                 <button type="button" onClick={() => jump('quote')} className="px-2.5 py-1.5 rounded-lg bg-[#F4ECE0] text-[#3B281A] text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#E8DBC8] cursor-pointer">
                   {t('Báo giá Ship & Lắp', 'Shipping Quote')} <ArrowUpRight className="w-3 h-3" />
@@ -243,24 +263,52 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
-              <div className="bg-[#FBF7F0] rounded-xl p-3 border border-[#EFE6D8]">
+              <button
+                type="button"
+                onClick={() => canDo(user, 'warehouse', 'view') && jump('warehouse', { subTab: 'wh9005' })}
+                className="text-left bg-[#FBF7F0] hover:bg-[#F3EADF] rounded-xl p-3 border border-[#EFE6D8] transition cursor-pointer"
+              >
                 <div className="text-[10px] font-semibold text-[#7A6656]">{t('Tồn Kho 9005 (DC)', 'WH 9005 Stock')}</div>
                 <div className="text-lg font-extrabold text-[#3B281A] mt-0.5">{fmtShortVnd(w.cost_9005 || 0)}</div>
                 <div className="text-[10px] text-[#7A6656]">{fmtNum(w.qty_9005 || 0)} pcs • {fmtNum(w.skus_9005 || 0)} SKU</div>
-              </div>
-              <div className="bg-[#FBF7F0] rounded-xl p-3 border border-[#EFE6D8]">
+              </button>
+              <button
+                type="button"
+                onClick={() => canDo(user, 'warehouse', 'view') && jump('warehouse', { subTab: 'store3001' })}
+                className="text-left bg-[#FBF7F0] hover:bg-[#F3EADF] rounded-xl p-3 border border-[#EFE6D8] transition cursor-pointer"
+              >
                 <div className="text-[10px] font-semibold text-[#7A6656]">{t('Tồn Store 3001', 'Store 3001 Stock')}</div>
                 <div className="text-lg font-extrabold text-[#224B85] mt-0.5">{fmtShortVnd(w.cost_3001 || 0)}</div>
                 <div className="text-[10px] text-[#7A6656]">{fmtNum(w.qty_3001 || 0)} pcs • {fmtNum(w.skus_3001 || 0)} SKU</div>
-              </div>
+              </button>
             </div>
 
-            <div className="flex items-center justify-between text-[11px] bg-amber-50/70 border border-amber-200 rounded-xl px-3 py-2 text-amber-950">
-              <span className="inline-flex items-center gap-1 font-semibold">
-                <Clock className="w-3.5 h-3.5 text-amber-700" />
-                {t('Tồn Aging > 6 tháng:', 'Aging > 6M Stock:')}
-              </span>
-              <span className="font-mono font-bold">{fmtShortVnd(w.aging_over_6m_val || 0)} ({agingOver6mPct}%)</span>
+            <div className="space-y-1.5">
+              <button
+                type="button"
+                onClick={() => canDo(user, 'warehouse', 'view') && jump('warehouse', { subTab: 'aging' })}
+                className="w-full flex items-center justify-between text-[11px] bg-amber-50/70 hover:bg-amber-100/70 border border-amber-200 rounded-xl px-3 py-2 text-amber-950 transition cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-1 font-semibold">
+                  <Clock className="w-3.5 h-3.5 text-amber-700" />
+                  {t('Tồn Aging > 6 tháng:', 'Aging > 6M Stock:')}
+                </span>
+                <span className="font-mono font-bold">{fmtShortVnd(w.aging_over_6m_val || 0)} ({agingOver6mPct}%) →</span>
+              </button>
+              {(w.negative_skus_3001 > 0 || w.replenish_needed_count > 0) && (
+                <button
+                  type="button"
+                  onClick={() => canDo(user, 'warehouse', 'view') && jump('warehouse', { subTab: 'store3001', store3001Sub: 'alerts' })}
+                  className="w-full flex items-center justify-between text-[11px] bg-rose-50/80 hover:bg-rose-100/80 border border-rose-200 rounded-xl px-3 py-1.5 text-rose-900 transition cursor-pointer"
+                >
+                  <span className="font-semibold">
+                    {w.negative_skus_3001 > 0 && <>{t(`Tồn âm 3001: ${w.negative_skus_3001} SKU`, `Negative 3001: ${w.negative_skus_3001}`)}</>}
+                    {w.negative_skus_3001 > 0 && w.replenish_needed_count > 0 && ' • '}
+                    {w.replenish_needed_count > 0 && <>{t(`Cần bổ sung kệ: ${w.replenish_needed_count}`, `Replenish: ${w.replenish_needed_count}`)}</>}
+                  </span>
+                  <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+                </button>
+              )}
             </div>
           </div>
 
@@ -276,6 +324,11 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                 <button type="button" onClick={() => jump('warehouse', { subTab: 'aging' })} className="px-2.5 py-1.5 rounded-lg bg-[#F4ECE0] text-[#3B281A] text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#E8DBC8] cursor-pointer">
                   Aging Stock <ArrowUpRight className="w-3 h-3" />
                 </button>
+                {canDo(user, 'warehouse', 'approve') && (
+                  <button type="button" onClick={() => jump('warehouse', { subTab: 'erp' })} className="px-2.5 py-1.5 rounded-lg bg-[#224B85] text-white text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#1a3a68] cursor-pointer">
+                    + ERP CSV
+                  </button>
+                )}
               </>
             )}
           </div>
@@ -284,7 +337,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
         {/* 4. LOGISTICS (3PL) PILLAR */}
         <section className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-2xl p-5 shadow-sm flex flex-col justify-between gap-4">
           <div className="space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#2D7A8C] to-[#194E5C] text-white flex items-center justify-center shadow-sm">
                   <BarChart3 className="w-5 h-5" />
@@ -296,9 +349,19 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                   </div>
                 </div>
               </div>
-              <span className="px-2 py-0.5 rounded-full bg-teal-50 text-teal-900 border border-teal-200 text-[10px] font-bold">
-                {l.fee_ratio_pct || 0}% / DT
-              </span>
+              <div className="text-right">
+                <span
+                  title={t('Tỷ lệ Phí 3PL / Doanh thu đơn CÓ GIAO (chưa VAT)', '3PL Cost / Delivered Orders Net Sales (excl. VAT)')}
+                  className="px-2 py-0.5 rounded-full bg-teal-50 text-teal-900 border border-teal-200 text-[10px] font-bold inline-block"
+                >
+                  {l.fee_ratio_pct || 0}% / {t('DT giao (chưa VAT)', 'Deliv. Sales')}
+                </span>
+                {l.fee_vs_store_sales_pct > 0 && (
+                  <div className="text-[9.5px] text-[#7A6656] mt-0.5 font-mono">
+                    {l.fee_vs_store_sales_pct}% / {t('Tổng DT POS', 'Store POS Rev')}
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
@@ -310,7 +373,9 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
               <div className="bg-[#FBF7F0] rounded-xl p-3 border border-[#EFE6D8]">
                 <div className="text-[10px] font-semibold text-[#7A6656]">{t('Khách trả Giao & Lắp', 'Customer Paid')}</div>
                 <div className="text-lg font-extrabold text-[#234E36] mt-0.5">{fmtShortVnd(l.month_cust_paid || 0)}</div>
-                <div className="text-[10px] text-[#7A6656]">{t('Lũy kế:', 'All-time:')} {fmtNum(l.total_slips_all || 0)} slips</div>
+                <div className="text-[10px] text-[#7A6656]">
+                  {t('Thu hồi cước:', 'Recovery:')} <b className="text-[#224B85]">{l.cust_recovery_pct || 0}%</b> • {fmtNum(l.total_slips_all || 0)} {t('lũy kế', 'total')}
+                </div>
               </div>
             </div>
           </div>
@@ -332,7 +397,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
         {/* 5. ALLOWANCE PILLAR */}
         <section className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-2xl p-5 shadow-sm flex flex-col justify-between gap-4">
           <div className="space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#8C5B32] to-[#5C381A] text-white flex items-center justify-center shadow-sm">
                   <Calculator className="w-5 h-5" />
@@ -363,6 +428,22 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                 </div>
               </div>
             </div>
+
+            {(a.open_month_installs > 0 || a.open_month_unverified_bm01 > 0) && (
+              <button
+                type="button"
+                onClick={() => canDo(user, 'allowance', 'view') && jump('allowance', { subTab: 'calc' })}
+                className="w-full flex items-center justify-between text-[11px] bg-amber-50/75 hover:bg-amber-100/75 border border-amber-200 rounded-xl px-3 py-1.5 text-amber-950 transition cursor-pointer"
+              >
+                <span className="font-semibold">
+                  {t(`Kỳ mở chưa chốt (${a.open_month || 'MTD'}): ${a.open_month_installs} đơn lắp`, `Open period (${a.open_month || 'MTD'}): ${a.open_month_installs} jobs`)}
+                  {a.open_month_unverified_bm01 > 0 && (
+                    <b className="text-rose-700"> • {a.open_month_unverified_bm01} {t('thiếu BM-01', 'pending BM-01')}</b>
+                  )}
+                </span>
+                <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap gap-1.5 pt-3 border-t border-[#EFE6D8]">
@@ -382,7 +463,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
         {/* 6. PRODUCTS PILLAR */}
         <section className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-2xl p-5 shadow-sm flex flex-col justify-between gap-4">
           <div className="space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#7B4B94] to-[#4E2C61] text-white flex items-center justify-center shadow-sm">
                   <Package className="w-5 h-5" />
@@ -398,19 +479,40 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
-              <div className="bg-[#FBF7F0] rounded-xl p-3 border border-[#EFE6D8]">
+              <button
+                type="button"
+                onClick={() => canDo(user, 'master', 'view') && jump('master', { subTab: 'products' })}
+                className="text-left bg-[#FBF7F0] hover:bg-[#F3EADF] rounded-xl p-3 border border-[#EFE6D8] transition cursor-pointer"
+              >
                 <div className="text-[10px] font-semibold text-[#7A6656]">{t('Master Data SKU', 'Master SKUs')}</div>
                 <div className="text-lg font-extrabold text-[#3B281A] mt-0.5">{fmtNum(p.total_skus || 0)}</div>
                 <div className="text-[10px] text-[#7A6656]">{t('Đang bán POS:', 'Selling:')} <b className="text-[#234E36]">{fmtNum(p.selling_pos || 0)}</b></div>
-              </div>
-              <div className="bg-[#FBF7F0] rounded-xl p-3 border border-[#EFE6D8]">
+              </button>
+              <button
+                type="button"
+                onClick={() => canDo(user, 'merchandise', 'view') && jump('merchandise', { subTab: 'orders' })}
+                className="text-left bg-[#FBF7F0] hover:bg-[#F3EADF] rounded-xl p-3 border border-[#EFE6D8] transition cursor-pointer"
+              >
                 <div className="text-[10px] font-semibold text-[#7A6656]">{t('Đơn đặt hàng (PO)', 'Purchase Orders')}</div>
                 <div className="text-lg font-extrabold text-[#4E2C61] mt-0.5">{fmtNum(p.total_pos || 0)}</div>
                 <div className="text-[10px] text-[#7A6656]">
                   {t('Đang mở:', 'Open:')} <b>{p.open_pos || 0}</b> • HDLR: <b>{p.guides_count || 0}</b>
                 </div>
-              </div>
+              </button>
             </div>
+
+            {(p.critical_reorder_count > 0 || p.need_order_count > 0) && (
+              <button
+                type="button"
+                onClick={() => canDo(user, 'merchandise', 'view') && jump('merchandise', { subTab: 'planning' })}
+                className="w-full flex items-center justify-between text-[11px] bg-purple-50/75 hover:bg-purple-100/75 border border-purple-200 rounded-xl px-3 py-1.5 text-purple-950 transition cursor-pointer"
+              >
+                <span className="font-semibold">
+                  {t(`Hoạch định tồn: ${p.critical_reorder_count} SKU khẩn cấp / ${p.need_order_count} cần đặt PO`, `Safety Stock: ${p.critical_reorder_count} critical / ${p.need_order_count} need PO`)}
+                </span>
+                <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap gap-1.5 pt-3 border-t border-[#EFE6D8]">
@@ -418,6 +520,9 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
               <>
                 <button type="button" onClick={() => jump('merchandise', { subTab: 'orders' })} className="px-2.5 py-1.5 rounded-lg bg-[#4E2C61] text-white text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#3c214b] cursor-pointer">
                   <ShoppingBag className="w-3 h-3" /> {t('Đặt hàng (PO)', 'POs')} <ArrowUpRight className="w-3 h-3" />
+                </button>
+                <button type="button" onClick={() => jump('merchandise', { subTab: 'planning' })} className="px-2.5 py-1.5 rounded-lg bg-[#F4ECE0] text-[#3B281A] text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#E8DBC8] cursor-pointer">
+                  {t('Tồn an toàn (SS)', 'Safety Stock')} <ArrowUpRight className="w-3 h-3" />
                 </button>
                 <button type="button" onClick={() => jump('merchandise', { subTab: 'suppliers' })} className="px-2.5 py-1.5 rounded-lg bg-[#F4ECE0] text-[#3B281A] text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#E8DBC8] cursor-pointer">
                   {t('Hồ sơ NCC', 'Suppliers')} <ArrowUpRight className="w-3 h-3" />

@@ -190,9 +190,19 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
     }
   }, [subTab]);
 
-  // Handle cross-module deep-links from Dashboard (`subTab: 'performance'`) or Dispatch (`openInvoice`)
+  // Handle cross-module deep-links from Dashboard (`overview` / `performance`) or Dispatch (`openInvoice`)
   useEffect(() => {
     if (!navIntent) return;
+    if (navIntent.subTab === 'overview') {
+      setSubTab('overview');
+      if (onConsumeIntent) onConsumeIntent();
+      return;
+    }
+    if (navIntent.subTab === 'insight' && !navIntent.openInvoice) {
+      setSubTab('insight');
+      if (onConsumeIntent) onConsumeIntent();
+      return;
+    }
     if (navIntent.subTab === 'performance') {
       setSubTab('performance');
       if (navIntent.salesPerfView) {
