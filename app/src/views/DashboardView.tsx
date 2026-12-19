@@ -33,6 +33,12 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
   const canUploadTx = canDo(user, 'sales', 'export');
   const canUploadTxDetail = canDo(user, 'delivery3pl', 'export');
   const canUploadErp = canDo(user, 'warehouse', 'approve');
+  const canUploadAny = canUploadTx || canUploadTxDetail || canUploadErp;
+  const defaultCsvType: DashboardCsvType = canUploadTx
+    ? 'transaction'
+    : canUploadTxDetail
+      ? 'transaction_detail'
+      : 'erp';
 
   const load = async (force = false) => {
     setLoading(true);
@@ -87,50 +93,6 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
               'Live 6-pillar overview: Sales · Operations · Warehouse · Logistics · Allowance · Products — click any link to jump directly into its module.'
             )}
           </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {canUploadTx && (
-            <button
-              type="button"
-              onClick={() => setCsvModalType('transaction')}
-              className="px-3 py-1.5 rounded-lg bg-[#224B85] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#1a3a68] cursor-pointer shadow-xs"
-              title={t('Nạp file transaction_*.csv (POS Header: Khách hàng, Thanh toán, Doanh thu)', 'Import transaction_*.csv (POS Header: Customers, Payments, Revenue)')}
-            >
-              <UploadCloud className="w-3.5 h-3.5" />
-              {t('Nạp Journal Transaction', 'Upload Journal Transaction')}
-            </button>
-          )}
-          {canUploadTxDetail && (
-            <button
-              type="button"
-              onClick={() => setCsvModalType('transaction_detail')}
-              className="px-3 py-1.5 rounded-lg bg-[#194E5C] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#133b46] cursor-pointer shadow-xs"
-              title={t('Nạp file transaction_detail_*.csv (3PL & Chi tiết SKU)', 'Import transaction_detail_*.csv (3PL & SKU details)')}
-            >
-              <UploadCloud className="w-3.5 h-3.5" />
-              {t('Nạp Journal Transaction_Detail', 'Upload Journal Transaction_Detail')}
-            </button>
-          )}
-          {canUploadErp && (
-            <button
-              type="button"
-              onClick={() => setCsvModalType('erp')}
-              className="px-3 py-1.5 rounded-lg bg-[#3B281A] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#563C28] cursor-pointer shadow-xs"
-              title={t('Nạp file InventoryPLU_*.csv cho Kho 9005 / Store 3001', 'Import InventoryPLU_*.csv for WH 9005 / Store 3001')}
-            >
-              <UploadCloud className="w-3.5 h-3.5" />
-              {t('Nạp Inventory 9005/3001', 'Upload Inventory 9005/3001')}
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => load(true)}
-            disabled={loading}
-            className="px-3 py-1.5 rounded-lg bg-white border border-[#DCCBB6] text-xs font-semibold text-[#3B281A] inline-flex items-center gap-1.5 hover:bg-[#FBF7F0] cursor-pointer disabled:opacity-60"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            {t('Làm mới', 'Refresh')}
-          </button>
         </div>
       </div>
 
@@ -367,11 +329,6 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                 <button type="button" onClick={() => jump('warehouse', { subTab: 'aging' })} className="px-2.5 py-1.5 rounded-lg bg-[#F4ECE0] text-[#3B281A] text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#E8DBC8] cursor-pointer">
                   Aging Stock <ArrowUpRight className="w-3 h-3" />
                 </button>
-                {canDo(user, 'warehouse', 'approve') && (
-                  <button type="button" onClick={() => jump('warehouse', { subTab: 'erp' })} className="px-2.5 py-1.5 rounded-lg bg-[#224B85] text-white text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#1a3a68] cursor-pointer">
-                    + ERP CSV
-                  </button>
-                )}
               </>
             )}
           </div>
@@ -579,6 +536,34 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
             )}
           </div>
         </section>
+      </div>
+
+      {/* Floating Right-Middle Quick Actions (Nạp CSV + Làm mới) */}
+      <div className="fixed right-2.5 top-1/2 -translate-y-1/2 z-40 flex flex-col gap-1.5">
+        {canUploadAny && (
+          <button
+            type="button"
+            onClick={() => setCsvModalType(defaultCsvType)}
+            title={t(
+              'Nạp CSV: Journal Transaction, Transaction_Detail hoặc Inventory 9005/3001',
+              'Import CSV: Journal Transaction, Transaction_Detail, or Inventory 9005/3001'
+            )}
+            className="w-14 px-1.5 py-1.5 rounded-xl bg-[#3B281A]/95 hover:bg-[#563C28] text-white shadow-lg border border-white/15 backdrop-blur-xs flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer opacity-90 hover:opacity-100 hover:scale-105"
+          >
+            <UploadCloud className="w-3.5 h-3.5" />
+            <span className="text-[9px] font-bold leading-tight text-center">{t('Nạp CSV', 'CSV')}</span>
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => load(true)}
+          disabled={loading}
+          title={t('Làm mới dữ liệu Dashboard', 'Refresh Dashboard data')}
+          className="w-14 px-1.5 py-1.5 rounded-xl bg-white/95 hover:bg-[#FBF7F0] text-[#3B281A] shadow-lg border border-[#DCCBB6] backdrop-blur-xs flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer opacity-90 hover:opacity-100 hover:scale-105 disabled:opacity-55"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          <span className="text-[9px] font-bold leading-tight text-center">{t('Làm mới', 'Refresh')}</span>
+        </button>
       </div>
 
       {/* Lazy Pop-Up Modal for Quick CSV Uploads (transaction / transaction_detail / ERP 9005 & 3001) */}

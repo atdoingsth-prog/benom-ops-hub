@@ -114,10 +114,10 @@ export default function DashboardCsvUploadModal({ user, initialType, onClose, on
     }
   };
 
-  const switcherOptions: Array<{ key: DashboardCsvType; label: string; allowed: boolean }> = [
-    { key: 'transaction', label: 'Journal Transaction CSV (POS Header)', allowed: canTx },
-    { key: 'transaction_detail', label: 'Journal Transaction_Detail CSV (3PL)', allowed: canTxDetail },
-    { key: 'erp', label: 'Inventory 9005/3001 CSV', allowed: canErp },
+  const switcherOptions: Array<{ key: DashboardCsvType; shortLabel: string; label: string; icon: any; allowed: boolean }> = [
+    { key: 'transaction', shortLabel: 'Journal Transaction', label: 'Journal Transaction CSV (POS Header)', icon: Receipt, allowed: canTx },
+    { key: 'transaction_detail', shortLabel: 'Transaction_Detail', label: 'Journal Transaction_Detail CSV (3PL)', icon: Truck, allowed: canTxDetail },
+    { key: 'erp', shortLabel: 'Inventory 9005/3001', label: 'Inventory 9005/3001 CSV', icon: Warehouse, allowed: canErp },
   ];
 
   return (
@@ -144,30 +144,41 @@ export default function DashboardCsvUploadModal({ user, initialType, onClose, on
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <select
-              aria-label={t('Chọn loại CSV', 'Select CSV type')}
-              value={csvType}
-              onChange={(e) => { setCsvType(e.target.value as DashboardCsvType); setResult(null); }}
-              className="text-xs font-bold border border-[#DCCBB6] rounded-lg px-2.5 py-1.5 bg-white text-[#3B281A] cursor-pointer"
-            >
-              {switcherOptions.filter(o => o.allowed).map(o => (
-                <option key={o.key} value={o.key}>{o.label}</option>
-              ))}
-            </select>
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-1.5 rounded-lg hover:bg-[#EFE6D8] cursor-pointer"
-              aria-label="Close"
-            >
-              <X className="w-4 h-4 text-[#6A5646]" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg hover:bg-[#EFE6D8] cursor-pointer shrink-0"
+            aria-label="Close"
+          >
+            <X className="w-4 h-4 text-[#6A5646]" />
+          </button>
         </div>
 
         {/* Body */}
         <div className="p-5 space-y-4">
+          {/* Quick 3-Type Selector Tabs */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            {switcherOptions.filter(o => o.allowed).map(o => {
+              const Icon = o.icon;
+              const isActive = csvType === o.key;
+              return (
+                <button
+                  key={o.key}
+                  type="button"
+                  onClick={() => { setCsvType(o.key); setResult(null); }}
+                  className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    isActive
+                      ? 'bg-[#3B281A] text-white border-[#3B281A] shadow-sm'
+                      : 'bg-[#FAF7F2] text-[#563C28] border-[#DCCBB6] hover:bg-[#F3ECE0]'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{o.shortLabel}</span>
+                </button>
+              );
+            })}
+          </div>
+
           <p className="text-xs text-[#563C28] leading-relaxed">
             {lang === 'en' ? active.descEn : active.descVi}
           </p>

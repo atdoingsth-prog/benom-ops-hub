@@ -1,8 +1,8 @@
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowUpRight, BarChart3, Check, Download, GitMerge, Plus, Search, Sparkles, Trash2, Truck, UploadCloud, X
+  ArrowUpRight, BarChart3, Check, Download, GitMerge, Plus, Search, Sparkles, Trash2, Truck, X
 } from 'lucide-react';
-import { apiDownload, apiGet, apiSend, apiUpload, AuthUser, canDo, fmtMonth, fmtVnd, NavIntent } from '../api';
+import { apiDownload, apiGet, apiSend, AuthUser, canDo, fmtMonth, fmtVnd, NavIntent } from '../api';
 import NumberInput from '../components/NumberInput';
 import { useI18n } from '../i18n';
 
@@ -89,8 +89,6 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
   const [month, setMonthState] = useState<string>(() => localStorage.getItem('benom_3pl_month') || 'LATEST');
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [uploading, setUploading] = useState(false);
-  const [uploadingTx, setUploadingTx] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [searchQ, setSearchQ] = useState('');
   const [visibleLimit, setVisibleLimit] = useState(50);
@@ -182,47 +180,6 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
       setDetailSlipNo(slip);
     }
   }, [navIntent?.nonce]);
-
-  const handleUploadPos = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setUploading(true);
-    try {
-      const { precompactPosTransactionCsv } = await import('../lib/csvPrecompact');
-      const prep = await precompactPosTransactionCsv(file);
-      const res = await apiUpload('/api/delivery-tracking/upload-pos', prep.file);
-      const uploadedMonths: string[] = Array.isArray(res.months) ? [...res.months].sort() : [];
-      const targetMonth = uploadedMonths.length ? uploadedMonths[uploadedMonths.length - 1] : 'LATEST';
-      onToast(`Đã nạp ${res.total_pos_slips} hóa đơn POS (${targetMonth !== 'LATEST' ? fmtMonth(targetMonth) : 'mới nhất'}) • Tự động tách ${res.auto_tracked_delivery_slips} đơn có phí giao/lắp!`);
-      setMonth(targetMonth);
-      await load(targetMonth, true);
-    } catch (err: any) {
-      onToast(err.message, 'err');
-    } finally {
-      setUploading(false);
-    }
-  };
-
-  const handleUploadTransactions = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setUploadingTx(true);
-    try {
-      const res = await apiUpload('/api/sales/import-transactions', file);
-      onToast(
-        t(
-          `Đã nạp ${res.total_slips} phiếu transaction POS Header (${(res.months || []).join(', ')}) — đã cập nhật doanh thu tháng!`,
-          `Imported ${res.total_slips} POS transaction header slips (${(res.months || []).join(', ')}) — monthly revenue updated!`
-        )
-      );
-    } catch (err: any) {
-      onToast(err.message, 'err');
-    } finally {
-      setUploadingTx(false);
-    }
-  };
 
   const setField = (slipNo: string, field: string, value: any) => {
     setEdits(prev => ({
@@ -453,8 +410,8 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
               <h1 className="text-2xl font-bold text-[#3B281A]">{t('Theo Dõi Giao Hàng 3PL (Từ POS Transaction Detail)', '3PL Delivery Tracking (From POS Transaction Detail)')}</h1>
               <p className="text-xs text-[#6e5543] mt-0.5">
                 {t(
-                  'Thay thế hoàn toàn Google Sheets: nạp transaction_detail_*.csv để tự tách Phí giao/lắp & Net Sales (Tax excl.), điền 3PL & Fee trực tiếp và tự xuất bảng Pivot.',
-                  'Replaces Google Sheets: upload transaction_detail_*.csv to auto-split delivery/install fees & Net Sales (Tax excl.), enter 3PL & Fee inline, and export Pivot reports.'
+                  'Thay thế hoàn toàn Google Sheets: tự tách Phí giao/lắp & Net Sales (Tax excl.) từ POS, điền 3PL & Fee trực tiếp và xuất bảng Pivot. (Nạp CSV tại Dashboard)',
+                  'Replaces Google Sheets: auto-splits delivery/install fees & Net Sales (Tax excl.) from POS, inline 3PL & Fee entry, and Pivot export. (Upload CSV on Dashboard)'
                 )}
               </p>
             </div>
@@ -493,24 +450,6 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
                   <option key={m} value={m}>{fmtMonth(m)}</option>
                 ))}
               </select>
-
-              {canExport && (
-                <>
-                  <label className="px-3.5 py-2 rounded-lg bg-[#3B281A] text-[#F8F4EC] text-xs font-semibold flex items-center gap-1.5 hover:bg-[#563C28] cursor-pointer">
-                    <UploadCloud className="w-4 h-4" />
-                    {uploading ? t('Đang nạp CSV...', 'Importing CSV...') : t('Nạp transaction_detail CSV', 'Import transaction_detail CSV')}
-                    <input type="file" accept=".csv" className="hidden" onChange={handleUploadPos} />
-                  </label>
-                  <label
-                    className="px-3.5 py-2 rounded-lg bg-[#224B85] text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-[#1a3a68] cursor-pointer"
-                    title={t('Nạp file transaction_*.csv (POS Header: Khách hàng, Thu ngân, Thanh toán, Hủy/Trả)', 'Import transaction_*.csv (POS Header: Customers, Cashiers, Payments, Voids/Returns)')}
-                  >
-                    <UploadCloud className="w-4 h-4" />
-                    {uploadingTx ? t('Đang nạp...', 'Importing...') : t('Nạp transaction CSV', 'Import transaction CSV')}
-                    <input type="file" accept=".csv" className="hidden" onChange={handleUploadTransactions} />
-                  </label>
-                </>
-              )}
 
               {canCreate && (
                 <>

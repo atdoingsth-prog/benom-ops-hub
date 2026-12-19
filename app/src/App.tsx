@@ -184,8 +184,8 @@ export default function App() {
         id: 'delivery3pl',
         labelVi: 'Báo cáo 3PL (POS)',
         labelEn: '3PL Report (POS)',
-        descVi: 'Đối soát phí 3PL, nạp transaction & transaction_detail CSV',
-        descEn: '3PL fee audit, transaction & transaction_detail CSV import',
+        descVi: 'Đối soát phí 3PL, phí giao/lắp & bảng Pivot theo tháng',
+        descEn: '3PL fee audit, delivery/install fees & monthly Pivot report',
         icon: BarChart3,
         gradient: 'bg-gradient-to-br from-[#2D7A8C] to-[#194E5C]',
       });

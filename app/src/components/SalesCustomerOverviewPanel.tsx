@@ -2,9 +2,9 @@ import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from
 import {
   AlertTriangle, ArrowUpRight, BarChart3, Calendar, CheckCircle2, ChevronDown, ChevronUp,
   Clock, CreditCard, Download, Layers, Maximize2, Package, Receipt, ShoppingBag, Sparkles,
-  TrendingDown, TrendingUp, UploadCloud, Users, X,
+  TrendingDown, TrendingUp, Users, X,
 } from 'lucide-react';
-import { apiDownload, apiGet, apiUpload, AuthUser, canDo, fmtNum, fmtVnd } from '../api';
+import { apiDownload, apiGet, AuthUser, canDo, fmtNum, fmtVnd } from '../api';
 import { useI18n } from '../i18n';
 import type { PieDatum } from './SalesOverviewPieChart';
 import type { SlipDrillQuery } from './SalesOverviewSlipsModal';
@@ -81,12 +81,12 @@ export default function SalesCustomerOverviewPanel({
   const { lang, t } = useI18n();
   const canExport = canDo(user, 'sales', 'export');
 
+  const [storeFilter, setStoreFilter] = useState<'ALL' | '3001' | '1001'>('ALL');
   const [granularity, setGranularity] = useState<'week' | 'month' | 'quarter' | 'year'>(syncTimeframe?.granularity || 'month');
   const [period, setPeriod] = useState<string>(syncTimeframe?.period || '');
   const [compare, setCompare] = useState<'prev' | 'yoy' | 'none'>('prev');
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(false);
-  const [uploading, setUploading] = useState(false);
 
   const [tierMetric, setTierMetric] = useState<'revenue' | 'customers'>('revenue');
   const [basketMetric, setBasketMetric] = useState<'customers' | 'revenue'>('customers');
@@ -104,10 +104,10 @@ export default function SalesCustomerOverviewPanel({
     setPeriod(syncTimeframe.period || '');
   }, [syncTimeframe?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const load = useCallback(async (g = granularity, p = period, c = compare, opts?: { silent?: boolean; force?: boolean }) => {
+  const load = useCallback(async (g = granularity, p = period, c = compare, st = storeFilter, opts?: { silent?: boolean; force?: boolean }) => {
     if (!opts?.silent) setLoading(true);
     try {
-      const qs = new URLSearchParams({ granularity: g, compare: c });
+      const qs = new URLSearchParams({ granularity: g, compare: c, store: st });
       if (p) qs.set('period', p);
       const res = await apiGet(`/api/sales/overview?${qs.toString()}`, { cacheMs: 30000, force: opts?.force });
       setData(res);
@@ -119,16 +119,16 @@ export default function SalesCustomerOverviewPanel({
     } finally {
       if (!opts?.silent) setLoading(false);
     }
-  }, [granularity, period, compare, onToast, onTimeframeChange]);
+  }, [granularity, period, compare, storeFilter, onToast, onTimeframeChange]);
 
   useEffect(() => {
-    load(granularity, period, compare);
-  }, [granularity, period, compare]); // eslint-disable-line react-hooks/exhaustive-deps
+    load(granularity, period, compare, storeFilter);
+  }, [granularity, period, compare, storeFilter]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const openSlips = (filterType: string, filterValue: string, title: string) => {
     const activeP = period || data?.period || '';
     if (!activeP) return;
-    setSlipDrill({ granularity, period: activeP, filterType, filterValue, title });
+    setSlipDrill({ store: storeFilter, granularity, period: activeP, filterType, filterValue, title });
   };
 
   const handleGranularity = (g: 'week' | 'month' | 'quarter' | 'year') => {
@@ -136,35 +136,13 @@ export default function SalesCustomerOverviewPanel({
     setPeriod('');
   };
 
-  const handleUploadTransactions = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setUploading(true);
-    try {
-      const res = await apiUpload('/api/sales/import-transactions', file);
-      onToast(
-        t(
-          `Đã nạp ${res.total_slips} phiếu transaction (${(res.months || []).join(', ')}) — dữ liệu đã cập nhật!`,
-          `Imported ${res.total_slips} transaction slips (${(res.months || []).join(', ')}) — overview updated!`
-        )
-      );
-      if (granularity === 'month' && res.latest_month) setPeriod(res.latest_month);
-      await load(granularity, granularity === 'month' && res.latest_month ? res.latest_month : period, compare, { silent: true, force: true });
-    } catch (err: any) {
-      onToast(err.message, 'err');
-    } finally {
-      setUploading(false);
-    }
-  };
-
   const handleExport = async () => {
     try {
-      const qs = new URLSearchParams({ granularity, compare });
+      const qs = new URLSearchParams({ granularity, compare, store: storeFilter });
       if (period) qs.set('period', period);
       await apiDownload(
         `/api/sales/overview/export?${qs.toString()}`,
-        `Benom_Sales_Overview_${granularity}_${data?.period || 'latest'}.xlsx`
+        `Benom_Sales_Overview_${storeFilter}_${granularity}_${data?.period || 'latest'}.xlsx`
       );
       onToast(t('Đã xuất báo cáo Excel Tổng quan!', 'Exported Excel Overview report!'));
     } catch (err: any) {
@@ -428,6 +406,23 @@ export default function SalesCustomerOverviewPanel({
       <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-3.5 shadow-sm flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <select
+            aria-label={t('Chọn cửa hàng', 'Store Filter')}
+            value={storeFilter}
+            onChange={(e) => { setStoreFilter(e.target.value as 'ALL' | '3001' | '1001'); setPeriod(''); }}
+            className={`text-xs font-bold border rounded-lg px-2.5 py-1.5 cursor-pointer ${
+              storeFilter === '1001'
+                ? 'bg-[#8F4F1B] border-[#8F4F1B] text-white'
+                : storeFilter === '3001'
+                  ? 'bg-[#234E36] border-[#234E36] text-white'
+                  : 'bg-[#FAF7F2] border-[#DCCBB6] text-[#3B281A]'
+            }`}
+          >
+            <option value="ALL">{t('Tất cả cửa hàng (3001 + 1001)', 'All Stores (3001 + 1001)')}</option>
+            <option value="3001">{t('Store 3001 — Parkson LTT', 'Store 3001 — Parkson LTT')}</option>
+            <option value="1001">{t('Store 1001 — Aeon BT (POS 20)', 'Store 1001 — Aeon BT (POS 20)')}</option>
+          </select>
+
+          <select
             aria-label={t('Chu kỳ phân tích', 'Granularity')}
             value={granularity}
             onChange={(e) => handleGranularity(e.target.value as any)}
@@ -481,13 +476,6 @@ export default function SalesCustomerOverviewPanel({
             </button>
           )}
           {canExport && (
-            <label className="px-3 py-1.5 rounded-lg bg-[#224B85] text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-[#1a3a68] cursor-pointer">
-              <UploadCloud className="w-3.5 h-3.5" />
-              {uploading ? t('Đang nạp...', 'Importing...') : t('Nạp transaction CSV', 'Import transaction CSV')}
-              <input type="file" accept=".csv" className="hidden" onChange={handleUploadTransactions} />
-            </label>
-          )}
-          {canExport && (
             <button
               type="button"
               onClick={handleExport}
@@ -498,6 +486,18 @@ export default function SalesCustomerOverviewPanel({
           )}
         </div>
       </div>
+
+      {storeFilter === '1001' && (
+        <div className="bg-amber-50/85 border border-amber-200 rounded-xl px-4 py-2 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2">
+          <span>
+            <b>Store 1001 — Aeon Mall Bình Tân (Pop-up):</b>{' '}
+            {t(
+              'Số liệu được tách tự động theo máy POS 20 (NV: BÙI PHẠM THANH XUÂN). Báo cáo Layer 1 ERP vẫn đang gộp chung tại Store 3001.',
+              'Automatically isolated by POS Terminal 20 (Staff: BUI PHAM THANH XUAN). ERP Layer 1 category report remains merged under Store 3001.'
+            )}
+          </span>
+        </div>
+      )}
 
       {loading && !data && (
         <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-10 text-center text-sm text-[#7A6656]">

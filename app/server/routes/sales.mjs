@@ -726,6 +726,7 @@ salesRouter.get('/api/sales/insights/export', requirePerm('sales', 'export'), wr
 // ─── CUSTOMER, ORDERS, REVENUE & PAYMENT OVERVIEW (WEEK / MONTH / QUARTER / YEAR) ───
 salesRouter.get('/api/sales/overview', requirePerm('sales', 'view'), wrap(async (req, res) => {
   const result = await computeSalesOverview({
+    store: req.query.store,
     granularity: req.query.granularity,
     period: req.query.period,
     compare: req.query.compare,
@@ -735,6 +736,7 @@ salesRouter.get('/api/sales/overview', requirePerm('sales', 'view'), wrap(async 
 
 salesRouter.get('/api/sales/overview/slips', requirePerm('sales', 'view'), wrap(async (req, res) => {
   const result = await queryOverviewSlips({
+    store: req.query.store,
     granularity: req.query.granularity,
     period: req.query.period,
     filter_type: req.query.filter_type,
@@ -747,6 +749,7 @@ salesRouter.get('/api/sales/overview/slips', requirePerm('sales', 'view'), wrap(
 
 salesRouter.get('/api/sales/overview/export', requirePerm('sales', 'export'), wrap(async (req, res) => {
   const result = await computeSalesOverview({
+    store: req.query.store,
     granularity: req.query.granularity,
     period: req.query.period,
     compare: req.query.compare,

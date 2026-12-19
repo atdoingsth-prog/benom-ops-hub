@@ -4,6 +4,7 @@ import { apiGet, fmtNum, fmtVnd } from '../api';
 import { useI18n } from '../i18n';
 
 export interface SlipDrillQuery {
+  store?: 'ALL' | '3001' | '1001';
   granularity: 'week' | 'month' | 'quarter' | 'year';
   period: string;
   filterType: string;
@@ -45,6 +46,7 @@ export default function SalesOverviewSlipsModal({ query, onClose, onOpenSlipDeta
       filter_value: query.filterValue,
       limit: String(limit),
     });
+    if (query.store && query.store !== 'ALL') qs.set('store', query.store);
     apiGet(`/api/sales/overview/slips?${qs.toString()}`)
       .then(res => { if (active) setData(res); })
       .catch((err: any) => onToast(err.message, 'err'))

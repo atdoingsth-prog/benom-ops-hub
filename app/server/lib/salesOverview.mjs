@@ -202,24 +202,43 @@ function summarizeSlice(rows) {
   };
 }
 
+function normalizeStoreFilter(raw) {
+  const s = String(raw || 'ALL').trim().toUpperCase();
+  return s === '1001' || s === '3001' ? s : 'ALL';
+}
+
+function receiptMatchesStore(r, storeFilter) {
+  if (storeFilter === 'ALL') return true;
+  const term = String(r.pos_terminal || '').trim();
+  const is1001 = term === '20' || term === '020';
+  return storeFilter === '1001' ? is1001 : !is1001;
+}
+
 export async function computeSalesOverview(params = {}) {
   const granularity = ['week', 'month', 'quarter', 'year'].includes(params.granularity)
     ? params.granularity
     : 'month';
   const compareMode = params.compare === 'none' ? 'none' : params.compare === 'yoy' ? 'yoy' : 'prev';
   const requestedPeriod = String(params.period || '').trim();
+  const storeFilter = normalizeStoreFilter(params.store);
 
-  const cacheKey = `sales:overview:${granularity}:${requestedPeriod || 'LATEST'}:${compareMode}`;
+  const cacheKey = `sales:overview:${storeFilter}:${granularity}:${requestedPeriod || 'LATEST'}:${compareMode}`;
   const cached = getServerCache(cacheKey);
   if (cached) return cached;
 
-  const [allReceipts, allLayer1] = await Promise.all([
+  const [rawReceipts, allLayer1] = await Promise.all([
     dbAll(`SELECT * FROM pos_receipts ORDER BY trading_dt ASC, slip_no ASC`),
-    dbAll(`SELECT * FROM layer1_monthly_sales WHERE store_code = '3001' ORDER BY sales_month ASC`),
+    storeFilter === '1001'
+      ? Promise.resolve([])
+      : dbAll(`SELECT * FROM layer1_monthly_sales WHERE store_code = '3001' ORDER BY sales_month ASC`),
   ]);
+  const allReceipts = storeFilter === 'ALL'
+    ? rawReceipts
+    : rawReceipts.filter(r => receiptMatchesStore(r, storeFilter));
 
   if (!allReceipts.length) {
     return {
+      store: storeFilter,
       granularity,
       period: '',
       compare_period: '',
@@ -683,22 +702,28 @@ export async function queryOverviewSlips(params = {}) {
     ? params.granularity
     : 'month';
   const period = String(params.period || '').trim();
+  const storeFilter = normalizeStoreFilter(params.store);
   const filterType = String(params.filter_type || 'all').trim();
   const filterValue = String(params.filter_value || '').trim();
   const limit = Math.min(200, Math.max(10, Number(params.limit) || 100));
   const offset = Math.max(0, Number(params.offset) || 0);
 
   // Use narrow SQL date filter when possible to avoid scanning all receipts
-  let sql = `SELECT * FROM pos_receipts`;
+  const clauses = [];
   const args = [];
   if (granularity === 'month' && /^\d{4}-\d{2}$/.test(period)) {
-    sql += ` WHERE sales_month = ?`;
+    clauses.push('sales_month = ?');
     args.push(period);
   } else if (granularity === 'year' && /^\d{4}$/.test(period)) {
-    sql += ` WHERE sales_month LIKE ?`;
+    clauses.push('sales_month LIKE ?');
     args.push(`${period}-%`);
   }
-  sql += ` ORDER BY trading_dt DESC, slip_no DESC`;
+  if (storeFilter === '1001') {
+    clauses.push(`pos_terminal IN ('20', '020')`);
+  } else if (storeFilter === '3001') {
+    clauses.push(`COALESCE(pos_terminal, '') NOT IN ('20', '020')`);
+  }
+  let sql = `SELECT * FROM pos_receipts${clauses.length ? ` WHERE ${clauses.join(' AND ')}` : ''} ORDER BY trading_dt DESC, slip_no DESC`;
 
   const candidates = await dbAll(sql, args);
   const inPeriod = period

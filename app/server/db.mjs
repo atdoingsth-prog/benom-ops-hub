@@ -859,9 +859,160 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_layer1_month ON layer1_monthly_sales(store_code, sales_month)`,
   `CREATE INDEX IF NOT EXISTS idx_pos_slips_month ON pos_slips(sales_month, sales_day DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_erp_store_month ON erp_snapshots(store_code, target_month)`,
+  // ─── benom hub 2.2: Product Develop (AP/Contracts, Clearance RACI #5, NPD RACI #1, QC Lot AQL) ───
+  `CREATE TABLE IF NOT EXISTS po_payments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    po_id INTEGER,
+    po_no TEXT DEFAULT '',
+    supplier_code TEXT DEFAULT '',
+    supplier_name TEXT NOT NULL,
+    payment_stage TEXT DEFAULT 'Đặt cọc (Deposit)',
+    amount_vnd REAL DEFAULT 0,
+    due_date TEXT DEFAULT '',
+    paid_date TEXT DEFAULT '',
+    status TEXT DEFAULT 'Pending',
+    docs_complete INTEGER DEFAULT 0,
+    invoice_ref TEXT DEFAULT '',
+    drive_url TEXT DEFAULT '',
+    notes TEXT DEFAULT '',
+    created_by TEXT DEFAULT '',
+    created_at TEXT DEFAULT (datetime('now', '+7 hours')),
+    updated_at TEXT DEFAULT (datetime('now', '+7 hours'))
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_po_payments_po ON po_payments(po_id, po_no)`,
+  `CREATE INDEX IF NOT EXISTS idx_po_payments_due ON po_payments(status, due_date)`,
+  `CREATE TABLE IF NOT EXISTS partner_contracts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    partner_code TEXT DEFAULT '',
+    partner_name TEXT NOT NULL,
+    contract_no TEXT DEFAULT '',
+    contract_type TEXT DEFAULT 'Hợp đồng mua bán',
+    signed_date TEXT DEFAULT '',
+    effective_date TEXT DEFAULT '',
+    expiry_date TEXT DEFAULT '',
+    status TEXT DEFAULT 'Active',
+    payment_terms TEXT DEFAULT '',
+    drive_url TEXT DEFAULT '',
+    notes TEXT DEFAULT '',
+    created_by TEXT DEFAULT '',
+    created_at TEXT DEFAULT (datetime('now', '+7 hours')),
+    updated_at TEXT DEFAULT (datetime('now', '+7 hours'))
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_partner_contracts_code ON partner_contracts(partner_code, partner_name)`,
+  `CREATE INDEX IF NOT EXISTS idx_partner_contracts_expiry ON partner_contracts(status, expiry_date)`,
+  `CREATE TABLE IF NOT EXISTS clearance_proposals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    proposal_no TEXT UNIQUE NOT NULL,
+    title TEXT DEFAULT '',
+    barcode TEXT DEFAULT '',
+    product_name TEXT NOT NULL,
+    supplier_name TEXT DEFAULT '',
+    stock_3001 REAL DEFAULT 0,
+    stock_9005 REAL DEFAULT 0,
+    cost_price REAL DEFAULT 0,
+    retail_price REAL DEFAULT 0,
+    proposed_discount_pct REAL DEFAULT 20,
+    proposed_price REAL DEFAULT 0,
+    projected_margin_pct REAL DEFAULT 0,
+    tied_capital_vnd REAL DEFAULT 0,
+    source_reason TEXT DEFAULT 'Aging > 6M',
+    mkt_action TEXT DEFAULT '',
+    store_action TEXT DEFAULT '',
+    status TEXT DEFAULT 'Pending Approval',
+    proposed_by TEXT DEFAULT '',
+    approved_by TEXT DEFAULT '',
+    approved_at TEXT DEFAULT '',
+    approval_note TEXT DEFAULT '',
+    start_date TEXT DEFAULT '',
+    end_date TEXT DEFAULT '',
+    created_at TEXT DEFAULT (datetime('now', '+7 hours')),
+    updated_at TEXT DEFAULT (datetime('now', '+7 hours'))
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_clearance_status ON clearance_proposals(status, id DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_clearance_barcode ON clearance_proposals(barcode)`,
+  `CREATE TABLE IF NOT EXISTS npd_projects (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_code TEXT UNIQUE NOT NULL,
+    product_name TEXT NOT NULL,
+    product_name_en TEXT DEFAULT '',
+    collection_name TEXT DEFAULT '',
+    category TEXT DEFAULT '',
+    product_type TEXT DEFAULT 'Hàng sản xuất',
+    supplier_code TEXT DEFAULT '',
+    supplier_name TEXT DEFAULT '',
+    stage TEXT DEFAULT 'CONCEPT',
+    sample_rounds INTEGER DEFAULT 0,
+    target_cogs REAL DEFAULT 0,
+    target_retail REAL DEFAULT 0,
+    target_margin_pct REAL DEFAULT 0,
+    target_launch_date TEXT DEFAULT '',
+    owner_pd TEXT DEFAULT '',
+    owner_design TEXT DEFAULT '',
+    owner_packaging TEXT DEFAULT '',
+    owner_qc TEXT DEFAULT '',
+    cmf_notes TEXT DEFAULT '',
+    drawing_url TEXT DEFAULT '',
+    dieline_url TEXT DEFAULT '',
+    box_w_cm REAL DEFAULT 0,
+    box_d_cm REAL DEFAULT 0,
+    box_h_cm REAL DEFAULT 0,
+    net_weight_g REAL DEFAULT 0,
+    max_stack REAL DEFAULT 1,
+    qc_sample_status TEXT DEFAULT 'Pending',
+    converted_barcode TEXT DEFAULT '',
+    converted_po_no TEXT DEFAULT '',
+    notes TEXT DEFAULT '',
+    created_by TEXT DEFAULT '',
+    created_at TEXT DEFAULT (datetime('now', '+7 hours')),
+    updated_at TEXT DEFAULT (datetime('now', '+7 hours'))
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_npd_stage ON npd_projects(stage, target_launch_date)`,
+  `CREATE TABLE IF NOT EXISTS qc_lot_inspections (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    inspection_no TEXT UNIQUE NOT NULL,
+    po_id INTEGER,
+    po_no TEXT DEFAULT '',
+    supplier_code TEXT DEFAULT '',
+    supplier_name TEXT NOT NULL,
+    barcode TEXT DEFAULT '',
+    product_name TEXT NOT NULL,
+    inspection_type TEXT DEFAULT 'Final',
+    inspection_date TEXT DEFAULT '',
+    inspector_name TEXT DEFAULT '',
+    lot_qty REAL DEFAULT 0,
+    sample_qty REAL DEFAULT 0,
+    defect_qty REAL DEFAULT 0,
+    defect_rate_pct REAL DEFAULT 0,
+    aql_threshold_pct REAL DEFAULT 1.0,
+    result TEXT DEFAULT 'Pass',
+    defect_summary TEXT DEFAULT '',
+    capa_required INTEGER DEFAULT 0,
+    capa_action TEXT DEFAULT '',
+    capa_due_date TEXT DEFAULT '',
+    capa_status TEXT DEFAULT 'None',
+    capa_closed_at TEXT DEFAULT '',
+    report_url TEXT DEFAULT '',
+    notes TEXT DEFAULT '',
+    created_by TEXT DEFAULT '',
+    created_at TEXT DEFAULT (datetime('now', '+7 hours')),
+    updated_at TEXT DEFAULT (datetime('now', '+7 hours'))
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_qcl_po ON qc_lot_inspections(po_no, inspection_date DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_qcl_capa ON qc_lot_inspections(capa_status, result)`,
+  // ─── Store 1001 (Aeon Mall Bình Tân Pop-up) Pivot Scan Baseline ───
+  `CREATE TABLE IF NOT EXISTS store_1001_stock (
+    barcode TEXT PRIMARY KEY,
+    product_name TEXT DEFAULT '',
+    scan_qty INTEGER NOT NULL DEFAULT 0,
+    scan_date TEXT DEFAULT '',
+    note TEXT DEFAULT '',
+    updated_by TEXT DEFAULT '',
+    updated_at TEXT DEFAULT (datetime('now', '+7 hours'))
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_s1001_updated ON store_1001_stock(updated_at DESC)`,
 ];
 
-const SCHEMA_VERSION = '2026-12-14-v1';
+const SCHEMA_VERSION = '2026-12-19-v23';
 
 // Shared Unicode-safe predicate for upholstered sofa line (Sofa + Ghế Bành) — max 2 stacking layers
 export function isSofaProduct(name) {
@@ -1737,6 +1888,35 @@ export async function initDb() {
       }
     } catch (err) {
       console.error('[DB] layer1_monthly_sales_seed_v1 failed:', err.message);
+    }
+  }
+
+  const s1001SeedRow = await dbGet(`SELECT value FROM schema_meta WHERE key = 'store_1001_stock_seed_v1'`).catch(() => null);
+  if (!s1001SeedRow) {
+    try {
+      await dbRun(
+        `INSERT OR IGNORE INTO warehouses (code, name, type, address, capacity_m2, monthly_fee_vnd) VALUES (?,?,?,?,?,?)`,
+        ['1001', 'Pop-up Store 1001 (Aeon Mall Bình Tân)', 'POPUP', 'Aeon Mall Bình Tân, TP.HCM (Dùng chung ERP 3001 / POS 20)', 0, 0]
+      );
+      const seedPath = path.join(__dirname, 'data', 'store1001Seed.json');
+      if (fs.existsSync(seedPath)) {
+        const rows = JSON.parse(fs.readFileSync(seedPath, 'utf8'));
+        const scanDate = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+        const sql = `
+          INSERT OR IGNORE INTO store_1001_stock (barcode, product_name, scan_qty, scan_date, note, updated_by, updated_at)
+          VALUES (?, ?, ?, ?, 'Seed Pivot Scan ban đầu', 'System', datetime('now', '+7 hours'))
+        `;
+        for (let i = 0; i < rows.length; i += 100) {
+          await dbBatch(rows.slice(i, i + 100).map(r => ({
+            sql,
+            args: [String(r[0] || '').trim(), String(r[1] || '').trim(), Number(r[2]) || 0, scanDate],
+          })));
+        }
+        await dbRun(`INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('store_1001_stock_seed_v1', datetime('now', '+7 hours'))`);
+        console.log(`[DB] Seeded store_1001_stock (${rows.length} SKUs).`);
+      }
+    } catch (err) {
+      console.error('[DB] store_1001_stock_seed_v1 failed:', err.message);
     }
   }
 
