@@ -21,6 +21,7 @@ export default function DashboardCsvUploadModal({ user, initialType, onClose, on
 
   const [csvType, setCsvType] = useState<DashboardCsvType>(initialType);
   const [uploading, setUploading] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
   const [result, setResult] = useState<{ type: DashboardCsvType; data: any } | null>(null);
 
   const meta: Record<DashboardCsvType, {
@@ -185,15 +186,30 @@ export default function DashboardCsvUploadModal({ user, initialType, onClose, on
 
           {active.allowed ? (
             <label
-              className={`block border-2 border-dashed border-[#D6BCA5] rounded-2xl p-9 text-center bg-[#FAF7F2] hover:bg-[#F3ECE0] transition-colors ${
-                uploading ? 'opacity-65 pointer-events-none' : 'cursor-pointer'
-              }`}
+              onDragEnter={(e) => { e.preventDefault(); e.stopPropagation(); if (!uploading) setDragActive(true); }}
+              onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); if (!uploading) setDragActive(true); }}
+              onDragLeave={(e) => { e.preventDefault(); e.stopPropagation(); setDragActive(false); }}
+              onDrop={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setDragActive(false);
+                if (uploading) return;
+                const f = e.dataTransfer?.files?.[0];
+                if (f) handleFile(f);
+              }}
+              className={`block border-2 border-dashed rounded-2xl p-9 text-center transition-colors ${
+                dragActive
+                  ? 'border-[#224B85] bg-blue-50/70'
+                  : 'border-[#D6BCA5] bg-[#FAF7F2] hover:bg-[#F3ECE0]'
+              } ${uploading ? 'opacity-65 pointer-events-none' : 'cursor-pointer'}`}
             >
               <UploadCloud className={`w-10 h-10 text-[#3B281A] mx-auto mb-2 ${uploading ? 'animate-bounce' : ''}`} />
               <div className="font-extrabold text-sm text-[#3B281A]">
                 {uploading
                   ? t('Đang xử lý & đồng bộ dữ liệu lên hệ thống...', 'Processing & syncing CSV data...')
-                  : t('Nhấn để chọn file CSV từ máy tính', 'Click to choose a CSV file from your computer')}
+                  : dragActive
+                    ? t('Thả file CSV vào đây để nạp ngay!', 'Drop CSV file here to upload!')
+                    : t('Kéo thả file CSV vào đây hoặc nhấn để chọn file', 'Drag & drop CSV here or click to choose')}
               </div>
               <div className="text-[11px] text-[#7A6656] mt-1.5 inline-flex items-center gap-1 justify-center">
                 <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
@@ -201,7 +217,7 @@ export default function DashboardCsvUploadModal({ user, initialType, onClose, on
               </div>
               <input
                 type="file"
-                accept=".csv"
+                accept=".csv,text/csv,text/plain"
                 disabled={uploading}
                 className="hidden"
                 onChange={(e) => {
