@@ -13,6 +13,7 @@ import type { SharedSalesTimeframe } from '../components/SalesCustomerOverviewPa
 const CustomerInsightModal = lazy(() => import('../components/CustomerInsightModal'));
 const SalesPerformancePanel = lazy(() => import('../components/SalesPerformancePanel'));
 const SalesCustomerOverviewPanel = lazy(() => import('../components/SalesCustomerOverviewPanel'));
+const StaffPerformancePanel = lazy(() => import('../components/StaffPerformancePanel'));
 
 interface Props {
   user: AuthUser;
@@ -148,7 +149,7 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
   const canEdit = canDo(user, 'sales', 'update');
   const canExport = canDo(user, 'sales', 'export');
 
-  const [subTab, setSubTab] = useState<'overview' | 'performance' | 'insight' | null>(null);
+  const [subTab, setSubTab] = useState<'overview' | 'performance' | 'staff' | 'insight' | null>(null);
   const [sharedTf, setSharedTf] = useState<SharedSalesTimeframe | null>(null);
   const [showFramework, setShowFramework] = useState(false);
   const [perfInitialView, setPerfInitialView] = useState<SalesPerfViewMode | undefined>(undefined);
@@ -200,6 +201,11 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
     }
     if (navIntent.subTab === 'insight' && !navIntent.openInvoice) {
       setSubTab('insight');
+      if (onConsumeIntent) onConsumeIntent();
+      return;
+    }
+    if (navIntent.subTab === 'staff') {
+      setSubTab('staff');
       if (onConsumeIntent) onConsumeIntent();
       return;
     }
@@ -374,10 +380,19 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
       id: 'performance',
       labelVi: 'Phân tích Bán hàng, Giá & Lợi nhuận',
       labelEn: 'Sales, Price & Margin Analytics',
-      descVi: 'So sánh giá bán, COGS, biên lợi nhuận, GMROI & Ma trận BCG đa kỳ',
-      descEn: 'Price, COGS, profit margin, GMROI & BCG Matrix across periods',
+      descVi: 'So sánh giá bán, COGS, biên lợi nhuận, GMROI & Ma trận BCG đa kỳ (Net excl. Tax)',
+      descEn: 'Price, COGS, profit margin, GMROI & BCG Matrix across periods (Net excl. Tax)',
       icon: TrendingUp,
       gradient: 'bg-gradient-to-br from-[#2F6B4A] to-[#1C422D]',
+    },
+    {
+      id: 'staff',
+      labelVi: 'Hiệu suất Thu ngân / Nhân viên',
+      labelEn: 'Staff / Cashier Performance',
+      descVi: 'Net Sale excl. Tax theo NV, % doanh thu, KPI mục tiêu & chi tiết đơn giảm giá',
+      descEn: 'Net Sale excl. Tax by staff, revenue share %, KPI targets & discount slips',
+      icon: Target,
+      gradient: 'bg-gradient-to-br from-[#5B4636] to-[#3B281A]',
     },
     {
       id: 'insight',
@@ -414,7 +429,9 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
             ? t('Tổng quan Khách hàng & Thanh toán', 'Customer & Payment Overview')
             : subTab === 'performance'
               ? t('Phân tích Bán hàng, Giá & Lợi nhuận', 'Sales, Price & Margin Analytics')
-              : 'Customer Insight 5W+1H'
+              : subTab === 'staff'
+                ? t('Hiệu suất Thu ngân / Nhân viên', 'Staff / Cashier Performance')
+                : 'Customer Insight 5W+1H'
         }
         onBack={() => setSubTab(null)}
         siblings={salesTiles.map(x => ({ id: x.id, label: lang === 'en' ? x.labelEn : x.labelVi }))}
@@ -459,6 +476,7 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
           <SalesCustomerOverviewPanel
             user={user}
             onToast={onToast}
+            onNavigate={onNavigate}
             syncTimeframe={sharedTf}
             onTimeframeChange={(granularity, period) => {
               setSharedTf(prev => (prev?.granularity === granularity && prev?.period === period ? prev : { granularity, period, nonce: prev?.nonce || 0 }));
@@ -489,6 +507,13 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
               setSubTab('overview');
             }}
           />
+        </Suspense>
+      )}
+
+      {/* Tab 2: Standalone Staff / Cashier Performance (KPI & Discounts) */}
+      {subTab === 'staff' && (
+        <Suspense fallback={<div className="bg-white rounded-xl border border-[#E6DDD1] p-8 text-center text-xs text-[#6e5543]">{t('Đang tải Hiệu suất Thu ngân / Nhân viên...', 'Loading Staff Performance...')}</div>}>
+          <StaffPerformancePanel user={user} onToast={onToast} />
         </Suspense>
       )}
 

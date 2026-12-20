@@ -129,6 +129,14 @@ export const MODULES = [
     actions: ['view', 'export'],
   },
   {
+    key: 'sales.staff',
+    group: 'sales',
+    parent: 'sales',
+    labelVi: 'Hiệu suất Thu ngân / Nhân viên (KPI & Discount)',
+    labelEn: 'Staff / Cashier Performance (KPI & Discounts)',
+    actions: ['view', 'update', 'export'],
+  },
+  {
     key: 'sales.insight',
     group: 'sales',
     parent: 'sales',
@@ -482,6 +490,7 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     dashboard: {},
     'sales.overview': {},
     'sales.performance': {},
+    'sales.staff': {},
     'sales.insight': { view: true, create: true, update: true },
     'orders.ktv_today': { view: true, update: true },
     'orders.schedule': {},

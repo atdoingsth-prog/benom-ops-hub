@@ -83,6 +83,8 @@ export default function SalesPerformancePanel({
   const [groupBy, setGroupBy] = useState<GroupBy>('barcode');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [supplierFilter, setSupplierFilter] = useState<string>('ALL');
+  const [familyFilter, setFamilyFilter] = useState<string>('ALL');
+  const [productTypeFilter, setProductTypeFilter] = useState<string>('ALL');
   const [quickView, setQuickView] = useState<SalesPerfViewMode>(initialView || 'all');
   const [bcgFilter, setBcgFilter] = useState<string>('ALL');
   const [showBcgGuide, setShowBcgGuide] = useState<boolean>(false);
@@ -108,7 +110,7 @@ export default function SalesPerformancePanel({
   useEffect(() => {
     setExpandedKey(null);
     setDrilldownRows({});
-  }, [granularity, period, compare, groupBy, categoryFilter, supplierFilter]);
+  }, [granularity, period, compare, groupBy, categoryFilter, supplierFilter, familyFilter, productTypeFilter]);
 
   // Sync deep-link from DashboardView (Best-Sellers / Slow-Moving)
   useEffect(() => {
@@ -145,6 +147,8 @@ export default function SalesPerformancePanel({
       compare,
       category: categoryFilter,
       supplier: supplierFilter,
+      family: familyFilter,
+      product_type: productTypeFilter,
     });
     if (period) qs.set('period', period);
     apiGet(`/api/sales/performance?${qs.toString()}`, { cacheMs: 30000 })
@@ -162,7 +166,7 @@ export default function SalesPerformancePanel({
         if (active) setLoading(false);
       });
     return () => { active = false; };
-  }, [granularity, period, compare, groupBy, categoryFilter, supplierFilter]);
+  }, [granularity, period, compare, groupBy, categoryFilter, supplierFilter, familyFilter, productTypeFilter]);
 
   const handleGranularityChange = (g: Granularity) => {
     setGranularity(g);
@@ -424,10 +428,6 @@ export default function SalesPerformancePanel({
             <span className="text-[#563C28]">
               UPT: <b className="font-mono text-[#3B281A]">{data.slip_context.upt}</b> {t('SP/bill', 'pcs/slip')}
             </span>
-            <span className="text-[#563C28]">
-              {t('Lợi nhuận / Slip:', 'Profit / Slip:')}{' '}
-              <b className="font-mono text-[#234E36]">{fmtVnd(data.slip_context.profit_per_slip)}</b>
-            </span>
             <span className="inline-flex items-center gap-1 text-[#563C28]">
               <CreditCard className="w-3.5 h-3.5 text-[#234E36]" />
               {t('Không tiền mặt:', 'Cashless:')} <b className="font-mono">{data.slip_context.cashless_pct}%</b>
@@ -507,6 +507,30 @@ export default function SalesPerformancePanel({
               <option value="category">{t('Nhóm: Ngành hàng', 'Group: Category')}</option>
               <option value="supplier">{t('Nhóm: Nhà cung cấp', 'Group: Supplier')}</option>
             </select>
+
+            <select
+              aria-label="Category filter"
+              value={categoryFilter}
+              onChange={e => setCategoryFilter(e.target.value)}
+              className="px-2.5 py-1.5 rounded-lg border border-[#E6DDD1] text-xs bg-white text-[#3B281A] cursor-pointer"
+            >
+              <option value="ALL">{t('Tất cả Ngành hàng', 'All Categories')}</option>
+              {(data?.filters?.categories || []).filter((c: string) => c !== 'Chưa phân loại').map((c: string) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Supplier filter"
+              value={supplierFilter}
+              onChange={e => setSupplierFilter(e.target.value)}
+              className="px-2.5 py-1.5 rounded-lg border border-[#E6DDD1] text-xs bg-white text-[#3B281A] max-w-[180px] cursor-pointer"
+            >
+              <option value="ALL">{t('Tất cả NCC', 'All Suppliers')}</option>
+              {(data?.filters?.suppliers || []).map((s: string) => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -579,27 +603,26 @@ export default function SalesPerformancePanel({
           </select>
 
           <select
-            aria-label="Category filter"
-            value={categoryFilter}
-            onChange={e => setCategoryFilter(e.target.value)}
-            className="px-2.5 py-1.5 rounded-lg border border-[#E6DDD1] text-xs bg-white text-[#3B281A] cursor-pointer"
+            aria-label="Product Family filter"
+            value={familyFilter}
+            onChange={e => setFamilyFilter(e.target.value)}
+            className="px-2.5 py-1.5 rounded-lg border border-[#E6DDD1] text-xs bg-white text-[#3B281A] max-w-[200px] cursor-pointer"
           >
-            <option value="ALL">{t('Tất cả Ngành hàng', 'All Categories')}</option>
-            {(data?.filters?.categories || []).map((c: string) => (
-              <option key={c} value={c}>{c === 'Chưa phân loại' ? t('Chưa phân loại', 'Uncategorized') : c}</option>
+            <option value="ALL">{t('Tất cả Family Product', 'All Product Families')}</option>
+            {(data?.filters?.families || []).map((f: string) => (
+              <option key={f} value={f}>{f}</option>
             ))}
           </select>
 
           <select
-            aria-label="Supplier filter"
-            value={supplierFilter}
-            onChange={e => setSupplierFilter(e.target.value)}
-            className="px-2.5 py-1.5 rounded-lg border border-[#E6DDD1] text-xs bg-white text-[#3B281A] max-w-[200px] cursor-pointer"
+            aria-label="Product Type filter"
+            value={productTypeFilter}
+            onChange={e => setProductTypeFilter(e.target.value)}
+            className="px-2.5 py-1.5 rounded-lg border border-[#E6DDD1] text-xs font-semibold bg-white text-[#3B281A] cursor-pointer"
           >
-            <option value="ALL">{t('Tất cả NCC', 'All Suppliers')}</option>
-            {(data?.filters?.suppliers || []).map((s: string) => (
-              <option key={s} value={s}>{s}</option>
-            ))}
+            <option value="ALL">{t('Phân loại: Tất cả', 'Type: All')}</option>
+            <option value="Traffic Builder">Traffic Builder</option>
+            <option value="Hàng sản xuất">{t('Manufacture (benom)', 'Manufacture (benom)')}</option>
           </select>
 
           <div className="relative flex-1 min-w-[180px]">
@@ -691,10 +714,10 @@ export default function SalesPerformancePanel({
         </div>
       </div>
 
-      {/* KPI Summary Strip */}
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+      {/* KPI Summary Strip (Net Sale exclude Tax) */}
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
         <div className="bg-white rounded-xl border border-[#E6DDD1] p-3.5">
-          <div className="text-[11px] font-semibold text-[#6e5543]">{t('Doanh thu (Revenue)', 'Revenue')}</div>
+          <div className="text-[11px] font-semibold text-[#6e5543]">{t('Net Sale (excl. Tax)', 'Net Sale (excl. Tax)')}</div>
           <div className="text-base sm:text-lg font-extrabold text-[#224B85] font-mono mt-1">{fmtVnd(sliceSummary.total.rev)}</div>
           <div className="flex items-center justify-between mt-1">
             <DeltaBadge val={sliceSummary.total.rev_delta_pct} />
@@ -728,17 +751,6 @@ export default function SalesPerformancePanel({
           <div className="flex items-center justify-between mt-1">
             <DeltaBadge val={sliceSummary.total.margin_delta_pp} suffix="pp" />
             <span className="text-[10px] text-[#6e5543]">{t('TB:', 'Avg:')} {sliceSummary.avg.margin_pct}%</span>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-xl border border-[#E6DDD1] p-3.5">
-          <div className="text-[11px] font-semibold text-[#6e5543]">{t('Doanh thu / Chi phí', 'Revenue / Cost Ratio')}</div>
-          <div className="text-base sm:text-lg font-extrabold text-[#3B281A] font-mono mt-1">
-            {sliceSummary.total.rev_to_cost_pct}% <span className="text-xs font-bold text-[#224B85]">({sliceSummary.total.rev_to_cost_x}x)</span>
-          </div>
-          <div className="flex items-center justify-between mt-1">
-            <DeltaBadge val={sliceSummary.total.rev_to_cost_delta_pp} suffix="pp" />
-            <span className="text-[10px] text-[#6e5543]">{t('TB:', 'Avg:')} {sliceSummary.avg.rev_to_cost_x}x</span>
           </div>
         </div>
 
@@ -1140,6 +1152,29 @@ export default function SalesPerformancePanel({
                                 title={t('Mở Phiếu xuất Kho DC 9005 → Store 3001', 'Open DC 9005 → Store 3001 Dispatch Slips')}
                               >
                                 + XK 9005
+                              </button>
+                            )}
+                            {onNavigate && groupBy === 'barcode' && (r.bcg_quadrant === 'SLOW_MOVING' || r.bcg_quadrant === 'DOG') && canDo(user, 'merchandise.clearance', 'create') && (
+                              <button
+                                type="button"
+                                onClick={() => onNavigate('merchandise', {
+                                  subTab: 'clearance',
+                                  prefillClearance: {
+                                    barcode: r.barcode,
+                                    product_name: r.name,
+                                    supplier_name: r.supplier || '',
+                                    stock_3001: Number(r.stock_3001) || 0,
+                                    stock_9005: Number(r.stock_9005) || 0,
+                                    cost_price: Number(r.cost_price) || (r.stock_3001 > 0 ? Math.round((r.inv_cost_3001 || 0) / r.stock_3001) : 0),
+                                    retail_price: Number(r.retail_price) || Number(r.avg_price) || 0,
+                                    tied_capital_vnd: Math.round((r.inv_cost_3001 || 0) + (r.inv_cost_9005 || 0)),
+                                    source_reason: r.bcg_quadrant === 'SLOW_MOVING' ? 'BCG Slow-Moving' : 'Aging > 6M',
+                                  },
+                                })}
+                                className="px-2 py-1 rounded-md bg-[#C97B35] text-white text-[10px] font-semibold hover:bg-[#a66224] cursor-pointer"
+                                title={t('Tạo đề xuất Xả hàng / Clearance (RACI #5)', 'Propose Clearance / Markdown (RACI #5)')}
+                              >
+                                {t('Xả hàng', 'Clearance')}
                               </button>
                             )}
                             {onNavigate && (

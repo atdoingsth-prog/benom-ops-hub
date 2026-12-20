@@ -1,0 +1,577 @@
+import React, { useEffect, useState } from 'react';
+import {
+  ArrowUpRight, Globe, Plus, RefreshCw, Save, Search, ShoppingBag, Store, Truck, X,
+} from 'lucide-react';
+import { apiGet, apiSend, AuthUser, canDo, fmtNum, fmtVnd, NavIntent } from '../api';
+import { useI18n } from '../i18n';
+
+interface Props {
+  user: AuthUser;
+  onToast: (msg: string, tone?: 'ok' | 'err') => void;
+  onNavigate?: (tab: string, intent?: NavIntent) => void;
+}
+
+export default function AllTransactionsOrdersPanel({ user, onToast, onNavigate }: Props) {
+  const { t } = useI18n();
+  const canEdit = canDo(user, 'orders', 'update') || canDo(user, 'sales', 'update') || canDo(user, 'orders', 'create');
+
+  const [orderKind, setOrderKind] = useState<'ALL' | 'DELIVERY' | 'NON_DELIVERY'>('ALL');
+  const [channelFilter, setChannelFilter] = useState<'ALL' | 'Online' | 'Offline'>('ALL');
+  const [platformFilter, setPlatformFilter] = useState<string>('ALL');
+  const [storeFilter, setStoreFilter] = useState<'ALL' | '3001' | '1001'>('ALL');
+  const [month, setMonth] = useState<string>('');
+  const [q, setQ] = useState<string>('');
+  const [limit, setLimit] = useState<number>(60);
+
+  const [data, setData] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [newChannelName, setNewChannelName] = useState('');
+  const [showAddChannel, setShowAddChannel] = useState(false);
+
+  // Detail / Edit Modal State
+  const [selectedRow, setSelectedRow] = useState<any | null>(null);
+  const [modalDraft, setModalDraft] = useState({ channel: 'Offline', online_platform: '', sales_care_staff: '', note: '' });
+  const [savingModal, setSavingModal] = useState(false);
+  const [slipDetail, setSlipDetail] = useState<any | null>(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+
+  const load = async (force = false) => {
+    setLoading(true);
+    try {
+      const qs = new URLSearchParams({
+        order_kind: orderKind,
+        channel: channelFilter,
+        platform: platformFilter,
+        store: storeFilter,
+        q,
+        limit: String(limit),
+      });
+      if (month) qs.set('month', month);
+      const res = await apiGet(`/api/orders/all-transactions?${qs.toString()}`, { cacheMs: 15000, force });
+      setData(res);
+      if (!month && res?.month) setMonth(res.month);
+    } catch (err: any) {
+      onToast(err.message, 'err');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    const timer = setTimeout(() => { load(); }, q ? 250 : 0);
+    return () => clearTimeout(timer);
+  }, [orderKind, channelFilter, platformFilter, storeFilter, month, q, limit]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const openOrderModal = (row: any) => {
+    setSelectedRow(row);
+    setModalDraft({
+      channel: row.channel || 'Offline',
+      online_platform: row.online_platform || '',
+      sales_care_staff: row.sales_care_staff || '',
+      note: row.note || '',
+    });
+    setSlipDetail(null);
+    setLoadingDetail(true);
+    apiGet(`/api/delivery-tracking/${encodeURIComponent(row.slip_no)}/detail`, { cacheMs: 20000 })
+      .then((res: any) => setSlipDetail(res))
+      .catch(() => setSlipDetail(null))
+      .finally(() => setLoadingDetail(false));
+  };
+
+  const jumpToOperations = (row: any) => {
+    if (!onNavigate) return;
+    setSelectedRow(null);
+    if (row.order_id) {
+      onNavigate('orders', { subTab: 'orders', openOrderId: row.order_id, openOrderInvoice: row.slip_no });
+    } else {
+      onNavigate('delivery3pl', { open3plSlipNo: row.slip_no });
+    }
+  };
+
+  const updateMeta = async (
+    row: any,
+    patch: { channel?: string; online_platform?: string; sales_care_staff?: string; note?: string },
+    closeAfter = false
+  ) => {
+    const nextChannel = patch.channel ?? row.channel ?? 'Offline';
+    const nextPlatform = nextChannel === 'Online'
+      ? (patch.online_platform ?? row.online_platform ?? '')
+      : '';
+    const nextStaff = patch.sales_care_staff ?? row.sales_care_staff ?? '';
+    const nextNote = patch.note ?? row.note ?? '';
+    try {
+      await apiSend(`/api/orders/meta/${encodeURIComponent(row.slip_no)}`, 'PUT', {
+        channel: nextChannel,
+        online_platform: nextPlatform,
+        sales_care_staff: nextStaff,
+        note: nextNote,
+      });
+      setData((prev: any) => prev ? ({
+        ...prev,
+        rows: (prev.rows || []).map((r: any) => r.slip_no === row.slip_no
+          ? { ...r, channel: nextChannel, online_platform: nextPlatform, sales_care_staff: nextStaff, note: nextNote }
+          : r),
+      }) : prev);
+      if (selectedRow?.slip_no === row.slip_no) {
+        setSelectedRow((prev: any) => prev ? ({ ...prev, channel: nextChannel, online_platform: nextPlatform, sales_care_staff: nextStaff, note: nextNote }) : prev);
+      }
+      onToast(t(`Đã lưu cập nhật đơn ${row.slip_no}`, `Saved updates for ${row.slip_no}`));
+      if (closeAfter) setSelectedRow(null);
+    } catch (err: any) {
+      onToast(err.message, 'err');
+    }
+  };
+
+  const handleSaveModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedRow) return;
+    setSavingModal(true);
+    try {
+      await updateMeta(selectedRow, modalDraft, true);
+    } finally {
+      setSavingModal(false);
+    }
+  };
+
+  const addCustomChannel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = newChannelName.trim();
+    if (!name) return;
+    try {
+      const res = await apiSend('/api/orders/channels', 'POST', { name });
+      setData((prev: any) => prev ? ({ ...prev, online_platforms: res.online_platforms }) : prev);
+      setNewChannelName('');
+      setShowAddChannel(false);
+      onToast(t(`Đã thêm kênh Online "${name}"!`, `Added online channel "${name}"!`));
+    } catch (err: any) {
+      onToast(err.message, 'err');
+    }
+  };
+
+  const s = data?.summary || {};
+  const platforms: string[] = data?.online_platforms || ['Website', 'Instagram', 'Facebook', 'Zalo OA'];
+  const staffOptions: string[] = data?.staff_options || [];
+
+  return (
+    <div className="space-y-4">
+      {/* KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        <button type="button" onClick={() => setOrderKind('ALL')} className={`text-left rounded-xl p-3 border cursor-pointer ${orderKind === 'ALL' ? 'bg-[#3B281A] text-white border-[#3B281A]' : 'bg-white border-[#E6DDD1] text-[#3B281A]'}`}>
+          <div className="text-[10px] opacity-80 font-semibold">{t('Tổng đơn Transaction', 'All Transactions')}</div>
+          <div className="text-lg font-extrabold mt-0.5">{fmtNum(s.total || 0)}</div>
+          <div className="text-[10px] opacity-80">{fmtVnd(s.total_net_excl || 0)} (excl.)</div>
+        </button>
+        <button type="button" onClick={() => setOrderKind('DELIVERY')} className={`text-left rounded-xl p-3 border cursor-pointer ${orderKind === 'DELIVERY' ? 'bg-[#224B85] text-white border-[#224B85]' : 'bg-white border-[#E6DDD1] text-[#3B281A]'}`}>
+          <div className="text-[10px] opacity-80 font-semibold inline-flex items-center gap-1"><Truck className="w-3 h-3" /> Delivery Orders</div>
+          <div className="text-lg font-extrabold mt-0.5">{fmtNum(s.delivery_count || 0)}</div>
+        </button>
+        <button type="button" onClick={() => setOrderKind('NON_DELIVERY')} className={`text-left rounded-xl p-3 border cursor-pointer ${orderKind === 'NON_DELIVERY' ? 'bg-[#234E36] text-white border-[#234E36]' : 'bg-white border-[#E6DDD1] text-[#3B281A]'}`}>
+          <div className="text-[10px] opacity-80 font-semibold inline-flex items-center gap-1"><ShoppingBag className="w-3 h-3" /> Non-Delivery Orders</div>
+          <div className="text-lg font-extrabold mt-0.5">{fmtNum(s.non_delivery_count || 0)}</div>
+        </button>
+        <button type="button" onClick={() => setChannelFilter(channelFilter === 'Online' ? 'ALL' : 'Online')} className={`text-left rounded-xl p-3 border cursor-pointer ${channelFilter === 'Online' ? 'bg-indigo-700 text-white border-indigo-700' : 'bg-white border-[#E6DDD1] text-[#3B281A]'}`}>
+          <div className="text-[10px] opacity-80 font-semibold inline-flex items-center gap-1"><Globe className="w-3 h-3" /> {t('Kênh Online', 'Online')}</div>
+          <div className="text-lg font-extrabold mt-0.5">{fmtNum(s.online_count || 0)}</div>
+        </button>
+        <button type="button" onClick={() => setChannelFilter(channelFilter === 'Offline' ? 'ALL' : 'Offline')} className={`text-left rounded-xl p-3 border cursor-pointer ${channelFilter === 'Offline' ? 'bg-[#8F4F1B] text-white border-[#8F4F1B]' : 'bg-white border-[#E6DDD1] text-[#3B281A]'}`}>
+          <div className="text-[10px] opacity-80 font-semibold inline-flex items-center gap-1"><Store className="w-3 h-3" /> {t('Kênh Offline', 'Offline')}</div>
+          <div className="text-lg font-extrabold mt-0.5">{fmtNum(s.offline_count || 0)}</div>
+        </button>
+      </div>
+
+      {/* Filters Toolbar */}
+      <div className="bg-white border border-[#E6DDD1] rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <select value={month || data?.month || ''} onChange={e => setMonth(e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-[#3B281A] text-white font-bold cursor-pointer">
+            <option value="ALL">{t('Tất cả tháng', 'All Months')}</option>
+            {(data?.available_months || []).map((m: string) => <option key={m} value={m}>{m}</option>)}
+          </select>
+          <select value={storeFilter} onChange={e => setStoreFilter(e.target.value as any)} className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white font-semibold cursor-pointer">
+            <option value="ALL">{t('Mọi cửa hàng', 'All Stores')}</option>
+            <option value="3001">Store 3001 (Parkson)</option>
+            <option value="1001">Store 1001 (Aeon BT)</option>
+          </select>
+          <select value={channelFilter} onChange={e => { setChannelFilter(e.target.value as any); setPlatformFilter('ALL'); }} className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white font-semibold cursor-pointer">
+            <option value="ALL">{t('Toàn bộ đơn hàng (Online + Offline)', 'All Channels')}</option>
+            <option value="Online">Online</option>
+            <option value="Offline">Offline</option>
+          </select>
+          {channelFilter === 'Online' && (
+            <select value={platformFilter} onChange={e => setPlatformFilter(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-indigo-300 bg-indigo-50 text-indigo-900 font-semibold cursor-pointer">
+              <option value="ALL">{t('Mọi kênh Online', 'All Platforms')}</option>
+              {platforms.map(p => <option key={p} value={p}>{p}</option>)}
+            </select>
+          )}
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-[#7A6656] absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input value={q} onChange={e => setQ(e.target.value)} placeholder={t('Tìm số bill, khách, NV...', 'Search slip, customer, staff...')} className="pl-8 pr-3 py-1.5 rounded-lg border border-[#D6BCA5] bg-[#FAF7F2] w-48" />
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          {canEdit && (
+            <button type="button" onClick={() => setShowAddChannel(v => !v)} className="px-2.5 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-900 font-semibold inline-flex items-center gap-1 cursor-pointer">
+              <Plus className="w-3.5 h-3.5" /> {t('Thêm kênh Online', 'Add Platform')}
+            </button>
+          )}
+          <button type="button" onClick={() => load(true)} className="p-1.5 rounded-lg border border-[#D6BCA5] bg-white cursor-pointer">
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
+      </div>
+
+      {showAddChannel && (
+        <form onSubmit={addCustomChannel} className="bg-indigo-50/70 border border-indigo-200 rounded-xl p-3 flex flex-wrap items-center gap-2 text-xs">
+          <input
+            required
+            value={newChannelName}
+            onChange={e => setNewChannelName(e.target.value)}
+            placeholder={t('Nhập tên kênh mới (vd: TikTok Shop, Shopee, Hotline...)', 'New channel name (e.g. TikTok Shop, Shopee...)')}
+            className="px-3 py-1.5 rounded-lg border border-indigo-300 bg-white w-72"
+          />
+          <button type="submit" className="px-3 py-1.5 rounded-lg bg-indigo-700 text-white font-bold cursor-pointer">{t('Lưu kênh', 'Save')}</button>
+          <button type="button" onClick={() => setShowAddChannel(false)} className="px-2.5 py-1.5 rounded-lg bg-white border border-indigo-200 cursor-pointer">{t('Đóng', 'Close')}</button>
+        </form>
+      )}
+
+      {/* Table */}
+      <div className="bg-white rounded-xl border border-[#E6DDD1] overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs text-left">
+            <thead>
+              <tr className="bg-[#FAF7F2] border-b border-[#E6DDD1] text-[#6e5543] text-[10px] uppercase">
+                <th className="py-2.5 px-3">Slip No. / Store</th>
+                <th className="py-2.5 px-3">{t('Ngày / Giờ', 'Date')}</th>
+                <th className="py-2.5 px-3 text-center">{t('Phân loại', 'Order Type')}</th>
+                <th className="py-2.5 px-3 text-right">{t('SL SP', 'Items')}</th>
+                <th className="py-2.5 px-3 text-right">{t('Net Sale (excl. Tax)', 'Net Sale (excl. Tax)')}</th>
+                <th className="py-2.5 px-3">{t('Kênh bán (Channel)', 'Channel')}</th>
+                <th className="py-2.5 px-3">{t('Nền tảng Online', 'Online Platform')}</th>
+                <th className="py-2.5 px-3">{t('NV Sale chăm sóc', 'Sales Rep')}</th>
+                <th className="py-2.5 px-3 text-center">{t('Thao tác', 'Action')}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#F0E9DF]">
+              {(data?.rows || []).map((row: any) => (
+                <tr key={row.slip_no} className="hover:bg-[#FAF7F2]">
+                  <td className="py-2 px-3">
+                    <button
+                      type="button"
+                      onClick={() => openOrderModal(row)}
+                      className="font-mono font-bold text-[#224B85] hover:underline cursor-pointer inline-flex items-center gap-1"
+                      title={t('Bấm để xem & chỉnh sửa chi tiết đơn hàng', 'Click to view & edit order details')}
+                    >
+                      {row.slip_no}
+                    </button>
+                    <div className="text-[10px] text-[#7A6656]">Store {row.store_code} • POS {row.pos_terminal}</div>
+                  </td>
+                  <td className="py-2 px-3 whitespace-nowrap">{row.sales_date} <span className="text-[#8C7A6B]">({row.hour}h)</span></td>
+                  <td className="py-2 px-3 text-center">
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${row.is_delivery ? 'bg-blue-50 text-[#224B85] border border-blue-200' : 'bg-emerald-50 text-[#234E36] border border-emerald-200'}`}>
+                      {row.is_delivery ? 'Delivery' : 'Non-Delivery'}
+                    </span>
+                  </td>
+                  <td className="py-2 px-3 text-right font-mono">{fmtNum(row.items)}</td>
+                  <td className="py-2 px-3 text-right font-mono font-bold text-[#3B281A]">{fmtVnd(row.net_sales_excl)}</td>
+                  <td className="py-2 px-3">
+                    <select
+                      disabled={!canEdit}
+                      value={row.channel || 'Offline'}
+                      onChange={e => updateMeta(row, { channel: e.target.value })}
+                      className={`px-2 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${row.channel === 'Online' ? 'bg-indigo-50 border-indigo-300 text-indigo-900' : 'bg-white border-[#D6BCA5] text-[#3B281A]'}`}
+                    >
+                      <option value="Offline">Offline</option>
+                      <option value="Online">Online</option>
+                    </select>
+                  </td>
+                  <td className="py-2 px-3">
+                    {row.channel === 'Online' ? (
+                      <select
+                        disabled={!canEdit}
+                        value={row.online_platform || ''}
+                        onChange={e => {
+                          if (e.target.value === '__ADD_NEW__') {
+                            setShowAddChannel(true);
+                            return;
+                          }
+                          updateMeta(row, { online_platform: e.target.value });
+                        }}
+                        className="px-2 py-1 rounded-lg border border-indigo-200 bg-white text-[11px] cursor-pointer"
+                      >
+                        <option value="">{t('-- Chọn kênh --', '-- Select --')}</option>
+                        {platforms.map(p => <option key={p} value={p}>{p}</option>)}
+                        <option value="__ADD_NEW__">{t('+ Thêm kênh khác...', '+ Add new...')}</option>
+                      </select>
+                    ) : <span className="text-[11px] text-[#A89888]">—</span>}
+                  </td>
+                  <td className="py-2 px-3">
+                    <select
+                      disabled={!canEdit}
+                      value={row.sales_care_staff || ''}
+                      onChange={e => updateMeta(row, { sales_care_staff: e.target.value })}
+                      className="px-2 py-1 rounded-lg border border-[#D6BCA5] bg-white text-[11px] max-w-[170px] cursor-pointer"
+                    >
+                      <option value="">{t('-- Chọn NV Sale --', '-- Assign Staff --')}</option>
+                      {staffOptions.map(n => <option key={n} value={n}>{n}</option>)}
+                    </select>
+                  </td>
+                  <td className="py-2 px-3 text-center whitespace-nowrap">
+                    {row.is_delivery && onNavigate ? (
+                      <button
+                        type="button"
+                        onClick={() => jumpToOperations(row)}
+                        className="px-2 py-1 rounded-lg bg-blue-50 border border-blue-200 text-[#224B85] text-[10px] font-bold hover:bg-blue-100 inline-flex items-center gap-0.5 cursor-pointer"
+                        title={t('Mở thông tin giao hàng & lắp đặt bên Operations', 'Open Delivery & Install in Operations')}
+                      >
+                        Operations <ArrowUpRight className="w-3 h-3" />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => openOrderModal(row)}
+                        className="px-2 py-1 rounded-lg bg-[#FAF7F2] border border-[#D6BCA5] text-[#3B281A] text-[10px] font-semibold hover:bg-[#EFE6D8] cursor-pointer"
+                      >
+                        {t('Chi tiết', 'Details')}
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {(data?.total_filtered || 0) > (data?.rows?.length || 0) && (
+          <div className="p-3 bg-[#FAF7F2] border-t border-[#E6DDD1] text-center">
+            <button type="button" onClick={() => setLimit(l => l + 60)} className="px-4 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs font-bold text-[#3B281A] hover:bg-[#F3ECE0] cursor-pointer">
+              {t(`Tải thêm (${data.rows.length} / ${data.total_filtered})`, `Load more (${data.rows.length} / ${data.total_filtered})`)}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Editable Order Detail Popup Modal */}
+      {selectedRow && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-5"
+          onClick={() => setSelectedRow(null)}
+        >
+          <div
+            className="bg-[#FFFDF9] border border-[#DCCBB6] rounded-2xl shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden"
+            onClick={e => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="px-5 py-3.5 bg-[#FBF7F0] border-b border-[#E6DAC8] flex items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-base font-extrabold text-[#224B85]">{selectedRow.slip_no}</span>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${selectedRow.is_delivery ? 'bg-blue-50 text-[#224B85] border border-blue-200' : 'bg-emerald-50 text-[#234E36] border border-emerald-200'}`}>
+                    {selectedRow.is_delivery ? 'Delivery Order' : 'Non-Delivery Order'}
+                  </span>
+                </div>
+                <div className="text-[11px] text-[#7A6656] mt-0.5">
+                  Store {selectedRow.store_code} • POS {selectedRow.pos_terminal} • {selectedRow.sales_date} ({selectedRow.hour}h) • {t('Thu ngân:', 'Cashier:')} {selectedRow.pos_cashier || '—'}
+                </div>
+              </div>
+              <button type="button" onClick={() => setSelectedRow(null)} className="p-1.5 rounded-lg hover:bg-[#EFE6D8] cursor-pointer">
+                <X className="w-4 h-4 text-[#6A5646]" />
+              </button>
+            </div>
+
+            {/* Body */}
+            <form onSubmit={handleSaveModal} className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+              {/* Summary Strip */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="bg-[#FBF7F0] border border-[#EFE6D8] rounded-xl p-2.5">
+                  <div className="text-[10px] text-[#7A6656]">Net Sale (excl. Tax)</div>
+                  <div className="text-sm font-extrabold text-[#234E36] mt-0.5">{fmtVnd(selectedRow.net_sales_excl)}</div>
+                </div>
+                <div className="bg-[#FBF7F0] border border-[#EFE6D8] rounded-xl p-2.5">
+                  <div className="text-[10px] text-[#7A6656]">{t('Giá gồm VAT', 'Gross (incl.)')}</div>
+                  <div className="text-sm font-extrabold text-[#3B281A] mt-0.5">{fmtVnd(selectedRow.net_sales_incl)}</div>
+                </div>
+                <div className="bg-[#FBF7F0] border border-[#EFE6D8] rounded-xl p-2.5">
+                  <div className="text-[10px] text-[#7A6656]">{t('SL sản phẩm', 'Items')}</div>
+                  <div className="text-sm font-extrabold text-[#3B281A] mt-0.5">{fmtNum(selectedRow.items)}</div>
+                </div>
+                <div className="bg-[#FBF7F0] border border-[#EFE6D8] rounded-xl p-2.5">
+                  <div className="text-[10px] text-[#7A6656]">{t('Giảm giá / CK', 'Discount')}</div>
+                  <div className="text-sm font-extrabold text-amber-800 mt-0.5">{selectedRow.disc_on_total > 0 ? fmtVnd(selectedRow.disc_on_total) : '—'}</div>
+                </div>
+              </div>
+
+              {/* Delivery Order Link Banner */}
+              {selectedRow.is_delivery && (
+                <div className="bg-blue-50/85 border border-blue-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="space-y-0.5 text-blue-950">
+                    <div className="font-bold flex items-center gap-1.5">
+                      <Truck className="w-4 h-4 text-[#224B85]" />
+                      {t('Đơn hàng có Giao hàng & Lắp đặt', 'Delivery & Installation Order')}
+                    </div>
+                    <div className="text-[11px] opacity-90">
+                      {selectedRow.customer_name && <><b>{selectedRow.customer_name}</b> • </>}
+                      {selectedRow.carrier && <>{t('ĐVVC:', 'Carrier:')} <b>{selectedRow.carrier}</b> • </>}
+                      {selectedRow.order_status && <>{t('Trạng thái:', 'Status:')} <b>{selectedRow.order_status}</b></>}
+                    </div>
+                  </div>
+                  {onNavigate && (
+                    <button
+                      type="button"
+                      onClick={() => jumpToOperations(selectedRow)}
+                      className="px-3 py-1.5 rounded-lg bg-[#224B85] text-white font-bold hover:bg-[#1a3a68] inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      {t('Xem bên Operations (Giao & Lắp)', 'Open in Operations')} <ArrowUpRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Editable Fields */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div>
+                  <label className="block text-[10px] font-bold text-[#6e5543] uppercase mb-1">{t('Kênh bán (Channel)', 'Channel')}</label>
+                  <select
+                    disabled={!canEdit}
+                    value={modalDraft.channel}
+                    onChange={e => setModalDraft(d => ({ ...d, channel: e.target.value, online_platform: e.target.value === 'Online' ? d.online_platform : '' }))}
+                    className="w-full px-3 py-2 rounded-lg border border-[#D6BCA5] bg-white font-semibold"
+                  >
+                    <option value="Offline">Offline</option>
+                    <option value="Online">Online</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold text-[#6e5543] uppercase mb-1">{t('Nền tảng Online', 'Online Platform')}</label>
+                  <select
+                    disabled={!canEdit || modalDraft.channel !== 'Online'}
+                    value={modalDraft.online_platform}
+                    onChange={e => {
+                      if (e.target.value === '__ADD_NEW__') { setShowAddChannel(true); return; }
+                      setModalDraft(d => ({ ...d, online_platform: e.target.value }));
+                    }}
+                    className="w-full px-3 py-2 rounded-lg border border-[#D6BCA5] bg-white font-semibold disabled:opacity-50"
+                  >
+                    <option value="">{modalDraft.channel === 'Online' ? t('-- Chọn kênh Online --', '-- Select Platform --') : '—'}</option>
+                    {platforms.map(p => <option key={p} value={p}>{p}</option>)}
+                    <option value="__ADD_NEW__">{t('+ Thêm kênh khác...', '+ Add new...')}</option>
+                  </select>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-[10px] font-bold text-[#6e5543] uppercase mb-1">{t('Nhân viên Sale chăm sóc', 'Assigned Sales Rep')}</label>
+                  <select
+                    disabled={!canEdit}
+                    value={modalDraft.sales_care_staff}
+                    onChange={e => setModalDraft(d => ({ ...d, sales_care_staff: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-lg border border-[#D6BCA5] bg-white font-semibold"
+                  >
+                    <option value="">{t('-- Chọn NV Sale --', '-- Assign Staff --')}</option>
+                    {staffOptions.map(n => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-[10px] font-bold text-[#6e5543] uppercase mb-1">{t('Ghi chú đơn hàng', 'Order Note')}</label>
+                  <textarea
+                    rows={3}
+                    disabled={!canEdit}
+                    value={modalDraft.note}
+                    onChange={e => setModalDraft(d => ({ ...d, note: e.target.value }))}
+                    placeholder={t('Nhập ghi chú chăm sóc khách hàng, mã vận đơn hoặc yêu cầu đặc biệt...', 'Add customer follow-up notes, tracking info, or special requests...')}
+                    className="w-full px-3 py-2 rounded-lg border border-[#D6BCA5] bg-white"
+                  />
+                </div>
+              </div>
+
+              {/* Line Items Table (barcode, name, price, discount, total after discount, bill total) */}
+              <div className="pt-2 border-t border-[#EFE6D8] space-y-2">
+                <div className="text-[10px] font-bold text-[#6e5543] uppercase">
+                  {t('Chi tiết sản phẩm (Net excl. Tax)', 'Product Line Items (Net excl. Tax)')}
+                </div>
+                {loadingDetail ? (
+                  <div className="text-[#8C7A6B] italic">{t('Đang tải chi tiết SKU...', 'Loading SKU items...')}</div>
+                ) : slipDetail?.line_items?.length > 0 ? (
+                  <div className="overflow-x-auto rounded-xl border border-[#E6DDD1] bg-white">
+                    <table className="w-full text-[11px] text-left">
+                      <thead>
+                        <tr className="bg-[#FAF7F2] border-b border-[#E6DDD1] text-[#6e5543] text-[10px] uppercase">
+                          <th className="py-2 px-2.5">Barcode</th>
+                          <th className="py-2 px-2.5">{t('Tên sản phẩm', 'Product Name')}</th>
+                          <th className="py-2 px-2.5 text-center">SL</th>
+                          <th className="py-2 px-2.5 text-right">{t('Giá bán', 'Price')}</th>
+                          <th className="py-2 px-2.5 text-right">{t('Giảm giá', 'Discount')}</th>
+                          <th className="py-2 px-2.5 text-right">{t('Sau giảm giá', 'After Disc.')}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#F0E9DF]">
+                        {slipDetail.line_items.map((it: any, idx: number) => (
+                          <tr key={`${it.barcode}-${idx}`} className="hover:bg-[#FAF7F2]">
+                            <td className="py-1.5 px-2.5 font-mono text-[10px] text-[#563C28] whitespace-nowrap">{it.barcode || '—'}</td>
+                            <td className="py-1.5 px-2.5 font-medium text-[#3B281A]">{it.product_name}</td>
+                            <td className="py-1.5 px-2.5 text-center font-mono">{fmtNum(it.qty)}</td>
+                            <td className="py-1.5 px-2.5 text-right font-mono">{it.unit_price > 0 ? fmtVnd(it.unit_price) : '—'}</td>
+                            <td className="py-1.5 px-2.5 text-right font-mono text-amber-800">{it.discount > 0 ? `-${fmtVnd(it.discount)}` : '—'}</td>
+                            <td className={`py-1.5 px-2.5 text-right font-mono font-bold ${it.total_after_discount < 0 ? 'text-rose-700' : 'text-[#234E36]'}`}>
+                              {it.total_after_discount !== 0 ? fmtVnd(it.total_after_discount) : '—'}
+                            </td>
+                          </tr>
+                        ))}
+                        {(slipDetail.bill_summary?.truncated_extra_count || 0) > 0 && (
+                          <tr className="bg-amber-50/60">
+                            <td colSpan={6} className="py-1.5 px-2.5 text-[10px] text-amber-900 italic">
+                              {t(
+                                `+ ${slipDetail.bill_summary.truncated_extra_count} dòng sản phẩm khác (bản tóm tắt cũ chỉ lưu 4 dòng đầu — nạp lại Journal Transaction_Detail để lưu đầy đủ 100%).`,
+                                `+ ${slipDetail.bill_summary.truncated_extra_count} additional items (older summary capped at 4 items — re-import Journal Transaction_Detail for full breakdown).`
+                              )}
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                      <tfoot className="bg-[#FBF7F0] border-t-2 border-[#DCCBB6]">
+                        <tr>
+                          <td colSpan={4} className="py-2 px-2.5 font-bold text-[#3B281A] uppercase text-[10px]">
+                            {t('Tổng Bill (Net Sale excl. Tax)', 'Total Bill (Net Sale excl. Tax)')}
+                          </td>
+                          <td className="py-2 px-2.5 text-right font-mono font-bold text-amber-800">
+                            {(slipDetail.bill_summary?.discount_total || 0) > 0 ? `-${fmtVnd(slipDetail.bill_summary.discount_total)}` : '—'}
+                          </td>
+                          <td className="py-2 px-2.5 text-right font-mono text-sm font-extrabold text-[#234E36]">
+                            {fmtVnd(slipDetail.bill_summary?.net_bill_excl_tax ?? selectedRow.net_sales_excl)}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="text-[#8C7A6B] italic text-[11px]">
+                    {t('Chưa có dữ liệu SKU chi tiết cho hóa đơn này (cần nạp Journal Transaction_Detail).', 'No SKU detail loaded yet for this slip.')}
+                  </div>
+                )}
+              </div>
+
+              {/* Footer Buttons */}
+              <div className="pt-3 border-t border-[#E6DAC8] flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedRow(null)}
+                  className="px-4 py-2 rounded-lg border border-[#D6BCA5] bg-white font-semibold text-[#3B281A] hover:bg-[#FAF7F2] cursor-pointer"
+                >
+                  {t('Đóng', 'Close')}
+                </button>
+                {canEdit && (
+                  <button
+                    type="submit"
+                    disabled={savingModal}
+                    className="px-4 py-2 rounded-lg bg-[#234E36] text-white font-bold hover:bg-[#1b3d2a] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    {savingModal ? t('Đang lưu...', 'Saving...') : t('Lưu cập nhật', 'Save Changes')}
+                  </button>
+                )}
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

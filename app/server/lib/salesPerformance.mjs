@@ -46,7 +46,7 @@ async function loadRawCommercialBase() {
   if (cached) return cached;
 
   const [products, erp3001, erp9005Latest, posWeekly] = await Promise.all([
-    dbAll(`SELECT barcode, name_vn, name_en, category, product_family, supplier_code, supplier_name, retail_price, cost_price, item_type, min_stock_3001 FROM products`),
+    dbAll(`SELECT barcode, name_vn, name_en, category, product_family, product_type, supplier_code, supplier_name, retail_price, cost_price, item_type, min_stock_3001 FROM products`),
     dbAll(`SELECT target_month, barcode, product_name, supplier_code, sales_qty, sales_amt, cogs, close_qty, close_cst FROM erp_snapshots WHERE store_code = '3001'`),
     dbAll(`
       SELECT barcode, close_qty, close_cst
@@ -120,6 +120,8 @@ export async function computeSalesPerformance(params = {}) {
   const groupBy = ['barcode', 'category', 'supplier'].includes(params.group_by) ? params.group_by : 'barcode';
   const categoryFilter = String(params.category || 'ALL').trim();
   const supplierFilter = String(params.supplier || 'ALL').trim();
+  const familyFilter = String(params.family || 'ALL').trim();
+  const productTypeFilter = String(params.product_type || 'ALL').trim();
 
   const base = await loadRawCommercialBase();
   const {
@@ -214,6 +216,7 @@ export async function computeSalesPerformance(params = {}) {
       name_en: p?.name_en || '',
       category: p?.category || 'Chưa phân loại',
       product_family: p?.product_family || '',
+      product_type: p?.product_type || '',
       supplier_code: p?.supplier_code || fb?.supplier || '',
       supplier_name: p?.supplier_name || fb?.supplier || 'Khác',
       retail_price: Number(p?.retail_price) || 0,
@@ -225,12 +228,23 @@ export async function computeSalesPerformance(params = {}) {
   // Distinct dropdown filter lists
   const categoriesSet = new Set();
   const suppliersSet = new Set();
+  const familiesSet = new Set();
+  const productTypesSet = new Set();
   for (const bc of new Set([...prodMap.keys(), ...stock3001Map.keys()])) {
     if (isServiceSku(bc)) continue;
     const m = getSkuMeta(bc);
     if (m.category) categoriesSet.add(m.category);
     if (m.supplier_name) suppliersSet.add(m.supplier_name);
+    if (m.product_family) familiesSet.add(m.product_family);
+    if (m.product_type) productTypesSet.add(m.product_type);
   }
+  const matchesFilters = (meta) => {
+    if (categoryFilter !== 'ALL' && meta.category !== categoryFilter) return false;
+    if (supplierFilter !== 'ALL' && meta.supplier_name !== supplierFilter) return false;
+    if (familyFilter !== 'ALL' && meta.product_family !== familyFilter) return false;
+    if (productTypeFilter !== 'ALL' && meta.product_type !== productTypeFilter) return false;
+    return true;
+  };
 
   // Group key helper
   const getGroupKey = (meta) => {
@@ -287,8 +301,7 @@ export async function computeSalesPerformance(params = {}) {
     for (const r of posWeekly) {
       if (isServiceSku(r.barcode)) continue;
       const meta = getSkuMeta(r.barcode);
-      if (categoryFilter !== 'ALL' && meta.category !== categoryFilter) continue;
-      if (supplierFilter !== 'ALL' && meta.supplier_name !== supplierFilter) continue;
+      if (!matchesFilters(meta)) continue;
 
       const qty = Number(r.qty) || 0;
       const rev = Number(r.sales_amt) || 0;
@@ -314,8 +327,7 @@ export async function computeSalesPerformance(params = {}) {
     for (const r of erp3001) {
       if (isServiceSku(r.barcode)) continue;
       const meta = getSkuMeta(r.barcode);
-      if (categoryFilter !== 'ALL' && meta.category !== categoryFilter) continue;
-      if (supplierFilter !== 'ALL' && meta.supplier_name !== supplierFilter) continue;
+      if (!matchesFilters(meta)) continue;
 
       const qty = Number(r.sales_qty) || 0;
       const rev = Number(r.sales_amt) || 0;
@@ -339,8 +351,7 @@ export async function computeSalesPerformance(params = {}) {
   for (const bc of allStockBarcodes) {
     if (isServiceSku(bc)) continue;
     const meta = getSkuMeta(bc);
-    if (categoryFilter !== 'ALL' && meta.category !== categoryFilter) continue;
-    if (supplierFilter !== 'ALL' && meta.supplier_name !== supplierFilter) continue;
+    if (!matchesFilters(meta)) continue;
 
     const s3 = stock3001Map.get(bc) || { qty: 0, cost: 0 };
     const s9 = stock9005Map.get(bc) || { qty: 0, cost: 0 };
@@ -382,8 +393,7 @@ export async function computeSalesPerformance(params = {}) {
   for (const [bc, s3] of stock3001Map.entries()) {
     if (s3.qty <= 0 || isServiceSku(bc) || soldBarcodesInPeriod.has(bc)) continue;
     const meta = getSkuMeta(bc);
-    if (categoryFilter !== 'ALL' && meta.category !== categoryFilter) continue;
-    if (supplierFilter !== 'ALL' && meta.supplier_name !== supplierFilter) continue;
+    if (!matchesFilters(meta)) continue;
     const inv = invByGroup.get(getGroupKey(meta));
     if (inv) inv.slow_skus += 1;
   }
@@ -670,6 +680,8 @@ export async function computeSalesPerformance(params = {}) {
     filters: {
       categories: Array.from(categoriesSet).sort(),
       suppliers: Array.from(suppliersSet).sort(),
+      families: Array.from(familiesSet).sort(),
+      product_types: Array.from(productTypesSet).sort(),
     },
     available_periods,
     totals,

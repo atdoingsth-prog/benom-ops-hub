@@ -525,6 +525,8 @@ salesRouter.get('/api/sales/performance', requirePerm('sales', 'view'), wrap(asy
     group_by: req.query.group_by,
     category: req.query.category,
     supplier: req.query.supplier,
+    family: req.query.family,
+    product_type: req.query.product_type,
   });
   res.json(result);
 }));
@@ -537,6 +539,8 @@ salesRouter.get('/api/sales/performance/export', requirePerm('sales', 'export'),
     group_by: req.query.group_by,
     category: req.query.category,
     supplier: req.query.supplier,
+    family: req.query.family,
+    product_type: req.query.product_type,
   });
   const wb = XLSX.utils.book_new();
   const s1 = result.rows.map((r, i) => ({
@@ -1062,4 +1066,160 @@ salesRouter.post('/api/sales/insights/import-csv', requirePerm('sales', 'export'
   clearServerCache();
   await logAudit(req, 'IMPORT_CUSTOMER_INSIGHTS_CSV', 'CUSTOMER_INSIGHT', 'CSV', `Nạp CSV Customer Insight 5W+1H: thêm ${inserted}, cập nhật ${updated} đơn`);
   res.json({ ok: true, total: parsed.length, inserted, updated });
+}));
+
+// ─── STAFF / CASHIER PERFORMANCE (NET SALE EXCL. TAX, KPI TARGETS & DISCOUNTS) ───
+salesRouter.get('/api/sales/staff-performance', requirePerm('sales', 'view'), wrap(async (req, res) => {
+  const reqMonth = String(req.query.month || '').trim();
+  const storeFilter = String(req.query.store || 'ALL').trim().toUpperCase();
+
+  const [monthRows, kpiRows] = await Promise.all([
+    dbAll(`SELECT DISTINCT sales_month FROM pos_receipts ORDER BY sales_month DESC`),
+    dbAll(`SELECT sales_month, staff_name, kpi_target_excl, note, updated_by, updated_at FROM staff_sales_kpis`),
+  ]);
+  const availableMonths = monthRows.map(r => r.sales_month).filter(Boolean);
+  const activeMonth = reqMonth === 'ALL' ? 'ALL' : (availableMonths.includes(reqMonth) ? reqMonth : (availableMonths[0] || ''));
+
+  const clauses = [];
+  const args = [];
+  if (activeMonth && activeMonth !== 'ALL') {
+    clauses.push('sales_month = ?');
+    args.push(activeMonth);
+  }
+  if (storeFilter === '1001') clauses.push(`pos_terminal IN ('20', '020')`);
+  else if (storeFilter === '3001') clauses.push(`COALESCE(pos_terminal, '') NOT IN ('20', '020')`);
+
+  const receipts = await dbAll(`
+    SELECT slip_no, sales_month, sales_date, pos_terminal, div_type, items,
+           net_sales_incl, disc_on_total, disc_pct, sales_staff
+    FROM pos_receipts
+    ${clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''}
+    ORDER BY sales_date DESC, slip_no DESC
+  `, args);
+
+  const kpiMap = new Map();
+  for (const k of kpiRows) {
+    if (activeMonth === 'ALL') {
+      kpiMap.set(k.staff_name, (kpiMap.get(k.staff_name) || 0) + (Number(k.kpi_target_excl) || 0));
+    } else if (k.sales_month === activeMonth) {
+      kpiMap.set(k.staff_name, Number(k.kpi_target_excl) || 0);
+    }
+  }
+
+  const VAT = 1.08;
+  const staffMap = new Map();
+  let totalRevExcl = 0;
+  let totalRevIncl = 0;
+  let totalDiscountExcl = 0;
+  let totalSlips = 0;
+  let totalKpiTarget = 0;
+
+  for (const r of receipts) {
+    const name = String(r.sales_staff || '').trim() || 'Chưa rõ NV';
+    const isSale = r.div_type === 'Sales';
+    const isReturn = r.div_type === 'Return';
+    const isDelete = r.div_type === 'Delete';
+    const revIncl = Number(r.net_sales_incl) || 0;
+    const revExcl = Math.round(revIncl / VAT);
+    const discIncl = Math.abs(Number(r.disc_on_total) || 0);
+    const discExcl = Math.round(discIncl / VAT);
+
+    if (!staffMap.has(name)) {
+      staffMap.set(name, {
+        name,
+        sales_slips: 0,
+        return_slips: 0,
+        delete_slips: 0,
+        items: 0,
+        net_sales_incl: 0,
+        net_sales_excl: 0,
+        total_discount_incl: 0,
+        total_discount_excl: 0,
+        discount_slips: [],
+      });
+    }
+    const st = staffMap.get(name);
+    if (isSale) {
+      st.sales_slips += 1;
+      totalSlips += 1;
+    }
+    if (isReturn) st.return_slips += 1;
+    if (isDelete) st.delete_slips += 1;
+    if (isSale || isReturn) {
+      st.items += Number(r.items) || 0;
+      st.net_sales_incl += revIncl;
+      st.net_sales_excl += revExcl;
+      totalRevIncl += revIncl;
+      totalRevExcl += revExcl;
+      if (discIncl > 0) {
+        st.total_discount_incl += discIncl;
+        st.total_discount_excl += discExcl;
+        totalDiscountExcl += discExcl;
+        st.discount_slips.push({
+          slip_no: r.slip_no,
+          sales_date: r.sales_date,
+          pos_terminal: r.pos_terminal,
+          net_sales_excl: revExcl,
+          disc_on_total_incl: Math.round(discIncl),
+          disc_on_total_excl: discExcl,
+          disc_pct: Number(r.disc_pct) || 0,
+        });
+      }
+    }
+  }
+
+  const staff = Array.from(staffMap.values()).map(st => {
+    const kpiTarget = Math.round(kpiMap.get(st.name) || 0);
+    totalKpiTarget += kpiTarget;
+    return {
+      ...st,
+      net_sales_incl: Math.round(st.net_sales_incl),
+      net_sales_excl: Math.round(st.net_sales_excl),
+      revenue_share_pct: totalRevExcl > 0 ? Number(((st.net_sales_excl / totalRevExcl) * 100).toFixed(1)) : 0,
+      slips_share_pct: totalSlips > 0 ? Number(((st.sales_slips / totalSlips) * 100).toFixed(1)) : 0,
+      aov_excl: st.sales_slips > 0 ? Math.round(st.net_sales_excl / st.sales_slips) : 0,
+      upt: st.sales_slips > 0 ? Number((st.items / st.sales_slips).toFixed(2)) : 0,
+      kpi_target_excl: kpiTarget,
+      kpi_achievement_pct: kpiTarget > 0 ? Number(((st.net_sales_excl / kpiTarget) * 100).toFixed(1)) : null,
+      discount_count: st.discount_slips.length,
+    };
+  }).sort((a, b) => b.net_sales_excl - a.net_sales_excl);
+
+  res.json({
+    month: activeMonth,
+    store: storeFilter,
+    available_months: availableMonths,
+    totals: {
+      staff_count: staff.length,
+      sales_slips: totalSlips,
+      net_sales_excl: Math.round(totalRevExcl),
+      net_sales_incl: Math.round(totalRevIncl),
+      total_discount_excl: Math.round(totalDiscountExcl),
+      total_kpi_target_excl: Math.round(totalKpiTarget),
+      overall_kpi_pct: totalKpiTarget > 0 ? Number(((totalRevExcl / totalKpiTarget) * 100).toFixed(1)) : null,
+    },
+    staff,
+  });
+}));
+
+salesRouter.put('/api/sales/staff-kpi', requirePerm('sales', 'update'), wrap(async (req, res) => {
+  const salesMonth = String(req.body?.sales_month || '').trim();
+  const staffName = String(req.body?.staff_name || '').trim();
+  const kpiTarget = Math.max(0, Math.round(Number(req.body?.kpi_target_excl) || 0));
+  const note = String(req.body?.note || '').trim();
+  if (!salesMonth || !staffName || salesMonth === 'ALL') {
+    return res.status(400).json({ error: 'Vui lòng chọn tháng cụ thể và nhân viên để cập nhật KPI.' });
+  }
+  await dbRun(`
+    INSERT INTO staff_sales_kpis (sales_month, staff_name, kpi_target_excl, note, updated_by, updated_at)
+    VALUES (?, ?, ?, ?, ?, datetime('now', '+7 hours'))
+    ON CONFLICT(sales_month, staff_name) DO UPDATE SET
+      kpi_target_excl = excluded.kpi_target_excl,
+      note = excluded.note,
+      updated_by = excluded.updated_by,
+      updated_at = excluded.updated_at
+  `, [salesMonth, staffName, kpiTarget, note, req.user.full_name || req.user.email]);
+  clearServerCache();
+  await logAudit(req, 'UPDATE_STAFF_KPI', 'STAFF_KPI', `${salesMonth}:${staffName}`, `Cập nhật KPI ${staffName} (${salesMonth}): ${kpiTarget.toLocaleString('vi-VN')} đ`);
+  res.json({ ok: true, sales_month: salesMonth, staff_name: staffName, kpi_target_excl: kpiTarget });
 }));

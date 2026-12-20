@@ -508,7 +508,7 @@ delivery3plRouter.post('/api/delivery-tracking/upload-pos', requirePerm('deliver
   }
 }));
 
-delivery3plRouter.get('/api/delivery-tracking/:slipNo/detail', requirePerm('delivery3pl', 'view'), wrap(async (req, res) => {
+delivery3plRouter.get('/api/delivery-tracking/:slipNo/detail', requireAnyPerm(['delivery3pl', 'view'], ['sales', 'view']), wrap(async (req, res) => {
   const slipNo = String(req.params.slipNo || '').trim();
   if (!slipNo) return res.status(400).json({ error: 'Thiếu mã hóa đơn (Slip No.)' });
 
@@ -526,6 +526,161 @@ delivery3plRouter.get('/api/delivery-tracking/:slipNo/detail', requirePerm('deli
   if (order) {
     orderItems = await dbAll(`SELECT * FROM order_items WHERE order_id = ? ORDER BY id ASC`, [order.id]);
   }
+
+  // Build structured line_items (barcode, product_name, qty, unit_price, discount, total_after_discount)
+  const [rcpt, prods, erpNames] = await Promise.all([
+    dbGet(`SELECT net_sales_incl, disc_on_total, disc_pct FROM pos_receipts WHERE slip_no = ? LIMIT 1`, [slipNo]),
+    dbAll(`SELECT barcode, name_vn, name_en, retail_price FROM products`),
+    dbAll(`SELECT barcode, product_name FROM erp_snapshots WHERE COALESCE(product_name,'') != '' GROUP BY barcode, product_name`),
+  ]);
+
+  const VAT = 1.08;
+  const billDiscExcl = Math.round(Math.abs(num(rcpt?.disc_on_total)) / VAT);
+  const netBillExcl = pos?.net_sales_excl_tax
+    ? Math.round(num(pos.net_sales_excl_tax))
+    : Math.round(num(rcpt?.net_sales_incl) / VAT);
+
+  const normCompact = (s) =>
+    String(s || '').toLowerCase().normalize('NFC').replace(/[%.,\-_/()#+&:\s]+/g, '').trim();
+  const pByBc = new Map(prods.map(p => [String(p.barcode || '').trim(), p]));
+  const nameToBc = new Map();
+  for (const e of erpNames) {
+    const k = normCompact(e.product_name);
+    if (k && !nameToBc.has(k)) nameToBc.set(k, String(e.barcode || '').trim());
+  }
+  for (const p of prods) {
+    for (const nm of [p.name_vn, p.name_en]) {
+      const k = normCompact(nm);
+      if (k && !nameToBc.has(k)) nameToBc.set(k, String(p.barcode || '').trim());
+    }
+  }
+  const matchProductByName = (rawName) => {
+    const k = normCompact(rawName);
+    if (!k) return null;
+    let bc = nameToBc.get(k) || null;
+    if (!bc) {
+      let bestDiff = Infinity;
+      for (const [key, candBc] of nameToBc.entries()) {
+        if (key.startsWith(k) || k.startsWith(key)) {
+          const diff = Math.abs(key.length - k.length);
+          if (diff < bestDiff) { bestDiff = diff; bc = candBc; }
+        }
+      }
+    }
+    if (!bc) return null;
+    const prod = pByBc.get(bc);
+    return { barcode: bc, retail_price: num(prod?.retail_price) };
+  };
+
+  let lineItems = [];
+  let truncatedExtraCount = 0;
+
+  // Priority 1: Exact structured items_json on pos_slips (when available)
+  if (pos?.items_json) {
+    try {
+      const parsed = JSON.parse(pos.items_json);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        lineItems = parsed.map(it => {
+          const qty = num(it.qty) || 1;
+          const unitPrice = Math.round(num(it.unit_price_excl));
+          const disc = Math.round(Math.abs(num(it.discount_excl)));
+          const total = Math.round(num(it.total_excl));
+          return {
+            barcode: String(it.barcode || '').trim() || '—',
+            product_name: it.product_name || it.barcode || '—',
+            qty,
+            unit_price: unitPrice,
+            gross_line: unitPrice * qty,
+            discount: disc,
+            total_after_discount: total,
+          };
+        });
+      }
+    } catch { /* fallback below */ }
+  }
+
+  // Priority 2: Dispatch order_items (for Delivery Orders)
+  if (lineItems.length === 0 && orderItems.length > 0) {
+    lineItems = orderItems.map(it => {
+      const bc = String(it.barcode || '').trim();
+      const p = pByBc.get(bc) || matchProductByName(it.product_name);
+      const qty = num(it.qty) || 1;
+      const unitPrice = num(it.unit_price) > 0
+        ? Math.round(num(it.unit_price) / VAT)
+        : Math.round(num(p?.retail_price) / VAT);
+      const grossLine = unitPrice * qty;
+      return {
+        barcode: bc || p?.barcode || '—',
+        product_name: it.product_name || bc || '—',
+        qty,
+        unit_price: unitPrice,
+        gross_line: grossLine,
+        discount: 0,
+        total_after_discount: grossLine,
+      };
+    });
+  }
+
+  // Priority 3: Parse pos_slips.items_summary cleanly (handles negative qty (x-1), commas in names, and trailing (+N))
+  if (lineItems.length === 0 && (pos?.items_summary || tracking?.items_summary)) {
+    let rawSum = String(pos?.items_summary || tracking?.items_summary || '').trim();
+    const extraMatch = rawSum.match(/\s*\(\+(\d+)\)\s*$/);
+    if (extraMatch) {
+      truncatedExtraCount = Number(extraMatch[1]) || 0;
+      rawSum = rawSum.replace(/\s*\(\+\d+\)\s*$/, '').trim();
+    }
+    const parts = rawSum.split(/(?<=\(x-?\d+(?:\.\d+)?\)),\s*/i).map(s => s.trim()).filter(Boolean);
+
+    lineItems = parts.map(part => {
+      const m = part.match(/^(.*?)\s*\(x(-?\d+(?:\.\d+)?)\)\s*$/i);
+      const pName = m ? m[1].trim() : part;
+      const qty = m ? Number(m[2]) : 1;
+      const matched = matchProductByName(pName);
+      const unitPrice = matched?.retail_price ? Math.round(matched.retail_price / VAT) : 0;
+      const grossLine = unitPrice * qty;
+      return {
+        barcode: matched?.barcode || '—',
+        product_name: pName,
+        qty,
+        unit_price: unitPrice,
+        gross_line: grossLine,
+        discount: 0,
+        total_after_discount: grossLine,
+      };
+    });
+
+    // If only 1 line item and unit price couldn't be matched, align directly with netBillExcl
+    if (lineItems.length === 1 && lineItems[0].unit_price === 0 && netBillExcl !== 0) {
+      const absQty = Math.abs(lineItems[0].qty) || 1;
+      const gross = Math.abs(netBillExcl) + billDiscExcl;
+      lineItems[0].unit_price = Math.round(gross / absQty);
+      lineItems[0].gross_line = lineItems[0].unit_price * lineItems[0].qty;
+      lineItems[0].total_after_discount = lineItems[0].gross_line;
+    }
+  }
+
+  // Allocate bill-level discount proportionally across lines when discount > 0
+  const sumAbsGross = lineItems.reduce((a, x) => a + Math.abs(x.gross_line), 0);
+  if (lineItems.length > 0 && billDiscExcl > 0 && sumAbsGross > 0 && lineItems.every(x => x.discount === 0)) {
+    let left = billDiscExcl;
+    lineItems.forEach((it, idx) => {
+      const d = idx === lineItems.length - 1
+        ? left
+        : Math.round((Math.abs(it.gross_line) / sumAbsGross) * billDiscExcl);
+      it.discount = Math.max(0, d);
+      const sign = it.qty < 0 ? -1 : 1;
+      it.total_after_discount = sign * Math.max(0, Math.abs(it.gross_line) - it.discount);
+      left -= it.discount;
+    });
+  } else if (lineItems.length === 1 && truncatedExtraCount === 0 && lineItems[0].qty > 0 && sumAbsGross > netBillExcl && netBillExcl > 0) {
+    const implicitDisc = sumAbsGross - netBillExcl;
+    lineItems[0].discount = implicitDisc;
+    lineItems[0].total_after_discount = netBillExcl;
+  }
+
+  const finalDiscTotal = lineItems.reduce((a, x) => a + x.discount, 0) || billDiscExcl;
+  const finalSubtotal = lineItems.reduce((a, x) => a + x.gross_line, 0) || (netBillExcl + finalDiscTotal);
+  const finalTotalAfter = lineItems.reduce((a, x) => a + x.total_after_discount, 0) || netBillExcl;
 
   if (!tracking && !pos && !order) {
     return res.status(404).json({ error: `Không tìm thấy thông tin cho hóa đơn ${slipNo}` });
@@ -551,6 +706,14 @@ delivery3plRouter.get('/api/delivery-tracking/:slipNo/detail', requirePerm('deli
     pos: pos || null,
     order: order || null,
     order_items: orderItems,
+    line_items: lineItems,
+    bill_summary: {
+      subtotal: Math.round(finalSubtotal),
+      discount_total: Math.round(finalDiscTotal),
+      total_after_discount: Math.round(finalTotalAfter),
+      net_bill_excl_tax: Math.round(netBillExcl || finalTotalAfter),
+      truncated_extra_count: truncatedExtraCount,
+    },
     handovers,
     warehouse_slips: warehouseSlips,
     warranty_tickets: warrantyTickets,

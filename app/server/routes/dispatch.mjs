@@ -238,6 +238,178 @@ dispatchRouter.post('/api/orders/merge', requirePerm('orders', 'update'), wrap(a
   }
 }));
 
+// ─── ALL TRANSACTION ORDERS (static path MUST stay before /:id — CS-005) ───
+dispatchRouter.get('/api/orders/all-transactions', requireAnyPerm(['orders', 'view'], ['sales', 'view']), wrap(async (req, res) => {
+  const orderKind = String(req.query.order_kind || 'ALL').trim().toUpperCase(); // ALL | DELIVERY | NON_DELIVERY
+  const channelFilter = String(req.query.channel || 'ALL').trim(); // ALL | Online | Offline
+  const platformFilter = String(req.query.platform || 'ALL').trim();
+  const storeFilter = String(req.query.store || 'ALL').trim().toUpperCase();
+  const reqMonth = String(req.query.month || '').trim();
+  const q = String(req.query.q || '').trim().toLowerCase();
+  const limit = Math.min(200, Math.max(20, Number(req.query.limit) || 60));
+  const offset = Math.max(0, Number(req.query.offset) || 0);
+
+  const [monthsRows, channelRows, staffRows, posStaffRows, dtRows, ordRows, metaRows] = await Promise.all([
+    dbAll(`SELECT DISTINCT sales_month FROM pos_receipts ORDER BY sales_month DESC`),
+    dbAll(`SELECT name FROM sales_channels ORDER BY sort_order ASC, name ASC`),
+    dbAll(`SELECT emp_code, full_name FROM staff WHERE active = 1 ORDER BY full_name ASC`),
+    dbAll(`SELECT DISTINCT sales_staff FROM pos_receipts WHERE COALESCE(sales_staff,'') != '' ORDER BY sales_staff ASC`),
+    dbAll(`SELECT slip_no, carrier_3pl, fee_3pl, delivery_cust_pay, install_cust_pay, net_sales_excl_tax FROM delivery_tracking`),
+    dbAll(`SELECT id, invoice_no, customer_name, status, delivery_date, carrier FROM orders WHERE COALESCE(invoice_no,'') != ''`),
+    dbAll(`SELECT slip_no, channel, online_platform, sales_care_staff, note FROM order_meta_overrides`),
+  ]);
+
+  const availableMonths = monthsRows.map(r => r.sales_month).filter(Boolean);
+  const activeMonth = reqMonth === 'ALL' ? 'ALL' : (availableMonths.includes(reqMonth) ? reqMonth : (availableMonths[0] || ''));
+
+  const clauses = [`div_type IN ('Sales', 'Return')`];
+  const args = [];
+  if (activeMonth && activeMonth !== 'ALL') {
+    clauses.push('sales_month = ?');
+    args.push(activeMonth);
+  }
+  if (storeFilter === '1001') clauses.push(`pos_terminal IN ('20', '020')`);
+  else if (storeFilter === '3001') clauses.push(`COALESCE(pos_terminal, '') NOT IN ('20', '020')`);
+
+  const receipts = await dbAll(`
+    SELECT slip_no, store_code, pos_terminal, sales_date, sales_month, hour,
+           div_type, items, net_sales_incl, disc_on_total, sales_staff
+    FROM pos_receipts
+    WHERE ${clauses.join(' AND ')}
+    ORDER BY sales_date DESC, slip_no DESC
+  `, args);
+
+  const dtMap = new Map(dtRows.map(d => [String(d.slip_no).trim(), d]));
+  const ordMap = new Map(ordRows.map(o => [String(o.invoice_no).trim(), o]));
+  const metaMap = new Map(metaRows.map(m => [String(m.slip_no).trim(), m]));
+
+  const VAT = 1.08;
+  let deliveryCount = 0;
+  let nonDeliveryCount = 0;
+  let onlineCount = 0;
+  let offlineCount = 0;
+  let totalNetExcl = 0;
+
+  const merged = receipts.map(r => {
+    const slipNo = String(r.slip_no).trim();
+    const dt = dtMap.get(slipNo);
+    const ord = ordMap.get(slipNo);
+    const meta = metaMap.get(slipNo);
+    const isDelivery = Boolean(dt || ord);
+    const netExcl = dt && Number(dt.net_sales_excl_tax) > 0
+      ? Math.round(Number(dt.net_sales_excl_tax))
+      : Math.round((Number(r.net_sales_incl) || 0) / VAT);
+    const channel = meta?.channel || 'Offline';
+    const onlinePlatform = channel === 'Online' ? (meta?.online_platform || '') : '';
+    const salesCareStaff = meta?.sales_care_staff || r.sales_staff || '';
+    const term = String(r.pos_terminal || '').trim();
+    const storeCode = (term === '20' || term === '020') ? '1001' : (r.store_code || '3001');
+
+    if (isDelivery) deliveryCount += 1;
+    else nonDeliveryCount += 1;
+    if (channel === 'Online') onlineCount += 1;
+    else offlineCount += 1;
+    totalNetExcl += netExcl;
+
+    return {
+      slip_no: slipNo,
+      store_code: storeCode,
+      pos_terminal: term,
+      sales_date: r.sales_date,
+      sales_month: r.sales_month,
+      hour: r.hour,
+      div_type: r.div_type,
+      items: Number(r.items) || 0,
+      net_sales_excl: netExcl,
+      net_sales_incl: Math.round(Number(r.net_sales_incl) || 0),
+      disc_on_total: Math.abs(Number(r.disc_on_total) || 0),
+      pos_cashier: r.sales_staff || '',
+      is_delivery: isDelivery,
+      order_id: ord?.id || null,
+      order_status: ord?.status || '',
+      customer_name: ord?.customer_name || '',
+      carrier: ord?.carrier || dt?.carrier_3pl || '',
+      channel,
+      online_platform: onlinePlatform,
+      sales_care_staff: salesCareStaff,
+      note: meta?.note || '',
+    };
+  });
+
+  const filtered = merged.filter(row => {
+    if (orderKind === 'DELIVERY' && !row.is_delivery) return false;
+    if (orderKind === 'NON_DELIVERY' && row.is_delivery) return false;
+    if (channelFilter !== 'ALL' && row.channel !== channelFilter) return false;
+    if (channelFilter === 'Online' && platformFilter !== 'ALL' && row.online_platform !== platformFilter) return false;
+    if (q) {
+      const hay = `${row.slip_no} ${row.customer_name} ${row.pos_cashier} ${row.sales_care_staff} ${row.carrier} ${row.online_platform}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const staffOptions = Array.from(new Set([
+    ...staffRows.map(s => s.full_name).filter(Boolean),
+    ...posStaffRows.map(p => p.sales_staff).filter(Boolean),
+  ])).sort((a, b) => a.localeCompare(b));
+
+  res.json({
+    month: activeMonth,
+    available_months: availableMonths,
+    online_platforms: channelRows.map(c => c.name),
+    staff_options: staffOptions,
+    summary: {
+      total: merged.length,
+      delivery_count: deliveryCount,
+      non_delivery_count: nonDeliveryCount,
+      online_count: onlineCount,
+      offline_count: offlineCount,
+      total_net_excl: Math.round(totalNetExcl),
+      filtered_count: filtered.length,
+      filtered_net_excl: Math.round(filtered.reduce((s, r) => s + r.net_sales_excl, 0)),
+    },
+    rows: filtered.slice(offset, offset + limit),
+    total_filtered: filtered.length,
+  });
+}));
+
+dispatchRouter.put('/api/orders/meta/:slipNo', requireAnyPerm(['orders', 'update'], ['sales', 'update']), wrap(async (req, res) => {
+  const slipNo = String(req.params.slipNo || '').trim();
+  if (!slipNo) return res.status(400).json({ error: 'Thiếu số phiếu (slip_no).' });
+  const channel = req.body?.channel === 'Online' ? 'Online' : 'Offline';
+  const onlinePlatform = channel === 'Online' ? String(req.body?.online_platform || '').trim() : '';
+  const salesCareStaff = String(req.body?.sales_care_staff || '').trim();
+  const note = String(req.body?.note || '').trim();
+
+  await dbRun(`
+    INSERT INTO order_meta_overrides (slip_no, channel, online_platform, sales_care_staff, note, updated_by, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, datetime('now', '+7 hours'))
+    ON CONFLICT(slip_no) DO UPDATE SET
+      channel = excluded.channel,
+      online_platform = excluded.online_platform,
+      sales_care_staff = excluded.sales_care_staff,
+      note = excluded.note,
+      updated_by = excluded.updated_by,
+      updated_at = excluded.updated_at
+  `, [slipNo, channel, onlinePlatform, salesCareStaff, note, req.user.full_name || req.user.email]);
+
+  clearServerCache();
+  await logAudit(req, 'UPDATE_ORDER_META', 'ORDER_CHANNEL', slipNo, `Cập nhật đơn ${slipNo}: ${channel}${onlinePlatform ? ` (${onlinePlatform})` : ''}${salesCareStaff ? ` • NV Sale: ${salesCareStaff}` : ''}`);
+  res.json({ ok: true, slip_no: slipNo, channel, online_platform: onlinePlatform, sales_care_staff: salesCareStaff });
+}));
+
+dispatchRouter.post('/api/orders/channels', requireAnyPerm(['orders', 'update'], ['sales', 'update']), wrap(async (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  if (!name) return res.status(400).json({ error: 'Vui lòng nhập tên kênh Online.' });
+  await dbRun(
+    `INSERT OR IGNORE INTO sales_channels (name, sort_order, created_by) VALUES (?, 50, ?)`,
+    [name, req.user.full_name || req.user.email]
+  );
+  const channels = await dbAll(`SELECT name FROM sales_channels ORDER BY sort_order ASC, name ASC`);
+  await logAudit(req, 'ADD_ONLINE_CHANNEL', 'ORDER_CHANNEL', name, `Thêm kênh bán Online mới: ${name}`);
+  res.json({ ok: true, name, online_platforms: channels.map(c => c.name) });
+}));
+
 dispatchRouter.get('/api/orders/:id', requirePerm('orders', 'view'), wrap(async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: 'Mã đơn hàng không hợp lệ' });

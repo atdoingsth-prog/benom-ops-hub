@@ -1010,9 +1010,36 @@ const SCHEMA_STATEMENTS = [
     updated_at TEXT DEFAULT (datetime('now', '+7 hours'))
   )`,
   `CREATE INDEX IF NOT EXISTS idx_s1001_updated ON store_1001_stock(updated_at DESC)`,
+  // ─── benom hub 2.4: Staff Sales KPIs, Order Channel & Sales Rep Tracking ───
+  `CREATE TABLE IF NOT EXISTS staff_sales_kpis (
+    sales_month TEXT NOT NULL,
+    staff_name TEXT NOT NULL,
+    kpi_target_excl REAL NOT NULL DEFAULT 0,
+    note TEXT DEFAULT '',
+    updated_by TEXT DEFAULT '',
+    updated_at TEXT DEFAULT (datetime('now', '+7 hours')),
+    PRIMARY KEY (sales_month, staff_name)
+  )`,
+  `CREATE TABLE IF NOT EXISTS order_meta_overrides (
+    slip_no TEXT PRIMARY KEY,
+    channel TEXT NOT NULL DEFAULT 'Offline',
+    online_platform TEXT DEFAULT '',
+    sales_care_staff TEXT DEFAULT '',
+    note TEXT DEFAULT '',
+    updated_by TEXT DEFAULT '',
+    updated_at TEXT DEFAULT (datetime('now', '+7 hours'))
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_omo_channel ON order_meta_overrides(channel, online_platform)`,
+  `CREATE INDEX IF NOT EXISTS idx_omo_staff ON order_meta_overrides(sales_care_staff)`,
+  `CREATE TABLE IF NOT EXISTS sales_channels (
+    name TEXT PRIMARY KEY,
+    sort_order INTEGER DEFAULT 10,
+    created_by TEXT DEFAULT '',
+    created_at TEXT DEFAULT (datetime('now', '+7 hours'))
+  )`,
 ];
 
-const SCHEMA_VERSION = '2026-12-19-v23';
+const SCHEMA_VERSION = '2026-12-20-v25';
 
 // Shared Unicode-safe predicate for upholstered sofa line (Sofa + Ghế Bành) — max 2 stacking layers
 export function isSofaProduct(name) {
@@ -1046,6 +1073,7 @@ export async function initDb() {
     `ALTER TABLE orders ADD COLUMN merged_invoices TEXT DEFAULT ''`,
     `ALTER TABLE order_items ADD COLUMN orig_order_id INTEGER DEFAULT NULL`,
     `ALTER TABLE order_items ADD COLUMN orig_invoice TEXT DEFAULT ''`,
+    `ALTER TABLE pos_slips ADD COLUMN items_json TEXT DEFAULT ''`,
     `ALTER TABLE delivery_tracking ADD COLUMN merged_into TEXT DEFAULT ''`,
     `ALTER TABLE partners ADD COLUMN legal_name TEXT DEFAULT ''`,
     `ALTER TABLE partners ADD COLUMN tax_code TEXT DEFAULT ''`,
@@ -1919,6 +1947,12 @@ export async function initDb() {
       console.error('[DB] store_1001_stock_seed_v1 failed:', err.message);
     }
   }
+
+  const chSeed = ['Website', 'Instagram', 'Facebook', 'Zalo OA'];
+  await dbBatch(chSeed.map((name, idx) => ({
+    sql: `INSERT OR IGNORE INTO sales_channels (name, sort_order, created_by) VALUES (?, ?, 'System')`,
+    args: [name, idx + 1],
+  }))).catch(() => {});
 
   await dbRun(
     `INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('schema_version', ?)`,

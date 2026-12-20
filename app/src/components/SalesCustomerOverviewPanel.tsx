@@ -4,7 +4,7 @@ import {
   Clock, CreditCard, Download, Layers, Maximize2, Package, Receipt, ShoppingBag, Sparkles,
   TrendingDown, TrendingUp, Users, X,
 } from 'lucide-react';
-import { apiDownload, apiGet, AuthUser, canDo, fmtNum, fmtVnd } from '../api';
+import { apiDownload, apiGet, AuthUser, canDo, fmtNum, fmtVnd, NavIntent } from '../api';
 import { useI18n } from '../i18n';
 import type { PieDatum } from './SalesOverviewPieChart';
 import type { SlipDrillQuery } from './SalesOverviewSlipsModal';
@@ -12,6 +12,7 @@ import type { SlipDrillQuery } from './SalesOverviewSlipsModal';
 const SalesOverviewPieChart = lazy(() => import('./SalesOverviewPieChart'));
 const SalesOverviewSlipsModal = lazy(() => import('./SalesOverviewSlipsModal'));
 const SlipDetailModal = lazy(() => import('./SlipDetailModal'));
+const AllTransactionsOrdersPanel = lazy(() => import('./AllTransactionsOrdersPanel'));
 
 export interface SharedSalesTimeframe {
   granularity: 'week' | 'month' | 'quarter' | 'year';
@@ -22,6 +23,7 @@ export interface SharedSalesTimeframe {
 interface Props {
   user: AuthUser;
   onToast: (msg: string, tone?: 'ok' | 'err') => void;
+  onNavigate?: (tab: string, intent?: NavIntent) => void;
   syncTimeframe?: SharedSalesTimeframe | null;
   onTimeframeChange?: (granularity: 'week' | 'month' | 'quarter' | 'year', period: string) => void;
   onJumpToMargin?: (granularity: 'week' | 'month' | 'quarter' | 'year', period: string) => void;
@@ -36,7 +38,8 @@ type ModalCardKey =
   | 'layer1_rev'
   | 'layer1_cust'
   | 'staff'
-  | 'terminals';
+  | 'terminals'
+  | 'all_transactions';
 
 const TIER_COLORS = ['#A89888', '#6B8EAD', '#3B7A57', '#224B85', '#B57335', '#7C2D12'];
 const BASKET_COLORS = ['#B57335', '#224B85', '#234E36', '#6B4E71'];
@@ -76,7 +79,7 @@ function ChartFallback() {
 }
 
 export default function SalesCustomerOverviewPanel({
-  user, onToast, syncTimeframe, onTimeframeChange, onJumpToMargin,
+  user, onToast, onNavigate, syncTimeframe, onTimeframeChange, onJumpToMargin,
 }: Props) {
   const { lang, t } = useI18n();
   const canExport = canDo(user, 'sales', 'export');
@@ -91,6 +94,7 @@ export default function SalesCustomerOverviewPanel({
   const [tierMetric, setTierMetric] = useState<'revenue' | 'customers'>('revenue');
   const [basketMetric, setBasketMetric] = useState<'customers' | 'revenue'>('customers');
   const [dowMetric, setDowMetric] = useState<'revenue' | 'slips'>('revenue');
+  const [catMetric, setCatMetric] = useState<'revenue' | 'customers'>('revenue');
   const [activeCard, setActiveCard] = useState<ModalCardKey | null>(null);
   const [activeInsightIdx, setActiveInsightIdx] = useState<number | null>(null);
   const [showReconcile, setShowReconcile] = useState(false);
@@ -366,27 +370,11 @@ export default function SalesCustomerOverviewPanel({
     },
     {
       key: 'layer1_rev',
-      icon: BarChart3,
-      accent: 'from-[#234E36] to-[#163423]',
-      title: t('Ngành hàng Layer 1 (DT)', 'Layer 1 Category (Rev)'),
-      headline: topCatRev ? `${topCatRev.layer1} (${topCatRev.revenue_share_pct}%)` : '—',
-      sub: `${data?.categories?.length || 0} ${t('ngành', 'cats')} • ${data?.layer1_period || '—'}`,
-    },
-    {
-      key: 'layer1_cust',
       icon: Layers,
-      accent: 'from-[#7B4B94] to-[#4E2C61]',
-      title: t('Category theo Khách hàng', 'Category by Customers'),
-      headline: topCatCust ? `${topCatCust.layer1} (${topCatCust.customer_share_pct}%)` : '—',
-      sub: `${fmtNum(data?.category_totals?.customer || 0)} ${t('lượt KH ngành', 'cat visits')}`,
-    },
-    {
-      key: 'staff',
-      icon: Users,
-      accent: 'from-[#5B4636] to-[#3B281A]',
-      title: t('Hiệu suất Thu ngân / NV', 'Staff Productivity'),
-      headline: topStaff ? `${topStaff.name} (${topStaff.revenue_share_pct}%)` : '—',
-      sub: `${data?.staff?.length || 0} ${t('nhân sự', 'staff')} • ${fmtNum(k?.sales_slips || 0)} slips`,
+      accent: 'from-[#234E36] to-[#163423]',
+      title: t('Ngành hàng Layer 1', 'Layer 1 Category'),
+      headline: topCatRev ? `${topCatRev.layer1} (${topCatRev.revenue_share_pct}% DT • ${topCatRev.customer_share_pct}% KH)` : '—',
+      sub: `${data?.categories?.length || 0} ${t('ngành', 'cats')} • ${fmtNum(data?.category_totals?.customer || 0)} ${t('lượt KH', 'visits')} • ${data?.layer1_period || '—'}`,
     },
     {
       key: 'terminals',
@@ -395,6 +383,14 @@ export default function SalesCustomerOverviewPanel({
       title: t('Tỷ trọng Quầy POS', 'POS Terminal Share'),
       headline: topPos ? `${topPos.terminal} (${topPos.revenue_share_pct}%)` : '—',
       sub: `${data?.terminals?.length || 0} ${t('quầy POS hoạt động', 'active POS terminals')}`,
+    },
+    {
+      key: 'all_transactions',
+      icon: ShoppingBag,
+      accent: 'from-[#224B85] to-[#17335C]',
+      title: t('Toàn bộ Đơn Transaction (Online / Offline)', 'All Transaction Orders (Online / Offline)'),
+      headline: `${fmtNum(k?.customers || 0)} ${t('đơn POS', 'orders')} • ${fmtCompactVnd(Math.round((k?.net_sales_incl || 0) / 1.08))}`,
+      sub: t('Delivery / Non-Delivery · Kênh bán · NV Sale chăm sóc', 'Delivery / Non-Delivery · Channel · Sales Rep'),
     },
   ];
 
@@ -529,12 +525,12 @@ export default function SalesCustomerOverviewPanel({
 
             <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-3.5 shadow-sm">
               <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
-                <span>{t('Doanh thu (incl.)', 'Net Revenue')}</span>
+                <span>{t('Net Sale (excl. Tax)', 'Net Sale (excl. Tax)')}</span>
                 <Receipt className="w-3.5 h-3.5 text-[#234E36]" />
               </div>
-              <div className="text-xl font-extrabold text-[#234E36] mt-1">{fmtCompactVnd(k.net_sales_incl)}</div>
+              <div className="text-xl font-extrabold text-[#234E36] mt-1">{fmtCompactVnd(Math.round((k.net_sales_incl || 0) / 1.08))}</div>
               <div className="flex items-center justify-between gap-1 mt-1">
-                <span className="text-[10px] text-[#7A6656]">{fmtCompactVnd(k.avg_rev_per_day)}/{t('ngày', 'day')}</span>
+                <span className="text-[10px] text-[#7A6656]">{fmtCompactVnd(Math.round((k.avg_rev_per_day || 0) / 1.08))}/{t('ngày', 'day')}</span>
                 <DeltaBadge val={k.delta?.net_sales_incl_pct} />
               </div>
             </div>
@@ -553,15 +549,13 @@ export default function SalesCustomerOverviewPanel({
 
             <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-3.5 shadow-sm">
               <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
-                <span>{t('DT / Bill (AOV)', 'Rev / Bill (AOV)')}</span>
+                <span>{t('DT / Bill (AOV excl.)', 'Rev / Bill (AOV excl.)')}</span>
                 <ShoppingBag className="w-3.5 h-3.5 text-[#6B4E71]" />
               </div>
-              <div className="text-xl font-extrabold text-[#224B85] mt-1">{fmtCompactVnd(k.aov)}</div>
+              <div className="text-xl font-extrabold text-[#224B85] mt-1">{fmtCompactVnd(Math.round((k.aov || 0) / 1.08))}</div>
               <div className="flex items-center justify-between gap-1 mt-1">
-                <span className="text-[10px] text-[#7A6656]" title={k.merch_aov > 0 ? t('AOV lọc bỏ bill chỉ thu phụ phí dịch vụ (< 50k)', 'AOV excluding pure micro-service slips (< 50k)') : ''}>
-                  {k.merch_aov > 0 && k.merch_aov !== k.aov
-                    ? t(`Hàng hóa: ${fmtCompactVnd(k.merch_aov)}`, `Merch: ${fmtCompactVnd(k.merch_aov)}`)
-                    : fmtVnd(k.aov)}
+                <span className="text-[10px] text-[#7A6656]">
+                  {fmtVnd(Math.round((k.aov || 0) / 1.08))}
                 </span>
                 <DeltaBadge val={k.delta?.aov_pct} />
               </div>
@@ -569,12 +563,12 @@ export default function SalesCustomerOverviewPanel({
 
             <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-3.5 shadow-sm">
               <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
-                <span>{t('DT / Khách (ARPC)', 'Rev / Cust')}</span>
+                <span>{t('DT / Khách (ARPC excl.)', 'Rev / Cust (excl.)')}</span>
                 <BarChart3 className="w-3.5 h-3.5 text-[#234E36]" />
               </div>
-              <div className="text-xl font-extrabold text-[#3B281A] mt-1">{fmtCompactVnd(k.arpc)}</div>
+              <div className="text-xl font-extrabold text-[#3B281A] mt-1">{fmtCompactVnd(Math.round((k.arpc || 0) / 1.08))}</div>
               <div className="flex items-center justify-between gap-1 mt-1">
-                <span className="text-[10px] text-[#7A6656]">{fmtVnd(k.arpc)}</span>
+                <span className="text-[10px] text-[#7A6656]">{fmtVnd(Math.round((k.arpc || 0) / 1.08))}</span>
                 <DeltaBadge val={k.delta?.arpc_pct} />
               </div>
             </div>
@@ -687,29 +681,34 @@ export default function SalesCustomerOverviewPanel({
                       <th className="text-left py-2">{t('Tháng', 'Month')}</th>
                       <th className="text-right py-2">POS Slips</th>
                       <th className="text-right py-2">POS Items</th>
-                      <th className="text-right py-2">POS DT (incl.)</th>
-                      <th className="text-right py-2">AOV</th>
+                      <th className="text-right py-2">Net Sale (excl. Tax)</th>
+                      <th className="text-right py-2">AOV (excl.)</th>
                       <th className="text-right py-2">UPT</th>
-                      <th className="text-right py-2">L1 Items</th>
-                      <th className="text-right py-2">L1 DT (excl.)</th>
-                      <th className="text-right py-2">L1 DT (incl.)</th>
-                      <th className="text-right py-2">{t('Chênh lệch', 'Diff (incl.)')}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {(data?.monthly_reconciliation || []).map((m: any) => (
                       <tr key={m.month} className="border-b border-[#F3ECE0] hover:bg-[#FBF7F0]">
                         <td className="py-1.5 font-mono font-bold text-[#3B281A]">{m.month}</td>
-                        <td className="py-1.5 text-right font-mono">{fmtNum(m.pos_slips)}</td>
-                        <td className="py-1.5 text-right font-mono">{fmtNum(m.pos_items)}</td>
-                        <td className="py-1.5 text-right font-mono font-bold text-[#234E36]">{fmtVnd(m.pos_incl)}</td>
-                        <td className="py-1.5 text-right font-mono">{fmtCompactVnd(m.pos_aov)}</td>
-                        <td className="py-1.5 text-right font-mono">{m.pos_upt}</td>
-                        <td className="py-1.5 text-right font-mono text-[#563C28]">{fmtNum(m.l1_qty)}</td>
-                        <td className="py-1.5 text-right font-mono text-[#563C28]">{fmtVnd(m.l1_excl)}</td>
-                        <td className="py-1.5 text-right font-mono text-[#224B85]">{fmtVnd(m.l1_incl)}</td>
-                        <td className={`py-1.5 text-right font-mono ${Math.abs(m.diff_incl) > 5_000_000 ? 'text-amber-700 font-bold' : 'text-[#7A6656]'}`}>
-                          {fmtVnd(m.diff_incl)}
+                        <td className="py-1.5 text-right font-mono">
+                          <div>{fmtNum(m.pos_slips)}</div>
+                          {m.delta_slips_pct !== null && m.delta_slips_pct !== undefined && <DeltaBadge val={m.delta_slips_pct} />}
+                        </td>
+                        <td className="py-1.5 text-right font-mono">
+                          <div>{fmtNum(m.pos_items)}</div>
+                          {m.delta_items_pct !== null && m.delta_items_pct !== undefined && <DeltaBadge val={m.delta_items_pct} />}
+                        </td>
+                        <td className="py-1.5 text-right font-mono font-bold text-[#234E36]">
+                          <div>{fmtVnd(m.pos_excl ?? Math.round((m.pos_incl || 0) / 1.08))}</div>
+                          {m.delta_excl_pct !== null && m.delta_excl_pct !== undefined && <DeltaBadge val={m.delta_excl_pct} />}
+                        </td>
+                        <td className="py-1.5 text-right font-mono">
+                          <div>{fmtCompactVnd(m.pos_aov_excl ?? Math.round((m.pos_aov || 0) / 1.08))}</div>
+                          {m.delta_aov_pct !== null && m.delta_aov_pct !== undefined && <DeltaBadge val={m.delta_aov_pct} />}
+                        </td>
+                        <td className="py-1.5 text-right font-mono">
+                          <div>{m.pos_upt}</div>
+                          {m.delta_upt_pct !== null && m.delta_upt_pct !== undefined && <DeltaBadge val={m.delta_upt_pct} />}
                         </td>
                       </tr>
                     ))}
@@ -747,7 +746,7 @@ export default function SalesCustomerOverviewPanel({
       {activeCard && k && (
         <div className="fixed inset-0 z-40 bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-5" onClick={() => setActiveCard(null)}>
           <div
-            className="bg-[#FFFDF9] border border-[#DCCBB6] rounded-2xl shadow-2xl w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden"
+            className={`bg-[#FFFDF9] border border-[#DCCBB6] rounded-2xl shadow-2xl w-full ${activeCard === 'all_transactions' ? 'max-w-6xl' : 'max-w-4xl'} max-h-[88vh] flex flex-col overflow-hidden`}
             onClick={e => e.stopPropagation()}
           >
             {/* Modal Header */}
@@ -777,6 +776,12 @@ export default function SalesCustomerOverviewPanel({
                   <select value={dowMetric} onChange={e => setDowMetric(e.target.value as any)} className="text-xs font-bold border border-[#DCCBB6] rounded-lg px-2 py-1 bg-white text-[#3B281A] cursor-pointer">
                     <option value="revenue">% {t('Doanh thu', 'Revenue')}</option>
                     <option value="slips">% {t('Số Bill', 'Slips')}</option>
+                  </select>
+                )}
+                {(activeCard === 'layer1_rev' || activeCard === 'layer1_cust') && (
+                  <select value={catMetric} onChange={e => setCatMetric(e.target.value as any)} className="text-xs font-bold border border-[#DCCBB6] rounded-lg px-2 py-1 bg-white text-[#3B281A] cursor-pointer">
+                    <option value="revenue">% {t('Doanh thu', 'Revenue')}</option>
+                    <option value="customers">% {t('Số Bill / KH', 'Slips / Cust')}</option>
                   </select>
                 )}
                 <button type="button" onClick={() => setActiveCard(null)} className="p-1.5 rounded-lg hover:bg-[#EFE6D8] cursor-pointer">
@@ -931,10 +936,10 @@ export default function SalesCustomerOverviewPanel({
                 <>
                   <Suspense fallback={<ChartFallback />}>
                     <SalesOverviewPieChart
-                      data={activeCard === 'layer1_rev' ? categoryRevPie : categoryCustPie}
-                      centerLabel={activeCard === 'layer1_rev' ? t('DT Layer 1', 'Layer 1 Rev') : t('Lượt KH', 'Cat Visits')}
-                      centerValue={activeCard === 'layer1_rev' ? fmtCompactVnd(data?.category_totals?.net_incl || 0) : fmtNum(data?.category_totals?.customer || 0)}
-                      formatValue={(v) => activeCard === 'layer1_rev' ? fmtVnd(v) : `${fmtNum(v)} ${t('KH', 'cust')}`}
+                      data={catMetric === 'revenue' ? categoryRevPie : categoryCustPie}
+                      centerLabel={catMetric === 'revenue' ? t('Net Sale (excl.)', 'Net Sale (excl.)') : t('Lượt KH', 'Cat Visits')}
+                      centerValue={catMetric === 'revenue' ? fmtCompactVnd(data?.category_totals?.net_excl || Math.round((data?.category_totals?.net_incl || 0) / 1.08)) : fmtNum(data?.category_totals?.customer || 0)}
+                      formatValue={(v) => catMetric === 'revenue' ? fmtVnd(Math.round(v / 1.08)) : `${fmtNum(v)} ${t('KH', 'cust')}`}
                     />
                   </Suspense>
                   <div className="overflow-x-auto">
@@ -1034,6 +1039,12 @@ export default function SalesCustomerOverviewPanel({
                     formatValue={(v) => fmtVnd(v)}
                     onSliceClick={(d) => openSlips('terminal', d.key, d.name)}
                   />
+                </Suspense>
+              )}
+
+              {activeCard === 'all_transactions' && (
+                <Suspense fallback={<div className="py-10 text-center text-xs text-[#6e5543]">{t('Đang tải toàn bộ đơn hàng Transaction...', 'Loading all transaction orders...')}</div>}>
+                  <AllTransactionsOrdersPanel user={user} onToast={onToast} onNavigate={onNavigate} />
                 </Suspense>
               )}
             </div>

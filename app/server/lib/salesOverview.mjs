@@ -7,6 +7,9 @@ const num = (v) => {
   return Number.isFinite(n) ? n : 0;
 };
 
+const VAT_RATE = 1.08;
+const exclTax = (v) => Math.round(num(v) / VAT_RATE);
+
 const pct = (part, total, digits = 1) =>
   total > 0 ? Number(((part / total) * 100).toFixed(digits)) : 0;
 
@@ -591,21 +594,33 @@ export async function computeSalesOverview(params = {}) {
     m.incl += num(r.net_incl);
   }
   const allMonths = [...new Set([...rcptByMonth.keys(), ...l1ByMonth.keys()])].sort();
-  const monthly_reconciliation = allMonths.map(m => {
+  const monthly_reconciliation = allMonths.map((m, idx) => {
     const ps = summarizeSlice(rcptByMonth.get(m) || []);
     const l1 = l1ByMonth.get(m) || { cust: 0, qty: 0, excl: 0, incl: 0 };
+    const posExcl = exclTax(ps.net_sales_incl);
+    const posAovExcl = exclTax(ps.aov);
+    const prevPs = idx > 0 ? summarizeSlice(rcptByMonth.get(allMonths[idx - 1]) || []) : null;
+    const prevExcl = prevPs ? exclTax(prevPs.net_sales_incl) : 0;
+    const prevAovExcl = prevPs ? exclTax(prevPs.aov) : 0;
     return {
       month: m,
       pos_slips: ps.customers,
       pos_items: ps.net_items,
       pos_incl: ps.net_sales_incl,
+      pos_excl: posExcl,
       pos_aov: ps.aov,
+      pos_aov_excl: posAovExcl,
       pos_upt: ps.upt,
       l1_category_cust: l1.cust,
       l1_qty: Math.round(l1.qty),
       l1_excl: Math.round(l1.excl),
       l1_incl: Math.round(l1.incl),
       diff_incl: Math.round(ps.net_sales_incl - l1.incl),
+      delta_slips_pct: prevPs ? deltaPct(ps.customers, prevPs.customers) : null,
+      delta_items_pct: prevPs ? deltaPct(ps.net_items, prevPs.net_items) : null,
+      delta_excl_pct: prevPs ? deltaPct(posExcl, prevExcl) : null,
+      delta_aov_pct: prevPs ? deltaPct(posAovExcl, prevAovExcl) : null,
+      delta_upt_pct: prevPs ? deltaPct(ps.upt, prevPs.upt) : null,
     };
   });
 
