@@ -1,5 +1,7 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
-import { ArrowUpRight, BookOpen, Building2, PackagePlus, ShoppingBag, Warehouse } from 'lucide-react';
+import {
+  ArrowUpRight, BookOpen, Building2, Layers, PackagePlus, ShoppingBag, Tag, Wallet, Warehouse,
+} from 'lucide-react';
 import { AuthUser, canDo, NavIntent, PrintDoc } from '../api';
 import { useI18n } from '../i18n';
 import SubModuleLauncher, { SubModuleHeaderBar } from '../components/SubModuleLauncher';
@@ -10,6 +12,9 @@ const PurchaseOrderPanel = lazy(() => import('../components/PurchaseOrderPanel')
 const PurchaseOrdersPanel = lazy(() => import('../components/PurchaseOrdersPanel'));
 const SupplierDirectoryPanel = lazy(() => import('../components/SupplierDirectoryPanel'));
 const SupplierOrderModal = lazy(() => import('../components/SupplierOrderModal'));
+const ApContractsPanel = lazy(() => import('../components/ApContractsPanel'));
+const ClearancePanel = lazy(() => import('../components/ClearancePanel'));
+const NpdPipelinePanel = lazy(() => import('../components/NpdPipelinePanel'));
 
 interface Props {
   user: AuthUser;
@@ -38,13 +43,17 @@ export default function MerchandiseView({
   const { lang, t } = useI18n();
   const canEdit = canDo(user, 'merchandise', 'create') || canDo(user, 'merchandise', 'update');
 
-  const [subTab, setSubTabState] = useState<'planning' | 'orders' | 'suppliers' | null>(() => {
+  type MerchSubTab = 'planning' | 'orders' | 'suppliers' | 'ap' | 'clearance' | 'npd';
+  const [subTab, setSubTabState] = useState<MerchSubTab | null>(() => {
     if (navIntent?.subTab === 'orders' || navIntent?.subTab === 'po' || navIntent?.openPoId || navIntent?.prefillNewPo) return 'orders';
     if (navIntent?.subTab === 'suppliers') return 'suppliers';
+    if (navIntent?.subTab === 'ap') return 'ap';
+    if (navIntent?.subTab === 'clearance' || navIntent?.prefillClearance) return 'clearance';
+    if (navIntent?.subTab === 'npd') return 'npd';
     if (navIntent?.subTab === 'planning' || navIntent?.openSupplierModal) return 'planning';
     return null;
   });
-  const setSubTab = (v: 'planning' | 'orders' | 'suppliers' | null) => {
+  const setSubTab = (v: MerchSubTab | null) => {
     setSubTabState(v);
   };
 
@@ -57,6 +66,9 @@ export default function MerchandiseView({
   } | null>(null);
   const [pendingPoPrefill, setPendingPoPrefill] = useState<PoPrefillPayload | null>(null);
   const [pendingOpenPoId, setPendingOpenPoId] = useState<number | null>(null);
+  const [pendingClearancePrefill, setPendingClearancePrefill] = useState<NavIntent['prefillClearance'] | null>(
+    () => navIntent?.prefillClearance || null
+  );
 
   useEffect(() => {
     if (!navIntent?.nonce) return;
@@ -70,6 +82,19 @@ export default function MerchandiseView({
     }
     if (intent.subTab === 'suppliers') {
       setSubTab('suppliers');
+      return;
+    }
+    if (intent.subTab === 'ap') {
+      setSubTab('ap');
+      return;
+    }
+    if (intent.subTab === 'clearance' || intent.prefillClearance) {
+      setSubTab('clearance');
+      if (intent.prefillClearance) setPendingClearancePrefill(intent.prefillClearance);
+      return;
+    }
+    if (intent.subTab === 'npd') {
+      setSubTab('npd');
       return;
     }
     if (intent.subTab === 'planning' || intent.openSupplierModal) {
@@ -91,15 +116,6 @@ export default function MerchandiseView({
       gradient: 'bg-gradient-to-br from-[#7B4B94] to-[#4E2C61]',
     },
     {
-      id: 'suppliers',
-      labelVi: 'Hồ sơ Nhà Cung Cấp',
-      labelEn: 'Supplier Directory',
-      descVi: 'Danh bạ 26+ NCC chuẩn hóa: pháp lý, MST, ngân hàng & điều khoản',
-      descEn: 'Standardized supplier master: legal, tax code, banking & terms',
-      icon: Building2,
-      gradient: 'bg-gradient-to-br from-[#2C64B3] to-[#1A3B6E]',
-    },
-    {
       id: 'planning',
       labelVi: 'Tồn An Toàn & Đề Xuất',
       labelEn: 'Safety Stock & Planning',
@@ -107,6 +123,42 @@ export default function MerchandiseView({
       descEn: 'Safety stock planning (3001 + 9005) & seasonal order suggestions',
       icon: PackagePlus,
       gradient: 'bg-gradient-to-br from-[#2F6B4A] to-[#1C422D]',
+    },
+    {
+      id: 'ap',
+      labelVi: 'Công nợ NCC & Hợp đồng',
+      labelEn: 'Supplier AP & Contracts',
+      descVi: 'Lịch cọc/tất toán PO, chứng từ ACC, Hợp đồng khung & NDA NCC',
+      descEn: 'PO payment schedule, AP aging, framework contracts & NDA alerts',
+      icon: Wallet,
+      gradient: 'bg-gradient-to-br from-[#224B85] to-[#163259]',
+    },
+    {
+      id: 'clearance',
+      labelVi: 'Clearance / Xả hàng (RACI #5)',
+      labelEn: 'Clearance / Markdown',
+      descVi: 'Đề xuất giảm giá tồn chậm/Aging >6M, tính Margin & Brand Manager duyệt',
+      descEn: 'Slow-moving markdown proposals, margin impact & Brand Mgr approval',
+      icon: Tag,
+      gradient: 'bg-gradient-to-br from-[#C97B35] to-[#8F4F1B]',
+    },
+    {
+      id: 'npd',
+      labelVi: 'NPD & Duyệt Mẫu (RACI #1)',
+      labelEn: 'NPD & Sample Pipeline',
+      descVi: '6 cổng phát triển SP mới: CMF, 2D/3D, Mẫu ≤3 vòng, Bao bì & tạo SKU/PO',
+      descEn: '6-stage NPD workflow: CMF, 2D/3D, sampling, packaging & SKU/PO sync',
+      icon: Layers,
+      gradient: 'bg-gradient-to-br from-[#6B3E75] to-[#412149]',
+    },
+    {
+      id: 'suppliers',
+      labelVi: 'Hồ sơ Nhà Cung Cấp',
+      labelEn: 'Supplier Directory',
+      descVi: 'Danh bạ 26+ NCC chuẩn hóa: pháp lý, MST, ngân hàng & điều khoản',
+      descEn: 'Standardized supplier master: legal, tax code, banking & terms',
+      icon: Building2,
+      gradient: 'bg-gradient-to-br from-[#5B4636] to-[#3B281A]',
     },
   ].filter(tile => canDo(user, `merchandise.${tile.id}`, 'view'));
 
@@ -214,6 +266,57 @@ export default function MerchandiseView({
             onToast={onToast}
             onNavigate={onNavigate}
             onCreatePo={prefill => {
+              setPendingPoPrefill(prefill);
+              setSubTab('orders');
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* Sub-tab 4: Supplier AP Aging & Contracts / NDA */}
+      {subTab === 'ap' && (
+        <Suspense
+          fallback={
+            <div className="p-8 text-center text-xs text-[#6e5543] bg-white rounded-xl border border-[#E6DDD1]">
+              {t('Đang tải Công nợ NCC & Hợp đồng/NDA...', 'Loading Supplier AP & Contracts...')}
+            </div>
+          }
+        >
+          <ApContractsPanel user={user} onToast={onToast} />
+        </Suspense>
+      )}
+
+      {/* Sub-tab 5: Clearance / Markdown Proposals (RACI #5) */}
+      {subTab === 'clearance' && (
+        <Suspense
+          fallback={
+            <div className="p-8 text-center text-xs text-[#6e5543] bg-white rounded-xl border border-[#E6DDD1]">
+              {t('Đang tải Đề xuất Clearance / Xả hàng...', 'Loading Clearance Proposals...')}
+            </div>
+          }
+        >
+          <ClearancePanel
+            user={user}
+            onToast={onToast}
+            prefill={pendingClearancePrefill}
+            onClearPrefill={() => setPendingClearancePrefill(null)}
+          />
+        </Suspense>
+      )}
+
+      {/* Sub-tab 6: NPD Pipeline & Sample Approval (RACI #1) */}
+      {subTab === 'npd' && (
+        <Suspense
+          fallback={
+            <div className="p-8 text-center text-xs text-[#6e5543] bg-white rounded-xl border border-[#E6DDD1]">
+              {t('Đang tải NPD Pipeline & Duyệt Mẫu...', 'Loading NPD Pipeline...')}
+            </div>
+          }
+        >
+          <NpdPipelinePanel
+            user={user}
+            onToast={onToast}
+            onCreatePoFromNpd={prefill => {
               setPendingPoPrefill(prefill);
               setSubTab('orders');
             }}

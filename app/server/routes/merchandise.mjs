@@ -10,6 +10,7 @@ import {
   logAudit,
   nextPoNo,
   nextSlipNo,
+  num,
   parseFullCsvText,
   sanitizeSupplierPayload,
   SUPPLIER_EXT_FIELDS,
@@ -731,4 +732,623 @@ merchandiseRouter.post('/api/merchandise/suppliers/import-csv', requirePerm('mer
   clearServerCache();
   await logAudit(req, 'IMPORT_SUPPLIERS_CSV', 'PARTNER', 'CSV', `Nạp CSV Bảng Thông Tin NCC: thêm ${inserted}, cập nhật ${updated}, bỏ qua ${skipped}`);
   res.json({ ok: true, inserted, updated, skipped });
+}));
+
+// ═════════════════════════════════════════════════════════════════════════════
+// benom hub 2.2 — PRODUCT DEVELOP COMPLETE (AP/Contracts, Clearance, NPD)
+// ═════════════════════════════════════════════════════════════════════════════
+
+async function nextSeqDocNo(table, col, prefix) {
+  const ym = getVnIsoDate().slice(0, 7).replace('-', '');
+  const fullPrefix = `${prefix}-${ym}-`;
+  const row = await dbGet(`SELECT ${col} as code FROM ${table} WHERE ${col} LIKE ? ORDER BY ${col} DESC LIMIT 1`, [`${fullPrefix}%`]);
+  const lastSeq = row?.code ? Number(String(row.code).slice(fullPrefix.length)) || 0 : 0;
+  return `${fullPrefix}${String(lastSeq + 1).padStart(3, '0')}`;
+}
+
+function addDaysIso(isoDate, days) {
+  const d = new Date(`${isoDate}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+// ─── 1. SUPPLIER AP AGING & CONTRACTS / NDA ───
+merchandiseRouter.get('/api/merchandise/ap-overview', requirePerm('merchandise.ap', 'view'), wrap(async (_req, res) => {
+  const cached = getServerCache('merch:ap-overview');
+  if (cached) return res.json(cached);
+
+  const today = getVnIsoDate();
+  const in7d = addDaysIso(today, 7);
+  const in30d = addDaysIso(today, 30);
+
+  const [paymentsRaw, contractsRaw, posBrief, partnersBrief] = await Promise.all([
+    dbAll(`SELECT * FROM po_payments ORDER BY CASE WHEN status = 'Paid' THEN 1 ELSE 0 END ASC, CASE WHEN due_date = '' THEN '9999-12-31' ELSE due_date END ASC, id DESC`),
+    dbAll(`SELECT * FROM partner_contracts ORDER BY CASE WHEN expiry_date = '' THEN '9999-12-31' ELSE expiry_date END ASC, id DESC`),
+    dbAll(`SELECT id, po_no, supplier_code, supplier_name, total_after_vat, deposit_amount, balance_amount, status, delivery_schedule, final_inspection_date FROM purchase_orders WHERE status != 'Cancelled' ORDER BY id DESC LIMIT 150`),
+    dbAll(`SELECT code, name, legal_name, payment_terms, contract_no FROM partners ORDER BY name ASC`),
+  ]);
+
+  let totalUnpaidVnd = 0;
+  let overdueCount = 0;
+  let overdueVnd = 0;
+  let due7dCount = 0;
+  let docsMissingCount = 0;
+
+  const payments = paymentsRaw.map(p => {
+    const isPaid = p.status === 'Paid';
+    const isOverdue = !isPaid && Boolean(p.due_date) && p.due_date < today;
+    const isDue7d = !isPaid && !isOverdue && Boolean(p.due_date) && p.due_date <= in7d;
+    const effectiveStatus = isOverdue ? 'Overdue' : p.status;
+    if (!isPaid) {
+      totalUnpaidVnd += num(p.amount_vnd);
+      if (isOverdue) { overdueCount++; overdueVnd += num(p.amount_vnd); }
+      if (isDue7d) due7dCount++;
+      if (!Number(p.docs_complete)) docsMissingCount++;
+    }
+    return { ...p, effective_status: effectiveStatus, is_overdue: isOverdue, is_due_7d: isDue7d };
+  });
+
+  let activeContracts = 0;
+  let expiring30dCount = 0;
+  let expiredContractsCount = 0;
+
+  const contracts = contractsRaw.map(c => {
+    const isTerm = c.status === 'Terminated';
+    const isExpired = !isTerm && Boolean(c.expiry_date) && c.expiry_date < today;
+    const isExpiring = !isTerm && !isExpired && Boolean(c.expiry_date) && c.expiry_date <= in30d;
+    const effectiveStatus = isTerm ? 'Terminated' : isExpired ? 'Expired' : isExpiring ? 'Expiring Soon' : 'Active';
+    if (effectiveStatus === 'Active') activeContracts++;
+    else if (effectiveStatus === 'Expiring Soon') expiring30dCount++;
+    else if (effectiveStatus === 'Expired') expiredContractsCount++;
+    return { ...c, effective_status: effectiveStatus, is_expiring_30d: isExpiring, is_expired: isExpired };
+  });
+
+  const payload = {
+    today,
+    summary: {
+      total_payments: payments.length,
+      total_unpaid_vnd: Math.round(totalUnpaidVnd),
+      overdue_count: overdueCount,
+      overdue_vnd: Math.round(overdueVnd),
+      due_7d_count: due7dCount,
+      docs_missing_count: docsMissingCount,
+      total_contracts: contracts.length,
+      active_contracts: activeContracts,
+      expiring_30d_count: expiring30dCount,
+      expired_contracts_count: expiredContractsCount,
+    },
+    payments,
+    contracts,
+    pos_brief: posBrief,
+    partners_brief: partnersBrief,
+  };
+  res.json(setServerCache('merch:ap-overview', payload, 30000));
+}));
+
+merchandiseRouter.post('/api/merchandise/ap-payments', requirePerm('merchandise.ap', 'create'), wrap(async (req, res) => {
+  const b = req.body || {};
+  const supplierName = String(b.supplier_name || '').trim();
+  if (!supplierName) return res.status(400).json({ error: 'Vui lòng chọn Nhà cung cấp' });
+  const r = await dbRun(`
+    INSERT INTO po_payments (
+      po_id, po_no, supplier_code, supplier_name, payment_stage, amount_vnd,
+      due_date, paid_date, status, docs_complete, invoice_ref, drive_url, notes, created_by
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+  `, [
+    b.po_id ? Number(b.po_id) : null,
+    String(b.po_no || '').trim(),
+    String(b.supplier_code || '').trim(),
+    supplierName,
+    String(b.payment_stage || 'Đặt cọc (Deposit)').trim(),
+    Math.max(0, num(b.amount_vnd)),
+    String(b.due_date || '').trim(),
+    String(b.paid_date || '').trim(),
+    String(b.status || 'Pending').trim(),
+    b.docs_complete ? 1 : 0,
+    String(b.invoice_ref || '').trim(),
+    String(b.drive_url || '').trim(),
+    String(b.notes || '').trim(),
+    req.user.full_name || req.user.email,
+  ]);
+  clearServerCache();
+  await logAudit(req, 'CREATE_PO_PAYMENT', 'PO_PAYMENT', String(r.lastInsertRowid), `Tạo đợt thanh toán ${b.po_no || supplierName}: ${Math.round(num(b.amount_vnd)).toLocaleString('vi-VN')}đ (hạn ${b.due_date || '—'})`);
+  res.json({ id: r.lastInsertRowid, ok: true });
+}));
+
+merchandiseRouter.put('/api/merchandise/ap-payments/:id', requirePerm('merchandise.ap', 'update'), wrap(async (req, res) => {
+  const ex = await dbGet(`SELECT * FROM po_payments WHERE id = ?`, [req.params.id]);
+  if (!ex) return res.status(404).json({ error: 'Không tìm thấy khoản thanh toán' });
+  const b = req.body || {};
+  const nextStatus = b.status !== undefined ? String(b.status).trim() : ex.status;
+  const nextPaidDate = b.paid_date !== undefined ? String(b.paid_date).trim() : (nextStatus === 'Paid' && !ex.paid_date ? getVnIsoDate() : ex.paid_date);
+  await dbRun(`
+    UPDATE po_payments SET
+      po_id=?, po_no=?, supplier_code=?, supplier_name=?, payment_stage=?, amount_vnd=?,
+      due_date=?, paid_date=?, status=?, docs_complete=?, invoice_ref=?, drive_url=?, notes=?, updated_at=?
+    WHERE id = ?
+  `, [
+    b.po_id !== undefined ? (b.po_id ? Number(b.po_id) : null) : ex.po_id,
+    b.po_no !== undefined ? String(b.po_no).trim() : ex.po_no,
+    b.supplier_code !== undefined ? String(b.supplier_code).trim() : ex.supplier_code,
+    b.supplier_name !== undefined ? String(b.supplier_name).trim() : ex.supplier_name,
+    b.payment_stage !== undefined ? String(b.payment_stage).trim() : ex.payment_stage,
+    b.amount_vnd !== undefined ? Math.max(0, num(b.amount_vnd)) : ex.amount_vnd,
+    b.due_date !== undefined ? String(b.due_date).trim() : ex.due_date,
+    nextPaidDate,
+    nextStatus,
+    b.docs_complete !== undefined ? (b.docs_complete ? 1 : 0) : ex.docs_complete,
+    b.invoice_ref !== undefined ? String(b.invoice_ref).trim() : ex.invoice_ref,
+    b.drive_url !== undefined ? String(b.drive_url).trim() : ex.drive_url,
+    b.notes !== undefined ? String(b.notes).trim() : ex.notes,
+    getVnDateTime(),
+    req.params.id,
+  ]);
+  clearServerCache();
+  await logAudit(req, 'UPDATE_PO_PAYMENT', 'PO_PAYMENT', String(req.params.id), `Cập nhật thanh toán ${ex.po_no || ex.supplier_name}: ${nextStatus}`);
+  res.json({ ok: true });
+}));
+
+merchandiseRouter.delete('/api/merchandise/ap-payments/:id', requirePerm('merchandise.ap', 'delete'), wrap(async (req, res) => {
+  const ex = await dbGet(`SELECT * FROM po_payments WHERE id = ?`, [req.params.id]);
+  if (!ex) return res.status(404).json({ error: 'Không tìm thấy khoản thanh toán' });
+  await dbRun(`DELETE FROM po_payments WHERE id = ?`, [req.params.id]);
+  clearServerCache();
+  await logAudit(req, 'DELETE_PO_PAYMENT', 'PO_PAYMENT', String(req.params.id), `Xóa khoản thanh toán ${ex.po_no || ex.supplier_name}`);
+  res.json({ ok: true });
+}));
+
+merchandiseRouter.post('/api/merchandise/contracts', requirePerm('merchandise.ap', 'create'), wrap(async (req, res) => {
+  const b = req.body || {};
+  const partnerName = String(b.partner_name || '').trim();
+  if (!partnerName) return res.status(400).json({ error: 'Vui lòng chọn Nhà cung cấp / Đối tác' });
+  const r = await dbRun(`
+    INSERT INTO partner_contracts (
+      partner_code, partner_name, contract_no, contract_type, signed_date,
+      effective_date, expiry_date, status, payment_terms, drive_url, notes, created_by
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+  `, [
+    String(b.partner_code || '').trim(),
+    partnerName,
+    String(b.contract_no || '').trim(),
+    String(b.contract_type || 'Hợp đồng mua bán').trim(),
+    String(b.signed_date || '').trim(),
+    String(b.effective_date || '').trim(),
+    String(b.expiry_date || '').trim(),
+    String(b.status || 'Active').trim(),
+    String(b.payment_terms || '').trim(),
+    String(b.drive_url || '').trim(),
+    String(b.notes || '').trim(),
+    req.user.full_name || req.user.email,
+  ]);
+  clearServerCache();
+  await logAudit(req, 'CREATE_CONTRACT', 'PARTNER_CONTRACT', String(r.lastInsertRowid), `Thêm ${b.contract_type || 'Hợp đồng'} ${b.contract_no || ''} — ${partnerName} (HH: ${b.expiry_date || 'Không hạn'})`);
+  res.json({ id: r.lastInsertRowid, ok: true });
+}));
+
+merchandiseRouter.put('/api/merchandise/contracts/:id', requirePerm('merchandise.ap', 'update'), wrap(async (req, res) => {
+  const ex = await dbGet(`SELECT * FROM partner_contracts WHERE id = ?`, [req.params.id]);
+  if (!ex) return res.status(404).json({ error: 'Không tìm thấy hợp đồng' });
+  const b = req.body || {};
+  await dbRun(`
+    UPDATE partner_contracts SET
+      partner_code=?, partner_name=?, contract_no=?, contract_type=?, signed_date=?,
+      effective_date=?, expiry_date=?, status=?, payment_terms=?, drive_url=?, notes=?, updated_at=?
+    WHERE id = ?
+  `, [
+    b.partner_code !== undefined ? String(b.partner_code).trim() : ex.partner_code,
+    b.partner_name !== undefined ? String(b.partner_name).trim() : ex.partner_name,
+    b.contract_no !== undefined ? String(b.contract_no).trim() : ex.contract_no,
+    b.contract_type !== undefined ? String(b.contract_type).trim() : ex.contract_type,
+    b.signed_date !== undefined ? String(b.signed_date).trim() : ex.signed_date,
+    b.effective_date !== undefined ? String(b.effective_date).trim() : ex.effective_date,
+    b.expiry_date !== undefined ? String(b.expiry_date).trim() : ex.expiry_date,
+    b.status !== undefined ? String(b.status).trim() : ex.status,
+    b.payment_terms !== undefined ? String(b.payment_terms).trim() : ex.payment_terms,
+    b.drive_url !== undefined ? String(b.drive_url).trim() : ex.drive_url,
+    b.notes !== undefined ? String(b.notes).trim() : ex.notes,
+    getVnDateTime(),
+    req.params.id,
+  ]);
+  clearServerCache();
+  await logAudit(req, 'UPDATE_CONTRACT', 'PARTNER_CONTRACT', String(req.params.id), `Cập nhật hợp đồng ${b.contract_no ?? ex.contract_no} (${ex.partner_name})`);
+  res.json({ ok: true });
+}));
+
+merchandiseRouter.delete('/api/merchandise/contracts/:id', requirePerm('merchandise.ap', 'delete'), wrap(async (req, res) => {
+  const ex = await dbGet(`SELECT * FROM partner_contracts WHERE id = ?`, [req.params.id]);
+  if (!ex) return res.status(404).json({ error: 'Không tìm thấy hợp đồng' });
+  await dbRun(`DELETE FROM partner_contracts WHERE id = ?`, [req.params.id]);
+  clearServerCache();
+  await logAudit(req, 'DELETE_CONTRACT', 'PARTNER_CONTRACT', String(req.params.id), `Xóa hợp đồng ${ex.contract_no || ex.partner_name}`);
+  res.json({ ok: true });
+}));
+
+merchandiseRouter.get('/api/merchandise/ap-export', requirePerm('merchandise.ap', 'export'), wrap(async (_req, res) => {
+  const [payments, contracts] = await Promise.all([
+    dbAll(`SELECT po_no, supplier_name, payment_stage, amount_vnd, due_date, paid_date, status, docs_complete, invoice_ref, notes FROM po_payments ORDER BY due_date ASC, id DESC`),
+    dbAll(`SELECT partner_code, partner_name, contract_no, contract_type, signed_date, effective_date, expiry_date, status, payment_terms, drive_url, notes FROM partner_contracts ORDER BY expiry_date ASC, id DESC`),
+  ]);
+  const wb = XLSX.utils.book_new();
+  const wsPay = XLSX.utils.json_to_sheet(payments.map(p => ({
+    'Số PO': p.po_no,
+    'Nhà cung cấp': p.supplier_name,
+    'Đợt thanh toán': p.payment_stage,
+    'Số tiền (VND)': p.amount_vnd,
+    'Hạn thanh toán': p.due_date,
+    'Ngày đã trả': p.paid_date,
+    'Trạng thái': p.status,
+    'Đủ chứng từ': p.docs_complete ? 'Đủ' : 'Thiếu',
+    'Số HĐ GTGT': p.invoice_ref,
+    'Ghi chú': p.notes,
+  })));
+  const wsCon = XLSX.utils.json_to_sheet(contracts.map(c => ({
+    'Mã NCC': c.partner_code,
+    'Nhà cung cấp': c.partner_name,
+    'Số hợp đồng': c.contract_no,
+    'Loại': c.contract_type,
+    'Ngày ký': c.signed_date,
+    'Hiệu lực': c.effective_date,
+    'Hết hạn': c.expiry_date,
+    'Trạng thái': c.status,
+    'Điều khoản TT': c.payment_terms,
+    'Link Drive': c.drive_url,
+    'Ghi chú': c.notes,
+  })));
+  XLSX.utils.book_append_sheet(wb, wsPay, 'AP_Payments');
+  XLSX.utils.book_append_sheet(wb, wsCon, 'Contracts_NDA');
+  const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="Benom_AP_Contracts_${getVnIsoDate()}.xlsx"`);
+  res.send(buf);
+}));
+
+// ─── 2. CLEARANCE / MARKDOWN PROPOSALS (RACI #5) ───
+function calcClearanceMetrics(retail, cost, discountPct, stockTotal) {
+  const r = Math.max(0, num(retail));
+  const c = Math.max(0, num(cost));
+  const disc = Math.max(0, Math.min(95, num(discountPct)));
+  const proposedPrice = r > 0 ? Math.round(r * (1 - disc / 100)) : 0;
+  // Compare net ex-VAT (~1.08) against COGS for conservative margin estimate
+  const netProposed = proposedPrice / 1.08;
+  const projectedMarginPct = netProposed > 0 ? Number((((netProposed - c) / netProposed) * 100).toFixed(1)) : 0;
+  const tiedCapital = Math.round(Math.max(0, stockTotal) * c);
+  return { proposedPrice, projectedMarginPct, tiedCapital };
+}
+
+merchandiseRouter.get('/api/merchandise/clearance', requirePerm('merchandise.clearance', 'view'), wrap(async (req, res) => {
+  const status = String(req.query.status || '').trim();
+  const q = String(req.query.q || '').trim();
+  const cacheKey = `merch:clearance:${status}:${q}`;
+  const cached = getServerCache(cacheKey);
+  if (cached) return res.json(cached);
+
+  let sql = `SELECT * FROM clearance_proposals WHERE 1=1`;
+  const args = [];
+  if (status && status !== 'ALL') { sql += ` AND status = ?`; args.push(status); }
+  if (q) {
+    sql += ` AND (proposal_no LIKE ? OR barcode LIKE ? OR product_name LIKE ? OR supplier_name LIKE ? OR title LIKE ?)`;
+    args.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
+  }
+  sql += ` ORDER BY CASE WHEN status = 'Pending Approval' THEN 0 WHEN status = 'Approved' THEN 1 WHEN status = 'In Execution' THEN 2 ELSE 3 END, id DESC`;
+  const rows = await dbAll(sql, args);
+
+  const summary = {
+    total: rows.length,
+    pending: rows.filter(r => r.status === 'Pending Approval').length,
+    approved: rows.filter(r => r.status === 'Approved').length,
+    in_execution: rows.filter(r => r.status === 'In Execution').length,
+    completed: rows.filter(r => r.status === 'Completed').length,
+    tied_capital_vnd: Math.round(rows.filter(r => !['Completed', 'Rejected'].includes(r.status)).reduce((s, r) => s + num(r.tied_capital_vnd), 0)),
+    est_recovery_vnd: Math.round(rows.filter(r => !['Completed', 'Rejected'].includes(r.status)).reduce((s, r) => s + num(r.proposed_price) * (num(r.stock_3001) + num(r.stock_9005)), 0)),
+  };
+  res.json(setServerCache(cacheKey, { summary, items: rows }, 30000));
+}));
+
+merchandiseRouter.post('/api/merchandise/clearance', requirePerm('merchandise.clearance', 'create'), wrap(async (req, res) => {
+  const b = req.body || {};
+  const productName = String(b.product_name || '').trim();
+  if (!productName) return res.status(400).json({ error: 'Vui lòng nhập tên sản phẩm cần xả hàng' });
+  const proposalNo = await nextSeqDocNo('clearance_proposals', 'proposal_no', 'CLR');
+  const s3 = Math.max(0, num(b.stock_3001));
+  const s9 = Math.max(0, num(b.stock_9005));
+  const cost = Math.max(0, num(b.cost_price));
+  const retail = Math.max(0, num(b.retail_price));
+  const discPct = Math.max(0, Math.min(95, num(b.proposed_discount_pct ?? 20)));
+  const calc = calcClearanceMetrics(retail, cost, discPct, s3 + s9);
+  const tiedCap = num(b.tied_capital_vnd) > 0 ? Math.round(num(b.tied_capital_vnd)) : calc.tiedCapital;
+
+  const r = await dbRun(`
+    INSERT INTO clearance_proposals (
+      proposal_no, title, barcode, product_name, supplier_name,
+      stock_3001, stock_9005, cost_price, retail_price,
+      proposed_discount_pct, proposed_price, projected_margin_pct, tied_capital_vnd,
+      source_reason, mkt_action, store_action, status, proposed_by, start_date, end_date
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+  `, [
+    proposalNo,
+    String(b.title || `Clearance - ${productName}`).trim(),
+    String(b.barcode || '').trim(),
+    productName,
+    String(b.supplier_name || '').trim(),
+    s3, s9, cost, retail,
+    discPct,
+    num(b.proposed_price) > 0 ? Math.round(num(b.proposed_price)) : calc.proposedPrice,
+    calc.projectedMarginPct,
+    tiedCap,
+    String(b.source_reason || 'Aging > 6M').trim(),
+    String(b.mkt_action || '').trim(),
+    String(b.store_action || '').trim(),
+    String(b.status || 'Pending Approval').trim(),
+    req.user.full_name || req.user.email,
+    String(b.start_date || '').trim(),
+    String(b.end_date || '').trim(),
+  ]);
+  clearServerCache();
+  await logAudit(req, 'CREATE_CLEARANCE', 'CLEARANCE', proposalNo, `Đề xuất xả hàng ${proposalNo} (${productName}, giảm ${discPct}%)`);
+  res.json({ id: r.lastInsertRowid, proposal_no: proposalNo, ok: true });
+}));
+
+merchandiseRouter.put('/api/merchandise/clearance/:id', requirePerm('merchandise.clearance', 'update'), wrap(async (req, res) => {
+  const ex = await dbGet(`SELECT * FROM clearance_proposals WHERE id = ?`, [req.params.id]);
+  if (!ex) return res.status(404).json({ error: 'Không tìm thấy đề xuất xả hàng' });
+  const b = req.body || {};
+  const s3 = b.stock_3001 !== undefined ? Math.max(0, num(b.stock_3001)) : ex.stock_3001;
+  const s9 = b.stock_9005 !== undefined ? Math.max(0, num(b.stock_9005)) : ex.stock_9005;
+  const cost = b.cost_price !== undefined ? Math.max(0, num(b.cost_price)) : ex.cost_price;
+  const retail = b.retail_price !== undefined ? Math.max(0, num(b.retail_price)) : ex.retail_price;
+  const discPct = b.proposed_discount_pct !== undefined ? Math.max(0, Math.min(95, num(b.proposed_discount_pct))) : ex.proposed_discount_pct;
+  const calc = calcClearanceMetrics(retail, cost, discPct, s3 + s9);
+
+  await dbRun(`
+    UPDATE clearance_proposals SET
+      title=?, barcode=?, product_name=?, supplier_name=?,
+      stock_3001=?, stock_9005=?, cost_price=?, retail_price=?,
+      proposed_discount_pct=?, proposed_price=?, projected_margin_pct=?, tied_capital_vnd=?,
+      source_reason=?, mkt_action=?, store_action=?, status=?, start_date=?, end_date=?, updated_at=?
+    WHERE id = ?
+  `, [
+    b.title !== undefined ? String(b.title).trim() : ex.title,
+    b.barcode !== undefined ? String(b.barcode).trim() : ex.barcode,
+    b.product_name !== undefined ? String(b.product_name).trim() : ex.product_name,
+    b.supplier_name !== undefined ? String(b.supplier_name).trim() : ex.supplier_name,
+    s3, s9, cost, retail,
+    discPct,
+    b.proposed_price !== undefined ? Math.round(num(b.proposed_price)) : calc.proposedPrice,
+    calc.projectedMarginPct,
+    b.tied_capital_vnd !== undefined ? Math.round(num(b.tied_capital_vnd)) : calc.tiedCapital,
+    b.source_reason !== undefined ? String(b.source_reason).trim() : ex.source_reason,
+    b.mkt_action !== undefined ? String(b.mkt_action).trim() : ex.mkt_action,
+    b.store_action !== undefined ? String(b.store_action).trim() : ex.store_action,
+    b.status !== undefined ? String(b.status).trim() : ex.status,
+    b.start_date !== undefined ? String(b.start_date).trim() : ex.start_date,
+    b.end_date !== undefined ? String(b.end_date).trim() : ex.end_date,
+    getVnDateTime(),
+    req.params.id,
+  ]);
+  clearServerCache();
+  await logAudit(req, 'UPDATE_CLEARANCE', 'CLEARANCE', ex.proposal_no, `Cập nhật đề xuất ${ex.proposal_no}: giảm ${discPct}%, trạng thái ${b.status ?? ex.status}`);
+  res.json({ ok: true });
+}));
+
+merchandiseRouter.post('/api/merchandise/clearance/:id/decision', requirePerm('merchandise.clearance', 'approve'), wrap(async (req, res) => {
+  const ex = await dbGet(`SELECT * FROM clearance_proposals WHERE id = ?`, [req.params.id]);
+  if (!ex) return res.status(404).json({ error: 'Không tìm thấy đề xuất xả hàng' });
+  const decision = String(req.body?.decision || '').trim();
+  if (!['Approved', 'Rejected'].includes(decision)) {
+    return res.status(400).json({ error: 'Quyết định không hợp lệ (Approved / Rejected)' });
+  }
+  const note = String(req.body?.approval_note || '').trim();
+  const nowVn = getVnDateTime();
+  await dbRun(`
+    UPDATE clearance_proposals
+    SET status = ?, approved_by = ?, approved_at = ?, approval_note = ?, updated_at = ?
+    WHERE id = ?
+  `, [decision, req.user.full_name || req.user.email, nowVn, note, nowVn, req.params.id]);
+  clearServerCache();
+  await logAudit(req, decision === 'Approved' ? 'APPROVE_CLEARANCE' : 'REJECT_CLEARANCE', 'CLEARANCE', ex.proposal_no, `${decision === 'Approved' ? 'Duyệt' : 'Từ chối'} Clearance ${ex.proposal_no} (${ex.product_name}): ${note || 'OK'}`);
+  res.json({ ok: true, status: decision });
+}));
+
+merchandiseRouter.delete('/api/merchandise/clearance/:id', requirePerm('merchandise.clearance', 'delete'), wrap(async (req, res) => {
+  const ex = await dbGet(`SELECT * FROM clearance_proposals WHERE id = ?`, [req.params.id]);
+  if (!ex) return res.status(404).json({ error: 'Không tìm thấy đề xuất xả hàng' });
+  await dbRun(`DELETE FROM clearance_proposals WHERE id = ?`, [req.params.id]);
+  clearServerCache();
+  await logAudit(req, 'DELETE_CLEARANCE', 'CLEARANCE', ex.proposal_no, `Xóa đề xuất Clearance ${ex.proposal_no}`);
+  res.json({ ok: true });
+}));
+
+// ─── 3. NPD PIPELINE & SAMPLE APPROVAL (RACI #1) ───
+const NPD_STAGES = ['CONCEPT', 'DESIGN_2D3D', 'SAMPLING', 'COGS_MARGIN', 'QC_SAMPLE', 'READY_PO', 'LAUNCHED', 'ON_HOLD'];
+
+function calcTargetMargin(retail, cogs) {
+  const r = Math.max(0, num(retail));
+  const c = Math.max(0, num(cogs));
+  const netR = r / 1.08;
+  return netR > 0 ? Number((((netR - c) / netR) * 100).toFixed(1)) : 0;
+}
+
+merchandiseRouter.get('/api/merchandise/npd', requirePerm('merchandise.npd', 'view'), wrap(async (req, res) => {
+  const stage = String(req.query.stage || '').trim();
+  const q = String(req.query.q || '').trim();
+  const cacheKey = `merch:npd:${stage}:${q}`;
+  const cached = getServerCache(cacheKey);
+  if (cached) return res.json(cached);
+
+  let sql = `SELECT * FROM npd_projects WHERE 1=1`;
+  const args = [];
+  if (stage && stage !== 'ALL') { sql += ` AND stage = ?`; args.push(stage); }
+  if (q) {
+    sql += ` AND (project_code LIKE ? OR product_name LIKE ? OR collection_name LIKE ? OR supplier_name LIKE ? OR category LIKE ?)`;
+    args.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
+  }
+  sql += ` ORDER BY id DESC`;
+  const rows = await dbAll(sql, args);
+  const today = getVnIsoDate();
+
+  const stageCounts = Object.fromEntries(NPD_STAGES.map(st => [st, 0]));
+  let over3Rounds = 0;
+  let overdueLaunch = 0;
+  for (const r of rows) {
+    if (stageCounts[r.stage] !== undefined) stageCounts[r.stage]++;
+    if (Number(r.sample_rounds) > 3) over3Rounds++;
+    if (r.target_launch_date && r.target_launch_date < today && !['LAUNCHED', 'ON_HOLD'].includes(r.stage)) overdueLaunch++;
+  }
+  const withRounds = rows.filter(r => Number(r.sample_rounds) > 0);
+  const avgRounds = withRounds.length ? Number((withRounds.reduce((s, r) => s + Number(r.sample_rounds), 0) / withRounds.length).toFixed(1)) : 0;
+
+  res.json(setServerCache(cacheKey, {
+    today,
+    summary: {
+      total: rows.length,
+      stage_counts: stageCounts,
+      ready_po: stageCounts.READY_PO,
+      launched: stageCounts.LAUNCHED,
+      avg_sample_rounds: avgRounds,
+      over_3_rounds: over3Rounds,
+      overdue_launch: overdueLaunch,
+    },
+    items: rows,
+  }, 30000));
+}));
+
+merchandiseRouter.post('/api/merchandise/npd', requirePerm('merchandise.npd', 'create'), wrap(async (req, res) => {
+  const b = req.body || {};
+  const productName = String(b.product_name || '').trim();
+  if (!productName) return res.status(400).json({ error: 'Vui lòng nhập tên sản phẩm NPD' });
+  const projectCode = await nextSeqDocNo('npd_projects', 'project_code', 'NPD');
+  const stage = NPD_STAGES.includes(b.stage) ? b.stage : 'CONCEPT';
+  const targetCogs = Math.max(0, num(b.target_cogs));
+  const targetRetail = Math.max(0, num(b.target_retail));
+  const targetMargin = calcTargetMargin(targetRetail, targetCogs);
+
+  const r = await dbRun(`
+    INSERT INTO npd_projects (
+      project_code, product_name, product_name_en, collection_name, category, product_type,
+      supplier_code, supplier_name, stage, sample_rounds, target_cogs, target_retail, target_margin_pct,
+      target_launch_date, owner_pd, owner_design, owner_packaging, owner_qc,
+      cmf_notes, drawing_url, dieline_url, box_w_cm, box_d_cm, box_h_cm, net_weight_g, max_stack,
+      qc_sample_status, notes, created_by
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+  `, [
+    projectCode,
+    productName,
+    String(b.product_name_en || '').trim(),
+    String(b.collection_name || '').trim(),
+    String(b.category || '').trim(),
+    String(b.product_type || 'Hàng sản xuất').trim(),
+    String(b.supplier_code || '').trim(),
+    String(b.supplier_name || '').trim(),
+    stage,
+    Math.max(0, Math.round(num(b.sample_rounds))),
+    targetCogs, targetRetail, targetMargin,
+    String(b.target_launch_date || '').trim(),
+    String(b.owner_pd || req.user.full_name || '').trim(),
+    String(b.owner_design || '').trim(),
+    String(b.owner_packaging || '').trim(),
+    String(b.owner_qc || '').trim(),
+    String(b.cmf_notes || '').trim(),
+    String(b.drawing_url || '').trim(),
+    String(b.dieline_url || '').trim(),
+    Math.max(0, num(b.box_w_cm)),
+    Math.max(0, num(b.box_d_cm)),
+    Math.max(0, num(b.box_h_cm)),
+    Math.max(0, num(b.net_weight_g)),
+    Math.max(1, num(b.max_stack ?? 1)),
+    String(b.qc_sample_status || 'Pending').trim(),
+    String(b.notes || '').trim(),
+    req.user.full_name || req.user.email,
+  ]);
+  clearServerCache();
+  await logAudit(req, 'CREATE_NPD', 'NPD', projectCode, `Khởi tạo dự án NPD ${projectCode}: ${productName} (${stage})`);
+  res.json({ id: r.lastInsertRowid, project_code: projectCode, ok: true });
+}));
+
+merchandiseRouter.put('/api/merchandise/npd/:id', requirePerm('merchandise.npd', 'update'), wrap(async (req, res) => {
+  const ex = await dbGet(`SELECT * FROM npd_projects WHERE id = ?`, [req.params.id]);
+  if (!ex) return res.status(404).json({ error: 'Không tìm thấy dự án NPD' });
+  const b = req.body || {};
+  const stage = b.stage && NPD_STAGES.includes(b.stage) ? b.stage : ex.stage;
+  const targetCogs = b.target_cogs !== undefined ? Math.max(0, num(b.target_cogs)) : ex.target_cogs;
+  const targetRetail = b.target_retail !== undefined ? Math.max(0, num(b.target_retail)) : ex.target_retail;
+  const targetMargin = calcTargetMargin(targetRetail, targetCogs);
+
+  await dbRun(`
+    UPDATE npd_projects SET
+      product_name=?, product_name_en=?, collection_name=?, category=?, product_type=?,
+      supplier_code=?, supplier_name=?, stage=?, sample_rounds=?, target_cogs=?, target_retail=?, target_margin_pct=?,
+      target_launch_date=?, owner_pd=?, owner_design=?, owner_packaging=?, owner_qc=?,
+      cmf_notes=?, drawing_url=?, dieline_url=?, box_w_cm=?, box_d_cm=?, box_h_cm=?, net_weight_g=?, max_stack=?,
+      qc_sample_status=?, converted_po_no=?, notes=?, updated_at=?
+    WHERE id = ?
+  `, [
+    b.product_name !== undefined ? String(b.product_name).trim() : ex.product_name,
+    b.product_name_en !== undefined ? String(b.product_name_en).trim() : ex.product_name_en,
+    b.collection_name !== undefined ? String(b.collection_name).trim() : ex.collection_name,
+    b.category !== undefined ? String(b.category).trim() : ex.category,
+    b.product_type !== undefined ? String(b.product_type).trim() : ex.product_type,
+    b.supplier_code !== undefined ? String(b.supplier_code).trim() : ex.supplier_code,
+    b.supplier_name !== undefined ? String(b.supplier_name).trim() : ex.supplier_name,
+    stage,
+    b.sample_rounds !== undefined ? Math.max(0, Math.round(num(b.sample_rounds))) : ex.sample_rounds,
+    targetCogs, targetRetail, targetMargin,
+    b.target_launch_date !== undefined ? String(b.target_launch_date).trim() : ex.target_launch_date,
+    b.owner_pd !== undefined ? String(b.owner_pd).trim() : ex.owner_pd,
+    b.owner_design !== undefined ? String(b.owner_design).trim() : ex.owner_design,
+    b.owner_packaging !== undefined ? String(b.owner_packaging).trim() : ex.owner_packaging,
+    b.owner_qc !== undefined ? String(b.owner_qc).trim() : ex.owner_qc,
+    b.cmf_notes !== undefined ? String(b.cmf_notes).trim() : ex.cmf_notes,
+    b.drawing_url !== undefined ? String(b.drawing_url).trim() : ex.drawing_url,
+    b.dieline_url !== undefined ? String(b.dieline_url).trim() : ex.dieline_url,
+    b.box_w_cm !== undefined ? Math.max(0, num(b.box_w_cm)) : ex.box_w_cm,
+    b.box_d_cm !== undefined ? Math.max(0, num(b.box_d_cm)) : ex.box_d_cm,
+    b.box_h_cm !== undefined ? Math.max(0, num(b.box_h_cm)) : ex.box_h_cm,
+    b.net_weight_g !== undefined ? Math.max(0, num(b.net_weight_g)) : ex.net_weight_g,
+    b.max_stack !== undefined ? Math.max(1, num(b.max_stack)) : ex.max_stack,
+    b.qc_sample_status !== undefined ? String(b.qc_sample_status).trim() : ex.qc_sample_status,
+    b.converted_po_no !== undefined ? String(b.converted_po_no).trim() : ex.converted_po_no,
+    b.notes !== undefined ? String(b.notes).trim() : ex.notes,
+    getVnDateTime(),
+    req.params.id,
+  ]);
+  clearServerCache();
+  await logAudit(req, 'UPDATE_NPD', 'NPD', ex.project_code, `Cập nhật NPD ${ex.project_code}: cổng ${stage}, vòng mẫu ${b.sample_rounds ?? ex.sample_rounds}`);
+  res.json({ ok: true });
+}));
+
+merchandiseRouter.post('/api/merchandise/npd/:id/convert-sku', requirePerm('merchandise.npd', 'approve'), wrap(async (req, res) => {
+  const ex = await dbGet(`SELECT * FROM npd_projects WHERE id = ?`, [req.params.id]);
+  if (!ex) return res.status(404).json({ error: 'Không tìm thấy dự án NPD' });
+  const barcode = String(req.body?.barcode || ex.converted_barcode || `NPD${String(ex.id).padStart(6, '0')}`).trim();
+  const existsProd = await dbGet(`SELECT barcode FROM products WHERE barcode = ?`, [barcode]);
+  if (!existsProd) {
+    await dbRun(`
+      INSERT INTO products (
+        barcode, name_vn, name_en, category, product_type, supplier_code, supplier_name,
+        cost_price, retail_price, box_w_cm, box_d_cm, box_h_cm, net_weight_g, max_stack,
+        pos_status, status
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    `, [
+      barcode, ex.product_name, ex.product_name_en || '', ex.category || '',
+      ex.product_type || 'Hàng sản xuất', ex.supplier_code || '', ex.supplier_name || '',
+      ex.target_cogs || 0, ex.target_retail || 0,
+      ex.box_w_cm || 0, ex.box_d_cm || 0, ex.box_h_cm || 0,
+      ex.net_weight_g || 0, Math.max(1, Number(ex.max_stack) || 1),
+      'Chờ mở bán', 'Active',
+    ]);
+  }
+  const nextStage = ['CONCEPT', 'DESIGN_2D3D', 'SAMPLING', 'COGS_MARGIN', 'QC_SAMPLE'].includes(ex.stage) ? 'READY_PO' : ex.stage;
+  await dbRun(`UPDATE npd_projects SET converted_barcode = ?, stage = ?, updated_at = ? WHERE id = ?`, [barcode, nextStage, getVnDateTime(), req.params.id]);
+  clearServerCache();
+  await logAudit(req, 'CONVERT_NPD_SKU', 'NPD', ex.project_code, `Chuyển NPD ${ex.project_code} sang Master SKU ${barcode} (${ex.product_name})`);
+  res.json({ ok: true, barcode, stage: nextStage });
+}));
+
+merchandiseRouter.delete('/api/merchandise/npd/:id', requirePerm('merchandise.npd', 'delete'), wrap(async (req, res) => {
+  const ex = await dbGet(`SELECT * FROM npd_projects WHERE id = ?`, [req.params.id]);
+  if (!ex) return res.status(404).json({ error: 'Không tìm thấy dự án NPD' });
+  await dbRun(`DELETE FROM npd_projects WHERE id = ?`, [req.params.id]);
+  clearServerCache();
+  await logAudit(req, 'DELETE_NPD', 'NPD', ex.project_code, `Xóa dự án NPD ${ex.project_code}`);
+  res.json({ ok: true });
 }));

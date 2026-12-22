@@ -836,6 +836,33 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast, o
                                   <span className="text-[#8B5E3C] font-semibold underline decoration-dotted">
                                     {t('Lịch sử PO →', 'PO History →')}
                                   </span>
+                                  {onNavigate && canDo(user, 'merchandise.clearance', 'create') && ((r.amt_7_12 || 0) + (r.amt_13_24 || 0) + (r.amt_25_36 || 0) + (r.amt_gt36 || 0)) > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        const qty = Number(r.close_qty) || 0;
+                                        const cst = Number(r.close_cst) || 0;
+                                        onNavigate('merchandise', {
+                                          subTab: 'clearance',
+                                          prefillClearance: {
+                                            barcode: r.barcode,
+                                            product_name: r.product_name || r.barcode,
+                                            supplier_name: r.supplier_name || r.supplier_code || '',
+                                            stock_3001: r.store_code === '3001' ? qty : 0,
+                                            stock_9005: r.store_code === '9005' ? qty : 0,
+                                            cost_price: qty > 0 ? Math.round(cst / qty) : 0,
+                                            retail_price: Number(r.retail_price) || 0,
+                                            tied_capital_vnd: Math.round(cst),
+                                            source_reason: 'Aging > 6M',
+                                          },
+                                        });
+                                      }}
+                                      className="px-1.5 py-0.5 rounded bg-[#C97B35] text-white font-bold hover:bg-[#a66224] cursor-pointer"
+                                    >
+                                      {t('Xả hàng →', 'Clearance →')}
+                                    </button>
+                                  )}
                                 </div>
                               </td>
                             </>

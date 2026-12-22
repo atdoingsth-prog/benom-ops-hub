@@ -1,0 +1,701 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle, CheckCircle2, Download, ExternalLink, FileCheck2,
+  FileText, Plus, Search, Trash2, Wallet, X,
+} from 'lucide-react';
+import { apiDownload, apiGet, apiSend, AuthUser, canDo, fmtNum, fmtVnd } from '../api';
+import { useI18n } from '../i18n';
+import NumberInput from './NumberInput';
+
+interface Props {
+  user: AuthUser;
+  onToast: (msg: string, tone?: 'ok' | 'err') => void;
+}
+
+export default function ApContractsPanel({ user, onToast }: Props) {
+  const { t } = useI18n();
+  const canCreate = canDo(user, 'merchandise.ap', 'create');
+  const canUpdate = canDo(user, 'merchandise.ap', 'update');
+  const canDelete = canDo(user, 'merchandise.ap', 'delete');
+  const canExport = canDo(user, 'merchandise.ap', 'export');
+
+  const [tab, setTab] = useState<'payments' | 'contracts'>('payments');
+  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<any>(null);
+  const [q, setQ] = useState('');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+
+  const [showPayForm, setShowPayForm] = useState(false);
+  const [editPayId, setEditPayId] = useState<number | null>(null);
+  const [payForm, setPayForm] = useState({
+    po_id: '' as string | number,
+    po_no: '',
+    supplier_code: '',
+    supplier_name: '',
+    payment_stage: 'Đặt cọc (Deposit)',
+    amount_vnd: 0,
+    due_date: '',
+    paid_date: '',
+    status: 'Pending',
+    docs_complete: false,
+    invoice_ref: '',
+    drive_url: '',
+    notes: '',
+  });
+
+  const [showConForm, setShowConForm] = useState(false);
+  const [editConId, setEditConId] = useState<number | null>(null);
+  const [conForm, setConForm] = useState({
+    partner_code: '',
+    partner_name: '',
+    contract_no: '',
+    contract_type: 'Hợp đồng mua bán',
+    signed_date: '',
+    effective_date: '',
+    expiry_date: '',
+    status: 'Active',
+    payment_terms: '',
+    drive_url: '',
+    notes: '',
+  });
+
+  const load = async (force = false) => {
+    setLoading(true);
+    try {
+      const res = await apiGet('/api/merchandise/ap-overview', { cacheMs: 30000, force });
+      setData(res);
+    } catch (e: any) {
+      onToast(e.message, 'err');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { load(); }, []);
+
+  const summary = data?.summary || {};
+  const posBrief: any[] = data?.pos_brief || [];
+  const partnersBrief: any[] = data?.partners_brief || [];
+
+  const filteredPayments = useMemo(() => {
+    const list: any[] = data?.payments || [];
+    const lq = q.trim().toLowerCase();
+    return list.filter(p => {
+      if (statusFilter !== 'ALL' && p.effective_status !== statusFilter) return false;
+      if (lq) {
+        const hay = `${p.po_no} ${p.supplier_name} ${p.payment_stage} ${p.invoice_ref} ${p.notes}`.toLowerCase();
+        if (!hay.includes(lq)) return false;
+      }
+      return true;
+    });
+  }, [data?.payments, q, statusFilter]);
+
+  const filteredContracts = useMemo(() => {
+    const list: any[] = data?.contracts || [];
+    const lq = q.trim().toLowerCase();
+    return list.filter(c => {
+      if (statusFilter !== 'ALL' && c.effective_status !== statusFilter) return false;
+      if (lq) {
+        const hay = `${c.partner_code} ${c.partner_name} ${c.contract_no} ${c.contract_type} ${c.notes}`.toLowerCase();
+        if (!hay.includes(lq)) return false;
+      }
+      return true;
+    });
+  }, [data?.contracts, q, statusFilter]);
+
+  const openNewPayment = () => {
+    setEditPayId(null);
+    setPayForm({
+      po_id: '', po_no: '', supplier_code: '', supplier_name: '',
+      payment_stage: 'Đặt cọc (Deposit)', amount_vnd: 0, due_date: '', paid_date: '',
+      status: 'Pending', docs_complete: false, invoice_ref: '', drive_url: '', notes: '',
+    });
+    setShowPayForm(true);
+  };
+
+  const openEditPayment = (p: any) => {
+    setEditPayId(p.id);
+    setPayForm({
+      po_id: p.po_id || '',
+      po_no: p.po_no || '',
+      supplier_code: p.supplier_code || '',
+      supplier_name: p.supplier_name || '',
+      payment_stage: p.payment_stage || 'Đặt cọc (Deposit)',
+      amount_vnd: Number(p.amount_vnd) || 0,
+      due_date: p.due_date || '',
+      paid_date: p.paid_date || '',
+      status: p.status || 'Pending',
+      docs_complete: Boolean(p.docs_complete),
+      invoice_ref: p.invoice_ref || '',
+      drive_url: p.drive_url || '',
+      notes: p.notes || '',
+    });
+    setShowPayForm(true);
+  };
+
+  const onSelectPo = (poIdStr: string) => {
+    const found = posBrief.find(x => String(x.id) === poIdStr);
+    if (!found) {
+      setPayForm(f => ({ ...f, po_id: '', po_no: '' }));
+      return;
+    }
+    const suggestedAmt = payForm.payment_stage.includes('Tất toán')
+      ? (Number(found.balance_amount) || Number(found.total_after_vat) || 0)
+      : (Number(found.deposit_amount) || Number(found.total_after_vat) || 0);
+    setPayForm(f => ({
+      ...f,
+      po_id: found.id,
+      po_no: found.po_no,
+      supplier_code: found.supplier_code || '',
+      supplier_name: found.supplier_name || '',
+      amount_vnd: suggestedAmt,
+      due_date: f.due_date || found.final_inspection_date || '',
+    }));
+  };
+
+  const savePayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      if (editPayId) {
+        await apiSend(`/api/merchandise/ap-payments/${editPayId}`, 'PUT', payForm);
+        onToast(t('Đã cập nhật đợt thanh toán NCC!', 'Updated supplier payment!'));
+      } else {
+        await apiSend('/api/merchandise/ap-payments', 'POST', payForm);
+        onToast(t('Đã tạo đợt thanh toán công nợ NCC!', 'Created supplier payment schedule!'));
+      }
+      setShowPayForm(false);
+      await load(true);
+    } catch (err: any) {
+      onToast(err.message, 'err');
+    }
+  };
+
+  const markPaid = async (p: any) => {
+    try {
+      await apiSend(`/api/merchandise/ap-payments/${p.id}`, 'PUT', { status: 'Paid' });
+      onToast(t(`Đã đánh dấu thanh toán xong ${p.po_no || p.supplier_name}!`, 'Marked as Paid!'));
+      await load(true);
+    } catch (err: any) {
+      onToast(err.message, 'err');
+    }
+  };
+
+  const toggleDocs = async (p: any) => {
+    try {
+      await apiSend(`/api/merchandise/ap-payments/${p.id}`, 'PUT', { docs_complete: !p.docs_complete });
+      await load(true);
+    } catch (err: any) {
+      onToast(err.message, 'err');
+    }
+  };
+
+  const deletePayment = async (id: number) => {
+    if (!window.confirm(t('Xóa khoản thanh toán này?', 'Delete this payment record?'))) return;
+    try {
+      await apiSend(`/api/merchandise/ap-payments/${id}`, 'DELETE');
+      onToast(t('Đã xóa khoản thanh toán!', 'Payment deleted!'));
+      await load(true);
+    } catch (err: any) {
+      onToast(err.message, 'err');
+    }
+  };
+
+  const openNewContract = () => {
+    setEditConId(null);
+    setConForm({
+      partner_code: '', partner_name: '', contract_no: '',
+      contract_type: 'Hợp đồng mua bán', signed_date: '', effective_date: '', expiry_date: '',
+      status: 'Active', payment_terms: '', drive_url: '', notes: '',
+    });
+    setShowConForm(true);
+  };
+
+  const openEditContract = (c: any) => {
+    setEditConId(c.id);
+    setConForm({
+      partner_code: c.partner_code || '',
+      partner_name: c.partner_name || '',
+      contract_no: c.contract_no || '',
+      contract_type: c.contract_type || 'Hợp đồng mua bán',
+      signed_date: c.signed_date || '',
+      effective_date: c.effective_date || '',
+      expiry_date: c.expiry_date || '',
+      status: c.status || 'Active',
+      payment_terms: c.payment_terms || '',
+      drive_url: c.drive_url || '',
+      notes: c.notes || '',
+    });
+    setShowConForm(true);
+  };
+
+  const saveContract = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      if (editConId) {
+        await apiSend(`/api/merchandise/contracts/${editConId}`, 'PUT', conForm);
+        onToast(t('Đã cập nhật hợp đồng/NDA!', 'Updated contract/NDA!'));
+      } else {
+        await apiSend('/api/merchandise/contracts', 'POST', conForm);
+        onToast(t('Đã lưu hồ sơ hợp đồng/NDA NCC!', 'Saved supplier contract/NDA!'));
+      }
+      setShowConForm(false);
+      await load(true);
+    } catch (err: any) {
+      onToast(err.message, 'err');
+    }
+  };
+
+  const deleteContract = async (id: number) => {
+    if (!window.confirm(t('Xóa hồ sơ hợp đồng này?', 'Delete this contract record?'))) return;
+    try {
+      await apiSend(`/api/merchandise/contracts/${id}`, 'DELETE');
+      onToast(t('Đã xóa hợp đồng!', 'Contract deleted!'));
+      await load(true);
+    } catch (err: any) {
+      onToast(err.message, 'err');
+    }
+  };
+
+  const exportExcel = async () => {
+    try {
+      await apiDownload('/api/merchandise/ap-export', 'Benom_AP_Contracts.xlsx');
+      onToast(t('Đã xuất Excel Công nợ & Hợp đồng NCC!', 'Exported AP & Contracts Excel!'));
+    } catch (err: any) {
+      onToast(err.message, 'err');
+    }
+  };
+
+  const payBadge = (st: string) => {
+    if (st === 'Paid') return 'bg-emerald-50 text-[#234E36] border-emerald-200';
+    if (st === 'Overdue') return 'bg-rose-50 text-rose-800 border-rose-200';
+    if (st === 'Approved') return 'bg-blue-50 text-[#224B85] border-blue-200';
+    return 'bg-amber-50 text-amber-900 border-amber-200';
+  };
+
+  const conBadge = (st: string) => {
+    if (st === 'Active') return 'bg-emerald-50 text-[#234E36] border-emerald-200';
+    if (st === 'Expiring Soon') return 'bg-amber-50 text-amber-900 border-amber-200';
+    if (st === 'Expired') return 'bg-rose-50 text-rose-800 border-rose-200';
+    return 'bg-stone-100 text-stone-600 border-stone-200';
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* KPI Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-3.5 shadow-sm">
+          <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
+            <span>{t('Tổng công nợ chưa trả', 'Total Unpaid AP')}</span>
+            <Wallet className="w-3.5 h-3.5 text-[#224B85]" />
+          </div>
+          <div className="text-lg font-extrabold text-[#224B85] font-mono mt-1">{fmtVnd(summary.total_unpaid_vnd || 0)}</div>
+          <div className="text-[10px] text-[#7A6656] mt-0.5">
+            {t('Đến hạn 7 ngày:', 'Due ≤7d:')} <b className="text-amber-800">{summary.due_7d_count || 0}</b>
+          </div>
+        </div>
+
+        <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-3.5 shadow-sm">
+          <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
+            <span>{t('Quá hạn thanh toán', 'Overdue AP')}</span>
+            <AlertTriangle className="w-3.5 h-3.5 text-rose-700" />
+          </div>
+          <div className={`text-lg font-extrabold font-mono mt-1 ${summary.overdue_count > 0 ? 'text-rose-700' : 'text-[#234E36]'}`}>
+            {fmtNum(summary.overdue_count || 0)} {t('khoản', 'items')}
+          </div>
+          <div className="text-[10px] text-[#7A6656] mt-0.5">{fmtVnd(summary.overdue_vnd || 0)}</div>
+        </div>
+
+        <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-3.5 shadow-sm">
+          <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
+            <span>{t('Thiếu chứng từ thanh toán', 'Missing AP Docs')}</span>
+            <FileCheck2 className="w-3.5 h-3.5 text-amber-700" />
+          </div>
+          <div className={`text-lg font-extrabold font-mono mt-1 ${summary.docs_missing_count > 0 ? 'text-amber-800' : 'text-[#234E36]'}`}>
+            {fmtNum(summary.docs_missing_count || 0)}
+          </div>
+          <div className="text-[10px] text-[#7A6656] mt-0.5">{t('Cần đủ HĐ/PO/NK trước chuyển ACC', 'Required before ACC payout')}</div>
+        </div>
+
+        <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-3.5 shadow-sm">
+          <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
+            <span>{t('Hợp đồng & NDA NCC', 'Supplier Contracts')}</span>
+            <FileText className="w-3.5 h-3.5 text-[#4E2C61]" />
+          </div>
+          <div className="text-lg font-extrabold text-[#3B281A] font-mono mt-1">
+            {fmtNum(summary.active_contracts || 0)} <span className="text-xs font-normal text-[#7A6656]">/ {summary.total_contracts || 0}</span>
+          </div>
+          <div className="text-[10px] text-[#7A6656] mt-0.5">
+            {t('Sắp hết hạn ≤30N:', 'Expiring ≤30d:')} <b className="text-amber-800">{summary.expiring_30d_count || 0}</b> • {t('Hết hạn:', 'Expired:')} <b className="text-rose-700">{summary.expired_contracts_count || 0}</b>
+          </div>
+        </div>
+      </div>
+
+      {/* Toolbar */}
+      <div className="bg-white border border-[#E6DDD1] rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => { setTab('payments'); setStatusFilter('ALL'); }}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${tab === 'payments' ? 'bg-[#3B281A] text-white' : 'bg-[#F4ECE0] text-[#3B281A] hover:bg-[#E8DBC8]'}`}
+          >
+            {t(`Công nợ & Lịch TT (${summary.total_payments || 0})`, `AP Payments (${summary.total_payments || 0})`)}
+          </button>
+          <button
+            type="button"
+            onClick={() => { setTab('contracts'); setStatusFilter('ALL'); }}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${tab === 'contracts' ? 'bg-[#3B281A] text-white' : 'bg-[#F4ECE0] text-[#3B281A] hover:bg-[#E8DBC8]'}`}
+          >
+            {t(`Hợp đồng & NDA (${summary.total_contracts || 0})`, `Contracts & NDA (${summary.total_contracts || 0})`)}
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-[#8E7C6D] absolute left-2.5 top-2" />
+            <input
+              value={q}
+              onChange={e => setQ(e.target.value)}
+              placeholder={t('Tìm PO, NCC, HĐ...', 'Search PO, supplier, contract...')}
+              className="pl-8 pr-2.5 py-1.5 rounded-lg border border-[#D6BCA5] text-xs w-48"
+            />
+          </div>
+          <select
+            value={statusFilter}
+            onChange={e => setStatusFilter(e.target.value)}
+            className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] text-xs bg-white"
+          >
+            <option value="ALL">{t('Tất cả trạng thái', 'All Status')}</option>
+            {tab === 'payments' ? (
+              <>
+                <option value="Overdue">{t('Quá hạn', 'Overdue')}</option>
+                <option value="Pending">{t('Chờ thanh toán', 'Pending')}</option>
+                <option value="Approved">{t('Đã duyệt chi', 'Approved')}</option>
+                <option value="Paid">{t('Đã thanh toán', 'Paid')}</option>
+              </>
+            ) : (
+              <>
+                <option value="Active">{t('Còn hiệu lực', 'Active')}</option>
+                <option value="Expiring Soon">{t('Sắp hết hạn (≤30N)', 'Expiring ≤30d')}</option>
+                <option value="Expired">{t('Đã hết hạn', 'Expired')}</option>
+                <option value="Terminated">{t('Đã thanh lý', 'Terminated')}</option>
+              </>
+            )}
+          </select>
+          {canExport && (
+            <button
+              type="button"
+              onClick={exportExcel}
+              className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-[#3B281A] text-xs font-semibold hover:bg-[#FAF7F2] inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" /> Excel
+            </button>
+          )}
+          {canCreate && (
+            <button
+              type="button"
+              onClick={() => tab === 'payments' ? openNewPayment() : openNewContract()}
+              className="px-3 py-1.5 rounded-lg bg-[#224B85] text-white text-xs font-bold hover:bg-[#1a3a68] inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              {tab === 'payments' ? t('Thêm đợt thanh toán', 'Add Payment') : t('Thêm Hợp đồng / NDA', 'Add Contract')}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Table */}
+      <div className="bg-white border border-[#E6DDD1] rounded-xl overflow-hidden shadow-sm">
+        <div className="overflow-x-auto">
+          {tab === 'payments' ? (
+            <table className="w-full text-xs">
+              <thead className="bg-[#F6EFE4] text-[#6e5543] border-b border-[#E6DDD1]">
+                <tr>
+                  <th className="py-2.5 px-3 text-left">{t('Số PO / NCC', 'PO / Supplier')}</th>
+                  <th className="py-2.5 px-3 text-left">{t('Đợt thanh toán', 'Stage')}</th>
+                  <th className="py-2.5 px-3 text-right">{t('Số tiền', 'Amount')}</th>
+                  <th className="py-2.5 px-3 text-left">{t('Hạn TT / Đã trả', 'Due / Paid')}</th>
+                  <th className="py-2.5 px-3 text-center">{t('Chứng từ', 'Docs')}</th>
+                  <th className="py-2.5 px-3 text-center">{t('Trạng thái', 'Status')}</th>
+                  <th className="py-2.5 px-3 text-right">{t('Thao tác', 'Actions')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#EFE7DC]">
+                {loading ? (
+                  <tr><td colSpan={7} className="py-8 text-center text-[#6e5543]">{t('Đang tải công nợ NCC...', 'Loading AP schedule...')}</td></tr>
+                ) : filteredPayments.length === 0 ? (
+                  <tr><td colSpan={7} className="py-8 text-center text-[#6e5543]">{t('Chưa có lịch thanh toán nào. Bấm "Thêm đợt thanh toán" để tạo từ PO.', 'No payment schedules yet.')}</td></tr>
+                ) : filteredPayments.map(p => (
+                  <tr key={p.id} className="hover:bg-[#FAF7F2]">
+                    <td className="py-2.5 px-3">
+                      <div className="font-bold text-[#3B281A]">{p.po_no || '—'}</div>
+                      <div className="text-[11px] text-[#6e5543]">{p.supplier_name}</div>
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <div className="font-semibold text-[#3B281A]">{p.payment_stage}</div>
+                      {p.invoice_ref && <div className="text-[10px] font-mono text-[#6e5543]">HĐ: {p.invoice_ref}</div>}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono font-bold text-[#224B85] whitespace-nowrap">{fmtVnd(p.amount_vnd)}</td>
+                    <td className="py-2.5 px-3 font-mono text-[11px]">
+                      <div className={p.is_overdue ? 'text-rose-700 font-bold' : p.is_due_7d ? 'text-amber-800 font-bold' : 'text-[#3B281A]'}>
+                        {p.due_date || '—'}
+                      </div>
+                      {p.paid_date && <div className="text-[10px] text-[#234E36]">Paid: {p.paid_date}</div>}
+                    </td>
+                    <td className="py-2.5 px-3 text-center">
+                      <button
+                        type="button"
+                        disabled={!canUpdate}
+                        onClick={() => toggleDocs(p)}
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border cursor-pointer disabled:cursor-default ${p.docs_complete ? 'bg-emerald-50 text-[#234E36] border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'}`}
+                      >
+                        {p.docs_complete ? t('✓ Đủ bộ', '✓ Complete') : t('Thiếu CT', 'Missing')}
+                      </button>
+                    </td>
+                    <td className="py-2.5 px-3 text-center">
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${payBadge(p.effective_status)}`}>
+                        {p.effective_status}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 text-right whitespace-nowrap space-x-1">
+                      {p.drive_url && (
+                        <a href={p.drive_url} target="_blank" rel="noreferrer" className="inline-flex items-center px-1.5 py-1 rounded border border-[#D6BCA5] text-[#224B85] hover:bg-blue-50" title="Google Drive">
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                      {canUpdate && p.status !== 'Paid' && (
+                        <button type="button" onClick={() => markPaid(p)} className="px-2 py-1 rounded bg-[#234E36] text-white text-[10px] font-bold hover:bg-[#1a3a28] cursor-pointer" title={t('Đánh dấu đã trả', 'Mark Paid')}>
+                          <CheckCircle2 className="w-3 h-3 inline mr-0.5" />Paid
+                        </button>
+                      )}
+                      {canUpdate && (
+                        <button type="button" onClick={() => openEditPayment(p)} className="px-2 py-1 rounded border border-[#D6BCA5] text-[#3B281A] text-[10px] font-semibold hover:bg-[#F4ECE0] cursor-pointer">
+                          {t('Sửa', 'Edit')}
+                        </button>
+                      )}
+                      {canDelete && (
+                        <button type="button" onClick={() => deletePayment(p.id)} className="p-1 rounded text-rose-700 hover:bg-rose-50 cursor-pointer">
+                          <Trash2 className="w-3.5 h-3.5 inline" />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <table className="w-full text-xs">
+              <thead className="bg-[#F6EFE4] text-[#6e5543] border-b border-[#E6DDD1]">
+                <tr>
+                  <th className="py-2.5 px-3 text-left">{t('Nhà cung cấp', 'Supplier')}</th>
+                  <th className="py-2.5 px-3 text-left">{t('Số HĐ / Loại', 'Contract No / Type')}</th>
+                  <th className="py-2.5 px-3 text-left">{t('Ngày ký / Hết hạn', 'Signed / Expiry')}</th>
+                  <th className="py-2.5 px-3 text-left">{t('Điều khoản thanh toán', 'Payment Terms')}</th>
+                  <th className="py-2.5 px-3 text-center">{t('Hiệu lực', 'Status')}</th>
+                  <th className="py-2.5 px-3 text-right">{t('Thao tác', 'Actions')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#EFE7DC]">
+                {loading ? (
+                  <tr><td colSpan={6} className="py-8 text-center text-[#6e5543]">{t('Đang tải hợp đồng...', 'Loading contracts...')}</td></tr>
+                ) : filteredContracts.length === 0 ? (
+                  <tr><td colSpan={6} className="py-8 text-center text-[#6e5543]">{t('Chưa có hợp đồng / NDA nào được lưu.', 'No supplier contracts recorded yet.')}</td></tr>
+                ) : filteredContracts.map(c => (
+                  <tr key={c.id} className="hover:bg-[#FAF7F2]">
+                    <td className="py-2.5 px-3">
+                      <div className="font-bold text-[#3B281A]">{c.partner_name}</div>
+                      {c.partner_code && <div className="text-[10px] font-mono text-[#6e5543]">{c.partner_code}</div>}
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <div className="font-mono font-bold text-[#224B85]">{c.contract_no || '—'}</div>
+                      <div className="text-[11px] text-[#6e5543]">{c.contract_type}</div>
+                    </td>
+                    <td className="py-2.5 px-3 font-mono text-[11px]">
+                      <div>{t('Ký:', 'Sign:')} {c.signed_date || '—'}</div>
+                      <div className={c.is_expired ? 'text-rose-700 font-bold' : c.is_expiring_30d ? 'text-amber-800 font-bold' : 'text-[#234E36]'}>
+                        {t('Hạn:', 'Exp:')} {c.expiry_date || t('Vô thời hạn', 'Open')}
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-3 text-[11px] text-[#3B281A] max-w-[220px] truncate" title={c.payment_terms}>{c.payment_terms || '—'}</td>
+                    <td className="py-2.5 px-3 text-center">
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${conBadge(c.effective_status)}`}>
+                        {c.effective_status}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 text-right whitespace-nowrap space-x-1">
+                      {c.drive_url && (
+                        <a href={c.drive_url} target="_blank" rel="noreferrer" className="inline-flex items-center px-2 py-1 rounded border border-[#D6BCA5] text-[#224B85] text-[10px] font-semibold hover:bg-blue-50">
+                          <ExternalLink className="w-3 h-3 mr-0.5" />Drive
+                        </a>
+                      )}
+                      {canUpdate && (
+                        <button type="button" onClick={() => openEditContract(c)} className="px-2 py-1 rounded border border-[#D6BCA5] text-[#3B281A] text-[10px] font-semibold hover:bg-[#F4ECE0] cursor-pointer">
+                          {t('Sửa', 'Edit')}
+                        </button>
+                      )}
+                      {canDelete && (
+                        <button type="button" onClick={() => deleteContract(c.id)} className="p-1 rounded text-rose-700 hover:bg-rose-50 cursor-pointer">
+                          <Trash2 className="w-3.5 h-3.5 inline" />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+
+      {/* Payment Modal */}
+      {showPayForm && (
+        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-3">
+          <form onSubmit={savePayment} className="bg-white rounded-2xl border border-[#D6BCA5] shadow-xl max-w-lg w-full p-5 space-y-3 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-[#EFE7DC] pb-2">
+              <h3 className="font-bold text-sm text-[#3B281A]">
+                {editPayId ? t('Cập nhật khoản thanh toán NCC', 'Edit Supplier Payment') : t('Tạo lịch thanh toán công nợ NCC', 'New Supplier Payment')}
+              </h3>
+              <button type="button" onClick={() => setShowPayForm(false)} className="p-1 text-[#6e5543] hover:text-[#3B281A] cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <label className="block sm:col-span-2">
+                <span className="font-semibold text-[#6e5543]">{t('Chọn nhanh từ PO sẵn có', 'Link to Purchase Order')}</span>
+                <select
+                  value={String(payForm.po_id)}
+                  onChange={e => onSelectPo(e.target.value)}
+                  className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5]"
+                >
+                  <option value="">{t('-- Chọn PO (tùy chọn) --', '-- Select PO (optional) --')}</option>
+                  {posBrief.map(po => (
+                    <option key={po.id} value={po.id}>{po.po_no} — {po.supplier_name} ({fmtVnd(po.total_after_vat)})</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className="font-semibold text-[#6e5543]">{t('Nhà cung cấp *', 'Supplier *')}</span>
+                <input required value={payForm.supplier_name} onChange={e => setPayForm(f => ({ ...f, supplier_name: e.target.value }))} className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5]" />
+              </label>
+              <label className="block">
+                <span className="font-semibold text-[#6e5543]">{t('Đợt thanh toán', 'Payment Stage')}</span>
+                <select value={payForm.payment_stage} onChange={e => setPayForm(f => ({ ...f, payment_stage: e.target.value }))} className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5]">
+                  <option value="Đặt cọc (Deposit)">Đặt cọc (Deposit)</option>
+                  <option value="Thanh toán đợt 2">Thanh toán đợt 2</option>
+                  <option value="Tất toán (Balance)">Tất toán (Balance)</option>
+                  <option value="Khác">Khác</option>
+                </select>
+              </label>
+              <label className="block">
+                <span className="font-semibold text-[#6e5543]">{t('Số tiền (VND) *', 'Amount (VND) *')}</span>
+                <NumberInput value={payForm.amount_vnd} onChange={v => setPayForm(f => ({ ...f, amount_vnd: v }))} className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] font-mono" />
+              </label>
+              <label className="block">
+                <span className="font-semibold text-[#6e5543]">{t('Hạn thanh toán', 'Due Date')}</span>
+                <input type="date" value={payForm.due_date} onChange={e => setPayForm(f => ({ ...f, due_date: e.target.value }))} className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5]" />
+              </label>
+              <label className="block">
+                <span className="font-semibold text-[#6e5543]">{t('Trạng thái', 'Status')}</span>
+                <select value={payForm.status} onChange={e => setPayForm(f => ({ ...f, status: e.target.value }))} className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5]">
+                  <option value="Pending">Pending</option>
+                  <option value="Approved">Approved</option>
+                  <option value="Paid">Paid</option>
+                </select>
+              </label>
+              <label className="block">
+                <span className="font-semibold text-[#6e5543]">{t('Số hóa đơn GTGT', 'VAT Invoice Ref')}</span>
+                <input value={payForm.invoice_ref} onChange={e => setPayForm(f => ({ ...f, invoice_ref: e.target.value }))} className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5]" />
+              </label>
+              <label className="block sm:col-span-2">
+                <span className="font-semibold text-[#6e5543]">{t('Link chứng từ Google Drive', 'Google Drive Link')}</span>
+                <input value={payForm.drive_url} onChange={e => setPayForm(f => ({ ...f, drive_url: e.target.value }))} placeholder="https://drive.google.com/..." className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5]" />
+              </label>
+              <label className="sm:col-span-2 inline-flex items-center gap-2 font-semibold text-[#3B281A]">
+                <input type="checkbox" checked={payForm.docs_complete} onChange={e => setPayForm(f => ({ ...f, docs_complete: e.target.checked }))} />
+                {t('Đã đủ bộ chứng từ (PO + Hóa đơn + Phiếu NK/BBBG) sẵn sàng chuyển Kế toán', 'Full document set ready for Accounting')}
+              </label>
+              <label className="block sm:col-span-2">
+                <span className="font-semibold text-[#6e5543]">{t('Ghi chú', 'Notes')}</span>
+                <textarea rows={2} value={payForm.notes} onChange={e => setPayForm(f => ({ ...f, notes: e.target.value }))} className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5]" />
+              </label>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#EFE7DC]">
+              <button type="button" onClick={() => setShowPayForm(false)} className="px-3 py-1.5 rounded-lg border border-[#D6BCA5] text-xs font-semibold cursor-pointer">{t('Hủy', 'Cancel')}</button>
+              <button type="submit" className="px-4 py-1.5 rounded-lg bg-[#224B85] text-white text-xs font-bold hover:bg-[#1a3a68] cursor-pointer">{t('Lưu thanh toán', 'Save Payment')}</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Contract Modal */}
+      {showConForm && (
+        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-3">
+          <form onSubmit={saveContract} className="bg-white rounded-2xl border border-[#D6BCA5] shadow-xl max-w-lg w-full p-5 space-y-3 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-[#EFE7DC] pb-2">
+              <h3 className="font-bold text-sm text-[#3B281A]">
+                {editConId ? t('Cập nhật Hợp đồng / NDA', 'Edit Contract / NDA') : t('Thêm Hợp đồng / NDA Nhà Cung Cấp', 'Add Supplier Contract / NDA')}
+              </h3>
+              <button type="button" onClick={() => setShowConForm(false)} className="p-1 text-[#6e5543] hover:text-[#3B281A] cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <label className="block sm:col-span-2">
+                <span className="font-semibold text-[#6e5543]">{t('Chọn NCC từ Danh bạ', 'Pick from Supplier Directory')}</span>
+                <select
+                  value={conForm.partner_code}
+                  onChange={e => {
+                    const pt = partnersBrief.find(x => x.code === e.target.value);
+                    if (pt) setConForm(f => ({ ...f, partner_code: pt.code, partner_name: pt.name, payment_terms: f.payment_terms || pt.payment_terms || '', contract_no: f.contract_no || pt.contract_no || '' }));
+                    else setConForm(f => ({ ...f, partner_code: e.target.value }));
+                  }}
+                  className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5]"
+                >
+                  <option value="">{t('-- Chọn NCC --', '-- Select Supplier --')}</option>
+                  {partnersBrief.map(pt => <option key={pt.code} value={pt.code}>{pt.code} — {pt.name}</option>)}
+                </select>
+              </label>
+              <label className="block">
+                <span className="font-semibold text-[#6e5543]">{t('Tên Nhà cung cấp *', 'Supplier Name *')}</span>
+                <input required value={conForm.partner_name} onChange={e => setConForm(f => ({ ...f, partner_name: e.target.value }))} className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5]" />
+              </label>
+              <label className="block">
+                <span className="font-semibold text-[#6e5543]">{t('Loại hồ sơ', 'Document Type')}</span>
+                <select value={conForm.contract_type} onChange={e => setConForm(f => ({ ...f, contract_type: e.target.value }))} className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5]">
+                  <option value="Hợp đồng mua bán">Hợp đồng mua bán / Nguyên tắc</option>
+                  <option value="NDA">Thỏa thuận bảo mật (NDA)</option>
+                  <option value="HĐ Ký gửi">Hợp đồng Ký gửi (Consignment)</option>
+                  <option value="Phụ lục giá">Phụ lục báo giá</option>
+                  <option value="Hồ sơ pháp lý">Hồ sơ pháp lý (ĐKKD/Thuế)</option>
+                </select>
+              </label>
+              <label className="block">
+                <span className="font-semibold text-[#6e5543]">{t('Số hợp đồng', 'Contract No.')}</span>
+                <input value={conForm.contract_no} onChange={e => setConForm(f => ({ ...f, contract_no: e.target.value }))} className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5]" />
+              </label>
+              <label className="block">
+                <span className="font-semibold text-[#6e5543]">{t('Ngày ký', 'Signed Date')}</span>
+                <input type="date" value={conForm.signed_date} onChange={e => setConForm(f => ({ ...f, signed_date: e.target.value }))} className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5]" />
+              </label>
+              <label className="block">
+                <span className="font-semibold text-[#6e5543]">{t('Ngày hết hạn (cảnh báo trước 30N)', 'Expiry Date (30d alert)')}</span>
+                <input type="date" value={conForm.expiry_date} onChange={e => setConForm(f => ({ ...f, expiry_date: e.target.value }))} className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5]" />
+              </label>
+              <label className="block">
+                <span className="font-semibold text-[#6e5543]">{t('Điều khoản thanh toán', 'Payment Terms')}</span>
+                <input value={conForm.payment_terms} onChange={e => setConForm(f => ({ ...f, payment_terms: e.target.value }))} placeholder="Cọc 50%, 50% sau NK 7 ngày" className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5]" />
+              </label>
+              <label className="block sm:col-span-2">
+                <span className="font-semibold text-[#6e5543]">{t('Link file PDF trên Google Drive', 'Google Drive PDF Link')}</span>
+                <input value={conForm.drive_url} onChange={e => setConForm(f => ({ ...f, drive_url: e.target.value }))} placeholder="https://drive.google.com/..." className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5]" />
+              </label>
+              <label className="block sm:col-span-2">
+                <span className="font-semibold text-[#6e5543]">{t('Ghi chú', 'Notes')}</span>
+                <textarea rows={2} value={conForm.notes} onChange={e => setConForm(f => ({ ...f, notes: e.target.value }))} className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5]" />
+              </label>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#EFE7DC]">
+              <button type="button" onClick={() => setShowConForm(false)} className="px-3 py-1.5 rounded-lg border border-[#D6BCA5] text-xs font-semibold cursor-pointer">{t('Hủy', 'Cancel')}</button>
+              <button type="submit" className="px-4 py-1.5 rounded-lg bg-[#224B85] text-white text-xs font-bold hover:bg-[#1a3a68] cursor-pointer">{t('Lưu hợp đồng', 'Save Contract')}</button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

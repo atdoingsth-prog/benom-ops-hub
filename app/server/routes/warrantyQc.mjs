@@ -3,6 +3,7 @@ import { dbAll, dbGet, dbRun } from '../db.mjs';
 import { requireAnyPerm, requirePerm } from '../auth.mjs';
 import { getServerCache, setServerCache } from '../lib/cache.mjs';
 import {
+  clearServerCache,
   evaluateToanNhatCutoff,
   getVnDateTime,
   getVnIsoDate,
@@ -48,11 +49,12 @@ warrantyQcRouter.get('/api/warranty/lookup', requireAnyPerm(['warranty', 'view']
 warrantyQcRouter.get('/api/warranty/counts', requirePerm('warranty', 'view'), wrap(async (_req, res) => {
   const cached = getServerCache('warranty:counts');
   if (cached) return res.json(cached);
-  const [w, b3, b4, qc, sup] = await Promise.all([
+  const [w, b3, b4, qc, qcl, sup] = await Promise.all([
     dbGet('SELECT COUNT(*) as c FROM warranty_tickets'),
     dbGet('SELECT COUNT(*) as c FROM bm03_inspections'),
     dbGet('SELECT COUNT(*) as c FROM bm04_incidents'),
     dbGet(`SELECT COALESCE(SUM(defective_qty), 0) as u FROM qc_factory_returns WHERE status != 'Closed'`),
+    dbGet(`SELECT COUNT(*) as c, COALESCE(SUM(CASE WHEN capa_required = 1 AND capa_status != 'Closed' THEN 1 ELSE 0 END), 0) as open_capa FROM qc_lot_inspections`),
     dbGet('SELECT COALESCE(SUM(hours), 0) as h FROM support_logs'),
   ]);
   res.json(setServerCache('warranty:counts', {
@@ -60,6 +62,8 @@ warrantyQcRouter.get('/api/warranty/counts', requirePerm('warranty', 'view'), wr
     bm03: b3?.c || 0,
     bm04: b4?.c || 0,
     qc_units: qc?.u || 0,
+    qc_lot: qcl?.c || 0,
+    open_capa: qcl?.open_capa || 0,
     support_hours: Number((sup?.h || 0).toFixed(1)),
   }, 45000));
 }));
@@ -372,5 +376,175 @@ warrantyQcRouter.post('/api/support-logs', requirePerm('warranty', 'update'), wr
     `INSERT INTO support_logs (log_date, staff_name, category, location, hours, notes) VALUES (?,?,?,?,?,?)`,
     [b.log_date || getVnIsoDate(), b.staff_name || req.user.full_name, b.category, b.location || '', num(b.hours), b.notes || '']
   );
+  clearServerCache();
   res.json({ id: r.lastInsertRowid, ok: true });
+}));
+
+// ─── QC LOT INSPECTIONS (INLINE / FINAL AQL & CAPA — benom hub 2.2) ───
+async function nextQcLotNo() {
+  const ym = getVnIsoDate().slice(0, 7).replace('-', '');
+  const prefix = `QCL-${ym}-`;
+  const row = await dbGet(`SELECT inspection_no FROM qc_lot_inspections WHERE inspection_no LIKE ? ORDER BY inspection_no DESC LIMIT 1`, [`${prefix}%`]);
+  const seq = row?.inspection_no ? Number(String(row.inspection_no).slice(prefix.length)) || 0 : 0;
+  return `${prefix}${String(seq + 1).padStart(3, '0')}`;
+}
+
+warrantyQcRouter.get('/api/qc-lots', requirePerm('warranty.qc_lot', 'view'), wrap(async (req, res) => {
+  const resultFilter = String(req.query.result || '').trim();
+  const q = String(req.query.q || '').trim();
+  const cacheKey = `qclots:${resultFilter}:${q}`;
+  const cached = getServerCache(cacheKey);
+  if (cached) return res.json(cached);
+
+  let sql = `SELECT * FROM qc_lot_inspections WHERE 1=1`;
+  const args = [];
+  if (resultFilter && resultFilter !== 'ALL') { sql += ` AND result = ?`; args.push(resultFilter); }
+  if (q) {
+    sql += ` AND (inspection_no LIKE ? OR po_no LIKE ? OR supplier_name LIKE ? OR barcode LIKE ? OR product_name LIKE ?)`;
+    args.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
+  }
+  sql += ` ORDER BY inspection_date DESC, id DESC`;
+
+  const [rows, posBrief] = await Promise.all([
+    dbAll(sql, args),
+    dbAll(`SELECT id, po_no, supplier_code, supplier_name, status, delivery_schedule, final_inspection_date FROM purchase_orders WHERE status != 'Cancelled' ORDER BY id DESC LIMIT 120`),
+  ]);
+
+  const today = getVnIsoDate();
+  const total = rows.length;
+  const passCount = rows.filter(r => r.result === 'Pass').length;
+  const failCount = rows.filter(r => r.result === 'Fail').length;
+  const openCapa = rows.filter(r => Number(r.capa_required) === 1 && r.capa_status !== 'Closed').length;
+  const overdueCapa = rows.filter(r => Number(r.capa_required) === 1 && r.capa_status !== 'Closed' && r.capa_due_date && r.capa_due_date < today).length;
+  const totSample = rows.reduce((s, r) => s + num(r.sample_qty), 0);
+  const totDefect = rows.reduce((s, r) => s + num(r.defect_qty), 0);
+  const overallDefectPct = totSample > 0 ? Number(((totDefect / totSample) * 100).toFixed(2)) : 0;
+
+  res.json(setServerCache(cacheKey, {
+    today,
+    summary: {
+      total,
+      pass_count: passCount,
+      fail_count: failCount,
+      pass_rate_pct: total > 0 ? Number(((passCount / total) * 100).toFixed(1)) : 0,
+      overall_defect_pct: overallDefectPct,
+      open_capa: openCapa,
+      overdue_capa: overdueCapa,
+    },
+    items: rows,
+    pos_brief: posBrief,
+  }, 30000));
+}));
+
+warrantyQcRouter.post('/api/qc-lots', requirePerm('warranty.qc_lot', 'create'), wrap(async (req, res) => {
+  const b = req.body || {};
+  const supplierName = String(b.supplier_name || '').trim();
+  const productName = String(b.product_name || '').trim();
+  if (!supplierName || !productName) return res.status(400).json({ error: 'Vui lòng nhập NCC và tên sản phẩm kiểm tra' });
+
+  const inspectionNo = await nextQcLotNo();
+  const lotQty = Math.max(0, num(b.lot_qty));
+  const sampleQty = Math.max(0, num(b.sample_qty));
+  const defectQty = Math.max(0, num(b.defect_qty));
+  const defectRatePct = sampleQty > 0 ? Number(((defectQty / sampleQty) * 100).toFixed(2)) : 0;
+  const aqlThreshold = b.aql_threshold_pct !== undefined ? Math.max(0, num(b.aql_threshold_pct)) : 1.0;
+
+  // Enforce AQL threshold automatically unless Conditional override specified
+  let result = ['Pass', 'Conditional', 'Fail'].includes(b.result) ? b.result : (defectRatePct > aqlThreshold ? 'Fail' : 'Pass');
+  if (defectRatePct > aqlThreshold && result === 'Pass') result = 'Fail';
+  const capaRequired = (result !== 'Pass' || Boolean(b.capa_required)) ? 1 : 0;
+  const capaStatus = capaRequired ? (['Open', 'In Progress', 'Closed'].includes(b.capa_status) ? b.capa_status : 'Open') : 'None';
+
+  const r = await dbRun(`
+    INSERT INTO qc_lot_inspections (
+      inspection_no, po_id, po_no, supplier_code, supplier_name, barcode, product_name,
+      inspection_type, inspection_date, inspector_name, lot_qty, sample_qty, defect_qty,
+      defect_rate_pct, aql_threshold_pct, result, defect_summary,
+      capa_required, capa_action, capa_due_date, capa_status, capa_closed_at,
+      report_url, notes, created_by
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+  `, [
+    inspectionNo,
+    b.po_id ? Number(b.po_id) : null,
+    String(b.po_no || '').trim(),
+    String(b.supplier_code || '').trim(),
+    supplierName,
+    String(b.barcode || '').trim(),
+    productName,
+    String(b.inspection_type || 'Final').trim(),
+    String(b.inspection_date || getVnIsoDate()).trim(),
+    String(b.inspector_name || req.user.full_name || '').trim(),
+    lotQty, sampleQty, defectQty, defectRatePct, aqlThreshold, result,
+    String(b.defect_summary || '').trim(),
+    capaRequired,
+    String(b.capa_action || '').trim(),
+    String(b.capa_due_date || '').trim(),
+    capaStatus,
+    capaStatus === 'Closed' ? getVnDateTime() : '',
+    String(b.report_url || '').trim(),
+    String(b.notes || '').trim(),
+    req.user.full_name || req.user.email,
+  ]);
+  clearServerCache();
+  await logAudit(req, 'CREATE_QC_LOT', 'QC_LOT', inspectionNo, `QC ${b.inspection_type || 'Final'} ${inspectionNo} (${b.po_no || supplierName}): lỗi ${defectRatePct}% → ${result}`);
+  res.json({ id: r.lastInsertRowid, inspection_no: inspectionNo, defect_rate_pct: defectRatePct, result, ok: true });
+}));
+
+warrantyQcRouter.put('/api/qc-lots/:id', requirePerm('warranty.qc_lot', 'update'), wrap(async (req, res) => {
+  const ex = await dbGet(`SELECT * FROM qc_lot_inspections WHERE id = ?`, [req.params.id]);
+  if (!ex) return res.status(404).json({ error: 'Không tìm thấy biên bản QC lô' });
+  const b = req.body || {};
+  const lotQty = b.lot_qty !== undefined ? Math.max(0, num(b.lot_qty)) : ex.lot_qty;
+  const sampleQty = b.sample_qty !== undefined ? Math.max(0, num(b.sample_qty)) : ex.sample_qty;
+  const defectQty = b.defect_qty !== undefined ? Math.max(0, num(b.defect_qty)) : ex.defect_qty;
+  const defectRatePct = sampleQty > 0 ? Number(((defectQty / sampleQty) * 100).toFixed(2)) : 0;
+  const aqlThreshold = b.aql_threshold_pct !== undefined ? Math.max(0, num(b.aql_threshold_pct)) : ex.aql_threshold_pct;
+  let result = b.result && ['Pass', 'Conditional', 'Fail'].includes(b.result) ? b.result : ex.result;
+  if (defectRatePct > aqlThreshold && result === 'Pass') result = 'Fail';
+  const capaRequired = b.capa_required !== undefined ? (b.capa_required ? 1 : 0) : (result !== 'Pass' ? 1 : ex.capa_required);
+  const capaStatus = b.capa_status !== undefined ? String(b.capa_status).trim() : (capaRequired && ex.capa_status === 'None' ? 'Open' : ex.capa_status);
+  const capaClosedAt = capaStatus === 'Closed' ? (ex.capa_closed_at || getVnDateTime()) : '';
+
+  await dbRun(`
+    UPDATE qc_lot_inspections SET
+      po_id=?, po_no=?, supplier_code=?, supplier_name=?, barcode=?, product_name=?,
+      inspection_type=?, inspection_date=?, inspector_name=?, lot_qty=?, sample_qty=?, defect_qty=?,
+      defect_rate_pct=?, aql_threshold_pct=?, result=?, defect_summary=?,
+      capa_required=?, capa_action=?, capa_due_date=?, capa_status=?, capa_closed_at=?,
+      report_url=?, notes=?, updated_at=?
+    WHERE id = ?
+  `, [
+    b.po_id !== undefined ? (b.po_id ? Number(b.po_id) : null) : ex.po_id,
+    b.po_no !== undefined ? String(b.po_no).trim() : ex.po_no,
+    b.supplier_code !== undefined ? String(b.supplier_code).trim() : ex.supplier_code,
+    b.supplier_name !== undefined ? String(b.supplier_name).trim() : ex.supplier_name,
+    b.barcode !== undefined ? String(b.barcode).trim() : ex.barcode,
+    b.product_name !== undefined ? String(b.product_name).trim() : ex.product_name,
+    b.inspection_type !== undefined ? String(b.inspection_type).trim() : ex.inspection_type,
+    b.inspection_date !== undefined ? String(b.inspection_date).trim() : ex.inspection_date,
+    b.inspector_name !== undefined ? String(b.inspector_name).trim() : ex.inspector_name,
+    lotQty, sampleQty, defectQty, defectRatePct, aqlThreshold, result,
+    b.defect_summary !== undefined ? String(b.defect_summary).trim() : ex.defect_summary,
+    capaRequired,
+    b.capa_action !== undefined ? String(b.capa_action).trim() : ex.capa_action,
+    b.capa_due_date !== undefined ? String(b.capa_due_date).trim() : ex.capa_due_date,
+    capaStatus,
+    capaClosedAt,
+    b.report_url !== undefined ? String(b.report_url).trim() : ex.report_url,
+    b.notes !== undefined ? String(b.notes).trim() : ex.notes,
+    getVnDateTime(),
+    req.params.id,
+  ]);
+  clearServerCache();
+  await logAudit(req, 'UPDATE_QC_LOT', 'QC_LOT', ex.inspection_no, `Cập nhật QC ${ex.inspection_no}: ${result}, CAPA=${capaStatus}`);
+  res.json({ ok: true, defect_rate_pct: defectRatePct, result, capa_status: capaStatus });
+}));
+
+warrantyQcRouter.delete('/api/qc-lots/:id', requirePerm('warranty.qc_lot', 'delete'), wrap(async (req, res) => {
+  const ex = await dbGet(`SELECT * FROM qc_lot_inspections WHERE id = ?`, [req.params.id]);
+  if (!ex) return res.status(404).json({ error: 'Không tìm thấy biên bản QC lô' });
+  await dbRun(`DELETE FROM qc_lot_inspections WHERE id = ?`, [req.params.id]);
+  clearServerCache();
+  await logAudit(req, 'DELETE_QC_LOT', 'QC_LOT', ex.inspection_no, `Xóa biên bản QC lô ${ex.inspection_no}`);
+  res.json({ ok: true });
 }));

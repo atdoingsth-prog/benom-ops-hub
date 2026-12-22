@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertOctagon, ClipboardList, Clock, Factory, FileOutput, PackagePlus,
+  AlertOctagon, ClipboardCheck, ClipboardList, Clock, Factory, FileOutput, PackagePlus,
   Plus, Printer, Search, ShieldCheck, Wrench, X
 } from 'lucide-react';
 import { apiGet, apiSend, AuthUser, canDo, fmtVnd, NavIntent, PrintDoc } from '../api';
@@ -11,6 +11,7 @@ import SubModuleLauncher, { SubModuleHeaderBar } from '../components/SubModuleLa
 const Bm03Modal = lazy(() => import('../components/Bm03Modal'));
 const Bm04Modal = lazy(() => import('../components/Bm04Modal'));
 const QcSupplierChart = lazy(() => import('../components/QcSupplierChart'));
+const QcLotInspectionsPanel = lazy(() => import('../components/QcLotInspectionsPanel'));
 
 const WOOD_DEFECT_CATEGORIES = [
   'Cong vênh / Co ngót gỗ',
@@ -32,7 +33,7 @@ interface Props {
   onConsumeIntent?: () => void;
 }
 
-type SubTab = 'warranty' | 'bm03' | 'bm04' | 'qc' | 'support';
+type SubTab = 'warranty' | 'bm03' | 'bm04' | 'qc' | 'qc_lot' | 'support';
 
 export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, navIntent, onConsumeIntent }: Props) {
   const { lang, t, tr, pName } = useI18n();
@@ -40,7 +41,7 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
   const canUpdateTicketOrLog = canDo(user, 'warranty', 'update');
 
   const [subTab, setSubTabState] = useState<SubTab | null>(() => {
-    if (navIntent?.subTab && ['warranty', 'bm03', 'bm04', 'qc', 'support'].includes(navIntent.subTab)) {
+    if (navIntent?.subTab && ['warranty', 'bm03', 'bm04', 'qc', 'qc_lot', 'support'].includes(navIntent.subTab)) {
       return navIntent.subTab as SubTab;
     }
     if (navIntent?.openTicketNo) return 'warranty';
@@ -55,7 +56,7 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
   const [bm04List, setBm04List] = useState<any[]>([]);
   const [qcList, setQcList] = useState<any[]>([]);
   const [logs, setLogs] = useState<any[]>([]);
-  const [counts, setCounts] = useState({ warranty: 0, bm03: 0, bm04: 0, qc_units: 0, support_hours: 0 });
+  const [counts, setCounts] = useState({ warranty: 0, bm03: 0, bm04: 0, qc_units: 0, qc_lot: 0, open_capa: 0, support_hours: 0 });
   const loadedTabs = useRef<Set<SubTab>>(new Set());
 
   // Active modals & highlight
@@ -133,7 +134,7 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
     if (!navIntent?.nonce) return;
     const intent = navIntent;
     onConsumeIntent?.();
-    if (intent.subTab && ['warranty', 'bm03', 'bm04', 'qc', 'support'].includes(intent.subTab)) {
+    if (intent.subTab && ['warranty', 'bm03', 'bm04', 'qc', 'qc_lot', 'support'].includes(intent.subTab)) {
       setSubTab(intent.subTab as SubTab);
     }
     (async () => {
@@ -396,6 +397,16 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
       badge: `${totalDefective} ${t('sp', 'pcs')}`,
       icon: Factory,
       gradient: 'bg-gradient-to-br from-[#C97B35] to-[#8F4F1B]',
+    },
+    {
+      id: 'qc_lot',
+      labelVi: 'QC Kiểm hàng Lô (AQL & CAPA)',
+      labelEn: 'QC Lot Inspection (AQL & CAPA)',
+      descVi: 'Kiểm định mẫu/Inline/Final tại xưởng theo PO, tỷ lệ lỗi < 1% & đóng CAPA',
+      descEn: 'Factory Sample/Inline/Final AQL inspection per PO & CAPA tracking',
+      badge: counts.open_capa > 0 ? `${counts.qc_lot} • ${counts.open_capa} CAPA` : counts.qc_lot,
+      icon: ClipboardCheck,
+      gradient: 'bg-gradient-to-br from-[#2F6B4A] to-[#1C422D]',
     },
     {
       id: 'support',
@@ -1083,6 +1094,13 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
             </div>
           </form>
         </div>
+      )}
+
+      {/* TAB: QC LOT INSPECTIONS (AQL & CAPA — benom hub 2.2) */}
+      {subTab === 'qc_lot' && (
+        <Suspense fallback={<div className="bg-white rounded-xl p-6 border border-[#E6DDD1] text-center text-xs text-[#6e5543]">{t('Đang tải báo cáo QC kiểm hàng lô (AQL)...', 'Loading QC Lot Inspections...')}</div>}>
+          <QcLotInspectionsPanel user={user} onToast={onToast} onChanged={loadCounts} />
+        </Suspense>
       )}
 
       {/* BM-03 & BM-04 Modals (lazy-loaded on-demand) */}

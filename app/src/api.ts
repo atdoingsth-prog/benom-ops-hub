@@ -287,6 +287,17 @@ export interface NavIntent {
   store3001Sub?: 'slips' | 'stock' | 'alerts';
   selectedSupplier?: string;
   openPoId?: number;
+  prefillClearance?: {
+    barcode: string;
+    product_name: string;
+    supplier_name?: string;
+    stock_3001?: number;
+    stock_9005?: number;
+    cost_price?: number;
+    retail_price?: number;
+    tied_capital_vnd?: number;
+    source_reason?: string;
+  };
   openSupplierModal?: {
     supplierName: string;
     supplierCode?: string;
