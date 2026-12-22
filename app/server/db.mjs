@@ -1025,6 +1025,7 @@ const SCHEMA_STATEMENTS = [
     channel TEXT NOT NULL DEFAULT 'Offline',
     online_platform TEXT DEFAULT '',
     sales_care_staff TEXT DEFAULT '',
+    order_type_override TEXT DEFAULT '',
     note TEXT DEFAULT '',
     updated_by TEXT DEFAULT '',
     updated_at TEXT DEFAULT (datetime('now', '+7 hours'))
@@ -1037,9 +1038,71 @@ const SCHEMA_STATEMENTS = [
     created_by TEXT DEFAULT '',
     created_at TEXT DEFAULT (datetime('now', '+7 hours'))
   )`,
+  // ─── benom hub 2.5: Sales Staff Bonus & Allowance Policy (BEN-SAL-Bonus-v1.0) ───
+  `CREATE TABLE IF NOT EXISTS sales_bonus_periods (
+    sales_month TEXT PRIMARY KEY,
+    doc_code TEXT DEFAULT 'BEN-SAL-Bonus-v1.0',
+    revenue_cap_excl REAL DEFAULT 1000000000,
+    store_growth_min_pct REAL DEFAULT 110,
+    store_rev_mode TEXT DEFAULT 'benom',
+    store_rev_this_excl REAL DEFAULT 0,
+    store_rev_last_excl REAL DEFAULT 0,
+    benom_target_excl REAL DEFAULT 400000000,
+    benom_rev_override_excl REAL DEFAULT NULL,
+    tier_35m_reward REAL DEFAULT 500000,
+    brand_manager_name TEXT DEFAULT 'Trần Thị Quỳnh Nhi',
+    prepared_by_name TEXT DEFAULT 'Bùi Phạm Thanh Xuân',
+    status TEXT DEFAULT 'Draft',
+    locked INTEGER DEFAULT 0,
+    locked_by TEXT DEFAULT '',
+    locked_at TEXT DEFAULT '',
+    approved_by TEXT DEFAULT '',
+    approved_at TEXT DEFAULT '',
+    paid_at TEXT DEFAULT '',
+    notes TEXT DEFAULT '',
+    updated_by TEXT DEFAULT '',
+    updated_at TEXT DEFAULT (datetime('now', '+7 hours'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS sales_bonus_staff (
+    sales_month TEXT NOT NULL,
+    emp_code TEXT NOT NULL,
+    full_name TEXT NOT NULL,
+    role_title TEXT DEFAULT '',
+    department TEXT DEFAULT '',
+    team_group TEXT DEFAULT 'STORE',
+    pos_alias TEXT DEFAULT '',
+    is_official INTEGER DEFAULT 1,
+    no_discipline INTEGER DEFAULT 1,
+    still_working INTEGER DEFAULT 1,
+    manual_adj_vnd REAL DEFAULT 0,
+    adj_reason TEXT DEFAULT '',
+    emp_signed INTEGER DEFAULT 0,
+    emp_signed_at TEXT DEFAULT '',
+    updated_by TEXT DEFAULT '',
+    updated_at TEXT DEFAULT (datetime('now', '+7 hours')),
+    PRIMARY KEY (sales_month, emp_code)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_sbs_month ON sales_bonus_staff(sales_month)`,
+  `CREATE TABLE IF NOT EXISTS sales_bonus_transparency (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sales_month TEXT NOT NULL,
+    record_date TEXT DEFAULT '',
+    slip_no TEXT DEFAULT '',
+    emp_code TEXT DEFAULT '',
+    staff_name TEXT DEFAULT '',
+    issue_type TEXT DEFAULT 'Phân bổ lại hóa đơn',
+    description TEXT NOT NULL,
+    adjustment_vnd REAL DEFAULT 0,
+    override_earner_code TEXT DEFAULT '',
+    resolution TEXT DEFAULT '',
+    status TEXT DEFAULT 'Approved',
+    created_by TEXT DEFAULT '',
+    created_at TEXT DEFAULT (datetime('now', '+7 hours'))
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_sbt_month ON sales_bonus_transparency(sales_month)`,
 ];
 
-const SCHEMA_VERSION = '2026-12-20-v25';
+const SCHEMA_VERSION = '2026-12-22-v27';
 
 // Shared Unicode-safe predicate for upholstered sofa line (Sofa + Ghế Bành) — max 2 stacking layers
 export function isSofaProduct(name) {
@@ -1145,6 +1208,7 @@ export async function initDb() {
     `ALTER TABLE warehouse_slip_items ADD COLUMN wh_cartons_req REAL DEFAULT 0`,
     `ALTER TABLE warehouse_slip_items ADD COLUMN wh_cartons_actual REAL`,
     `ALTER TABLE warehouse_slip_items ADD COLUMN part_counts_json TEXT DEFAULT ''`,
+    `ALTER TABLE order_meta_overrides ADD COLUMN order_type_override TEXT DEFAULT ''`,
     `ALTER TABLE products ADD COLUMN product_id TEXT DEFAULT ''`,
     `ALTER TABLE products ADD COLUMN image_url TEXT DEFAULT ''`,
     `ALTER TABLE products ADD COLUMN barcode_owner TEXT DEFAULT ''`,

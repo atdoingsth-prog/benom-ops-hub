@@ -30,7 +30,7 @@ export default function AllTransactionsOrdersPanel({ user, onToast, onNavigate }
 
   // Detail / Edit Modal State
   const [selectedRow, setSelectedRow] = useState<any | null>(null);
-  const [modalDraft, setModalDraft] = useState({ channel: 'Offline', online_platform: '', sales_care_staff: '', note: '' });
+  const [modalDraft, setModalDraft] = useState({ channel: 'Offline', online_platform: '', sales_care_staff: '', order_type_override: '', is_delivery: false, note: '' });
   const [savingModal, setSavingModal] = useState(false);
   const [slipDetail, setSlipDetail] = useState<any | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
@@ -68,6 +68,8 @@ export default function AllTransactionsOrdersPanel({ user, onToast, onNavigate }
       channel: row.channel || 'Offline',
       online_platform: row.online_platform || '',
       sales_care_staff: row.sales_care_staff || '',
+      order_type_override: row.order_type_override || '',
+      is_delivery: Boolean(row.is_delivery),
       note: row.note || '',
     });
     setSlipDetail(null);
@@ -90,7 +92,7 @@ export default function AllTransactionsOrdersPanel({ user, onToast, onNavigate }
 
   const updateMeta = async (
     row: any,
-    patch: { channel?: string; online_platform?: string; sales_care_staff?: string; note?: string },
+    patch: { channel?: string; online_platform?: string; sales_care_staff?: string; order_type_override?: string; is_delivery?: boolean; note?: string },
     closeAfter = false
   ) => {
     const nextChannel = patch.channel ?? row.channel ?? 'Offline';
@@ -99,27 +101,82 @@ export default function AllTransactionsOrdersPanel({ user, onToast, onNavigate }
       : '';
     const nextStaff = patch.sales_care_staff ?? row.sales_care_staff ?? '';
     const nextNote = patch.note ?? row.note ?? '';
+    const autoDel = Boolean(row.auto_is_delivery);
+    let nextOverride = row.order_type_override || '';
+    let nextIsDelivery = Boolean(row.is_delivery);
+    if (patch.order_type_override !== undefined) {
+      nextOverride = patch.order_type_override;
+      nextIsDelivery = nextOverride === 'DELIVERY' ? true : nextOverride === 'NON_DELIVERY' ? false : autoDel;
+    } else if (patch.is_delivery !== undefined) {
+      nextIsDelivery = Boolean(patch.is_delivery);
+      nextOverride = nextIsDelivery === autoDel ? '' : (nextIsDelivery ? 'DELIVERY' : 'NON_DELIVERY');
+    }
+    const prevIsDelivery = Boolean(row.is_delivery);
+    const prevChannel = row.channel || 'Offline';
     try {
       await apiSend(`/api/orders/meta/${encodeURIComponent(row.slip_no)}`, 'PUT', {
         channel: nextChannel,
         online_platform: nextPlatform,
         sales_care_staff: nextStaff,
+        order_type_override: nextOverride,
         note: nextNote,
       });
-      setData((prev: any) => prev ? ({
-        ...prev,
-        rows: (prev.rows || []).map((r: any) => r.slip_no === row.slip_no
-          ? { ...r, channel: nextChannel, online_platform: nextPlatform, sales_care_staff: nextStaff, note: nextNote }
-          : r),
-      }) : prev);
+      setData((prev: any) => {
+        if (!prev) return prev;
+        const nextRows = (prev.rows || []).map((r: any) => r.slip_no === row.slip_no
+          ? {
+              ...r,
+              channel: nextChannel,
+              online_platform: nextPlatform,
+              sales_care_staff: nextStaff,
+              order_type_override: nextOverride,
+              is_delivery: nextIsDelivery,
+              note: nextNote,
+            }
+          : r);
+        const delDelta = (nextIsDelivery ? 1 : 0) - (prevIsDelivery ? 1 : 0);
+        const onDelta = (nextChannel === 'Online' ? 1 : 0) - (prevChannel === 'Online' ? 1 : 0);
+        const curSum = prev.summary || {};
+        return {
+          ...prev,
+          rows: nextRows,
+          summary: {
+            ...curSum,
+            delivery_count: Math.max(0, (curSum.delivery_count || 0) + delDelta),
+            non_delivery_count: Math.max(0, (curSum.non_delivery_count || 0) - delDelta),
+            online_count: Math.max(0, (curSum.online_count || 0) + onDelta),
+            offline_count: Math.max(0, (curSum.offline_count || 0) - onDelta),
+          },
+        };
+      });
       if (selectedRow?.slip_no === row.slip_no) {
-        setSelectedRow((prev: any) => prev ? ({ ...prev, channel: nextChannel, online_platform: nextPlatform, sales_care_staff: nextStaff, note: nextNote }) : prev);
+        setSelectedRow((prev: any) => prev ? ({
+          ...prev,
+          channel: nextChannel,
+          online_platform: nextPlatform,
+          sales_care_staff: nextStaff,
+          order_type_override: nextOverride,
+          is_delivery: nextIsDelivery,
+          note: nextNote,
+        }) : prev);
       }
-      onToast(t(`Đã lưu cập nhật đơn ${row.slip_no}`, `Saved updates for ${row.slip_no}`));
+      onToast(
+        delDeltaMsg(prevIsDelivery, nextIsDelivery, row.slip_no, t),
+        'ok'
+      );
       if (closeAfter) setSelectedRow(null);
     } catch (err: any) {
       onToast(err.message, 'err');
     }
+  };
+
+  const delDeltaMsg = (prevDel: boolean, nextDel: boolean, slipNo: string, tr: typeof t) => {
+    if (prevDel !== nextDel) {
+      return nextDel
+        ? tr(`Đã chuyển đơn ${slipNo} sang Delivery (Action → Operations)`, `Switched ${slipNo} to Delivery (Action → Operations)`)
+        : tr(`Đã chuyển đơn ${slipNo} sang Non-Delivery`, `Switched ${slipNo} to Non-Delivery`);
+    }
+    return tr(`Đã lưu cập nhật đơn ${slipNo}`, `Saved updates for ${slipNo}`);
   };
 
   const handleSaveModal = async (e: React.FormEvent) => {
@@ -265,10 +322,23 @@ export default function AllTransactionsOrdersPanel({ user, onToast, onNavigate }
                     <div className="text-[10px] text-[#7A6656]">Store {row.store_code} • POS {row.pos_terminal}</div>
                   </td>
                   <td className="py-2 px-3 whitespace-nowrap">{row.sales_date} <span className="text-[#8C7A6B]">({row.hour}h)</span></td>
-                  <td className="py-2 px-3 text-center">
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${row.is_delivery ? 'bg-blue-50 text-[#224B85] border border-blue-200' : 'bg-emerald-50 text-[#234E36] border border-emerald-200'}`}>
-                      {row.is_delivery ? 'Delivery' : 'Non-Delivery'}
-                    </span>
+                  <td className="py-2 px-3 text-center whitespace-nowrap">
+                    <select
+                      disabled={!canEdit}
+                      value={row.is_delivery ? 'DELIVERY' : 'NON_DELIVERY'}
+                      onChange={e => updateMeta(row, { is_delivery: e.target.value === 'DELIVERY' })}
+                      title={row.order_type_override
+                        ? t('Đã điều chỉnh tay (khác tự động theo phí ship)', 'Manually overridden (differs from shipping-fee detection)')
+                        : t('Tự động nhận diện theo phí ship — bấm để đổi thuộc tính', 'Auto-detected from shipping fee — click to change')}
+                      className={`px-2 py-1 rounded-full text-[10px] font-bold border cursor-pointer disabled:cursor-not-allowed ${
+                        row.is_delivery
+                          ? 'bg-blue-50 text-[#224B85] border-blue-200'
+                          : 'bg-emerald-50 text-[#234E36] border-emerald-200'
+                      }`}
+                    >
+                      <option value="NON_DELIVERY">Non-Delivery</option>
+                      <option value="DELIVERY">Delivery</option>
+                    </select>
                   </td>
                   <td className="py-2 px-3 text-right font-mono">{fmtNum(row.items)}</td>
                   <td className="py-2 px-3 text-right font-mono font-bold text-[#3B281A]">{fmtVnd(row.net_sales_excl)}</td>
@@ -426,6 +496,35 @@ export default function AllTransactionsOrdersPanel({ user, onToast, onNavigate }
 
               {/* Editable Fields */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div className="sm:col-span-2">
+                  <label className="block text-[10px] font-bold text-[#6e5543] uppercase mb-1">
+                    {t('Phân loại đơn hàng (Order Type)', 'Order Type')}
+                  </label>
+                  <select
+                    disabled={!canEdit}
+                    value={modalDraft.is_delivery ? 'DELIVERY' : 'NON_DELIVERY'}
+                    onChange={e => {
+                      const nextDel = e.target.value === 'DELIVERY';
+                      const autoDel = Boolean(selectedRow.auto_is_delivery);
+                      setModalDraft(d => ({
+                        ...d,
+                        is_delivery: nextDel,
+                        order_type_override: nextDel === autoDel ? '' : (nextDel ? 'DELIVERY' : 'NON_DELIVERY'),
+                      }));
+                    }}
+                    className={`w-full px-3 py-2 rounded-lg border font-bold ${modalDraft.is_delivery ? 'bg-blue-50 border-blue-300 text-[#224B85]' : 'bg-emerald-50 border-emerald-300 text-[#234E36]'}`}
+                  >
+                    <option value="NON_DELIVERY">Non-Delivery Order</option>
+                    <option value="DELIVERY">Delivery Order</option>
+                  </select>
+                  <div className="text-[10.5px] text-[#7A6656] mt-1">
+                    {t(
+                      'Mẹo: Đơn không freeship hoặc không có dòng phí ship trong hóa đơn có thể chỉnh tay sang Delivery — cột Action sẽ tự chuyển sang Operations.',
+                      'Tip: Orders without a shipping fee line can be switched manually to Delivery — the Action column switches to Operations automatically.'
+                    )}
+                  </div>
+                </div>
+
                 <div>
                   <label className="block text-[10px] font-bold text-[#6e5543] uppercase mb-1">{t('Kênh bán (Channel)', 'Channel')}</label>
                   <select

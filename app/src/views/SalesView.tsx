@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
-  AlertTriangle, BarChart3, CheckCircle2, ChevronDown, ChevronUp, ClipboardCheck, Compass, Download,
+  AlertTriangle, Award, BarChart3, CheckCircle2, ChevronDown, ChevronUp, ClipboardCheck, Compass, Download,
   Edit3, Lightbulb, Plus, Search, Sparkles, Star, Target, TrendingUp, UploadCloud, Users, X
 } from 'lucide-react';
 import { apiDownload, apiGet, apiSend, apiUpload, AuthUser, canDo, fmtNum, fmtVnd, NavIntent } from '../api';
@@ -14,6 +14,7 @@ const CustomerInsightModal = lazy(() => import('../components/CustomerInsightMod
 const SalesPerformancePanel = lazy(() => import('../components/SalesPerformancePanel'));
 const SalesCustomerOverviewPanel = lazy(() => import('../components/SalesCustomerOverviewPanel'));
 const StaffPerformancePanel = lazy(() => import('../components/StaffPerformancePanel'));
+const SalesBonusPanel = lazy(() => import('../components/SalesBonusPanel'));
 
 interface Props {
   user: AuthUser;
@@ -149,7 +150,7 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
   const canEdit = canDo(user, 'sales', 'update');
   const canExport = canDo(user, 'sales', 'export');
 
-  const [subTab, setSubTab] = useState<'overview' | 'performance' | 'staff' | 'insight' | null>(null);
+  const [subTab, setSubTab] = useState<'overview' | 'performance' | 'staff' | 'insight' | 'bonus' | null>(null);
   const [sharedTf, setSharedTf] = useState<SharedSalesTimeframe | null>(null);
   const [showFramework, setShowFramework] = useState(false);
   const [perfInitialView, setPerfInitialView] = useState<SalesPerfViewMode | undefined>(undefined);
@@ -206,6 +207,11 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
     }
     if (navIntent.subTab === 'staff') {
       setSubTab('staff');
+      if (onConsumeIntent) onConsumeIntent();
+      return;
+    }
+    if (navIntent.subTab === 'bonus') {
+      setSubTab('bonus');
       if (onConsumeIntent) onConsumeIntent();
       return;
     }
@@ -404,6 +410,15 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
       icon: Users,
       gradient: 'bg-gradient-to-br from-[#C97B35] to-[#8F4F1B]',
     },
+    {
+      id: 'bonus',
+      labelVi: 'Phụ cấp & Thưởng Nhân viên',
+      labelEn: 'Staff Bonus & Allowance',
+      descVi: 'Quy chế BEN-SAL-Bonus-v1.0: Thưởng hóa đơn (+VAT), quỹ doanh số (-VAT) & 5 biểu mẫu ACC',
+      descEn: 'BEN-SAL-Bonus-v1.0: Receipt bonus (+VAT), team revenue pool (-VAT) & 5 ACC forms',
+      icon: Award,
+      gradient: 'bg-gradient-to-br from-[#8B4513] to-[#4A2511]',
+    },
   ].filter(tile => canDo(user, `sales.${tile.id}`, 'view')), [user, data, stats.total_tracked]);
 
   if (!subTab) {
@@ -431,7 +446,9 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
               ? t('Phân tích Bán hàng, Giá & Lợi nhuận', 'Sales, Price & Margin Analytics')
               : subTab === 'staff'
                 ? t('Hiệu suất Thu ngân / Nhân viên', 'Staff / Cashier Performance')
-                : 'Customer Insight 5W+1H'
+                : subTab === 'bonus'
+                  ? t('Phụ cấp & Thưởng Nhân viên', 'Staff Bonus & Allowance')
+                  : 'Customer Insight 5W+1H'
         }
         onBack={() => setSubTab(null)}
         siblings={salesTiles.map(x => ({ id: x.id, label: lang === 'en' ? x.labelEn : x.labelVi }))}
@@ -514,6 +531,13 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
       {subTab === 'staff' && (
         <Suspense fallback={<div className="bg-white rounded-xl border border-[#E6DDD1] p-8 text-center text-xs text-[#6e5543]">{t('Đang tải Hiệu suất Thu ngân / Nhân viên...', 'Loading Staff Performance...')}</div>}>
           <StaffPerformancePanel user={user} onToast={onToast} />
+        </Suspense>
+      )}
+
+      {/* Tab 4: Employee Bonus & Allowance (BEN-SAL-Bonus-v1.0) */}
+      {subTab === 'bonus' && (
+        <Suspense fallback={<div className="bg-white rounded-xl border border-[#E6DDD1] p-8 text-center text-xs text-[#6e5543]">{t('Đang tải Phụ cấp & Thưởng Nhân viên...', 'Loading Staff Bonus & Allowance...')}</div>}>
+          <SalesBonusPanel user={user} onToast={onToast} />
         </Suspense>
       )}
 

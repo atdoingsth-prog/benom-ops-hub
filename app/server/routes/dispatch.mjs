@@ -256,7 +256,7 @@ dispatchRouter.get('/api/orders/all-transactions', requireAnyPerm(['orders', 'vi
     dbAll(`SELECT DISTINCT sales_staff FROM pos_receipts WHERE COALESCE(sales_staff,'') != '' ORDER BY sales_staff ASC`),
     dbAll(`SELECT slip_no, carrier_3pl, fee_3pl, delivery_cust_pay, install_cust_pay, net_sales_excl_tax FROM delivery_tracking`),
     dbAll(`SELECT id, invoice_no, customer_name, status, delivery_date, carrier FROM orders WHERE COALESCE(invoice_no,'') != ''`),
-    dbAll(`SELECT slip_no, channel, online_platform, sales_care_staff, note FROM order_meta_overrides`),
+    dbAll(`SELECT slip_no, channel, online_platform, sales_care_staff, order_type_override, note FROM order_meta_overrides`),
   ]);
 
   const availableMonths = monthsRows.map(r => r.sales_month).filter(Boolean);
@@ -295,7 +295,10 @@ dispatchRouter.get('/api/orders/all-transactions', requireAnyPerm(['orders', 'vi
     const dt = dtMap.get(slipNo);
     const ord = ordMap.get(slipNo);
     const meta = metaMap.get(slipNo);
-    const isDelivery = Boolean(dt || ord);
+    const autoIsDelivery = Boolean(dt || ord);
+    const rawOverride = String(meta?.order_type_override || '').trim().toUpperCase();
+    const orderTypeOverride = rawOverride === 'DELIVERY' || rawOverride === 'NON_DELIVERY' ? rawOverride : '';
+    const isDelivery = orderTypeOverride === 'DELIVERY' ? true : orderTypeOverride === 'NON_DELIVERY' ? false : autoIsDelivery;
     const netExcl = dt && Number(dt.net_sales_excl_tax) > 0
       ? Math.round(Number(dt.net_sales_excl_tax))
       : Math.round((Number(r.net_sales_incl) || 0) / VAT);
@@ -325,6 +328,8 @@ dispatchRouter.get('/api/orders/all-transactions', requireAnyPerm(['orders', 'vi
       disc_on_total: Math.abs(Number(r.disc_on_total) || 0),
       pos_cashier: r.sales_staff || '',
       is_delivery: isDelivery,
+      auto_is_delivery: autoIsDelivery,
+      order_type_override: orderTypeOverride,
       order_id: ord?.id || null,
       order_status: ord?.status || '',
       customer_name: ord?.customer_name || '',
@@ -380,22 +385,38 @@ dispatchRouter.put('/api/orders/meta/:slipNo', requireAnyPerm(['orders', 'update
   const onlinePlatform = channel === 'Online' ? String(req.body?.online_platform || '').trim() : '';
   const salesCareStaff = String(req.body?.sales_care_staff || '').trim();
   const note = String(req.body?.note || '').trim();
+  const hasTypeOverride = Object.prototype.hasOwnProperty.call(req.body || {}, 'order_type_override');
+  let orderTypeOverride = '';
+  if (hasTypeOverride) {
+    const rawType = String(req.body?.order_type_override || '').trim().toUpperCase();
+    orderTypeOverride = rawType === 'DELIVERY' || rawType === 'NON_DELIVERY' ? rawType : '';
+  } else {
+    const existingMeta = await dbGet(`SELECT order_type_override FROM order_meta_overrides WHERE slip_no = ?`, [slipNo]);
+    orderTypeOverride = String(existingMeta?.order_type_override || '').trim().toUpperCase();
+  }
 
   await dbRun(`
-    INSERT INTO order_meta_overrides (slip_no, channel, online_platform, sales_care_staff, note, updated_by, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, datetime('now', '+7 hours'))
+    INSERT INTO order_meta_overrides (slip_no, channel, online_platform, sales_care_staff, order_type_override, note, updated_by, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now', '+7 hours'))
     ON CONFLICT(slip_no) DO UPDATE SET
       channel = excluded.channel,
       online_platform = excluded.online_platform,
       sales_care_staff = excluded.sales_care_staff,
+      order_type_override = excluded.order_type_override,
       note = excluded.note,
       updated_by = excluded.updated_by,
       updated_at = excluded.updated_at
-  `, [slipNo, channel, onlinePlatform, salesCareStaff, note, req.user.full_name || req.user.email]);
+  `, [slipNo, channel, onlinePlatform, salesCareStaff, orderTypeOverride, note, req.user.full_name || req.user.email]);
 
   clearServerCache();
-  await logAudit(req, 'UPDATE_ORDER_META', 'ORDER_CHANNEL', slipNo, `Cập nhật đơn ${slipNo}: ${channel}${onlinePlatform ? ` (${onlinePlatform})` : ''}${salesCareStaff ? ` • NV Sale: ${salesCareStaff}` : ''}`);
-  res.json({ ok: true, slip_no: slipNo, channel, online_platform: onlinePlatform, sales_care_staff: salesCareStaff });
+  await logAudit(
+    req,
+    'UPDATE_ORDER_META',
+    'ORDER_CHANNEL',
+    slipNo,
+    `Cập nhật đơn ${slipNo}: ${channel}${onlinePlatform ? ` (${onlinePlatform})` : ''}${orderTypeOverride ? ` • Loại đơn: ${orderTypeOverride}` : ''}${salesCareStaff ? ` • NV Sale: ${salesCareStaff}` : ''}`
+  );
+  res.json({ ok: true, slip_no: slipNo, channel, online_platform: onlinePlatform, sales_care_staff: salesCareStaff, order_type_override: orderTypeOverride });
 }));
 
 dispatchRouter.post('/api/orders/channels', requireAnyPerm(['orders', 'update'], ['sales', 'update']), wrap(async (req, res) => {

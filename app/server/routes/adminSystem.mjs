@@ -60,6 +60,9 @@ adminSystemRouter.get('/api/admin/system-status', requirePerm('system', 'export'
     ['staff_sales_kpis', 'KPI Doanh thu Nhân viên'],
     ['order_meta_overrides', 'Kênh bán & NV Sale (Đơn hàng)'],
     ['sales_channels', 'Danh mục Kênh Online'],
+    ['sales_bonus_periods', 'Kỳ thưởng Nhân viên (BEN-SAL-Bonus)'],
+    ['sales_bonus_staff', 'Danh sách & ĐK Thưởng Nhân viên'],
+    ['sales_bonus_transparency', 'Biên bản xử lý minh bạch (Thưởng NV)'],
     ['audit_logs', 'Nhật ký kiểm toán'],
     ['users', 'Tài khoản người dùng'],
   ];
@@ -97,7 +100,7 @@ adminSystemRouter.get('/api/admin/backup', requirePerm('system', 'export'), wrap
     product_guides, pos_slips, delivery_tracking,
     erp_snapshots, shipping_tariffs, purchase_orders,
     purchase_order_items, po_payments, partner_contracts, clearance_proposals, npd_projects, qc_lot_inspections,
-    stock_aging_snapshots, stock_aging_items, erp_purchase_receipts, customer_insights, pos_weekly_sales, pos_receipts, layer1_monthly_sales, store_1001_stock, staff_sales_kpis, order_meta_overrides, sales_channels, audit_logs,
+    stock_aging_snapshots, stock_aging_items, erp_purchase_receipts, customer_insights, pos_weekly_sales, pos_receipts, layer1_monthly_sales, store_1001_stock, staff_sales_kpis, order_meta_overrides, sales_channels, sales_bonus_periods, sales_bonus_staff, sales_bonus_transparency, audit_logs,
   ] = await Promise.all([
     dbAll('SELECT id, email, full_name, role, department, permissions_json, active, created_at FROM users ORDER BY id ASC'),
     dbAll('SELECT * FROM products ORDER BY barcode ASC'),
@@ -146,6 +149,9 @@ adminSystemRouter.get('/api/admin/backup', requirePerm('system', 'export'), wrap
     dbAll('SELECT * FROM staff_sales_kpis ORDER BY sales_month DESC, staff_name ASC'),
     dbAll('SELECT * FROM order_meta_overrides ORDER BY slip_no DESC'),
     dbAll('SELECT * FROM sales_channels ORDER BY sort_order ASC, name ASC'),
+    dbAll('SELECT * FROM sales_bonus_periods ORDER BY sales_month DESC'),
+    dbAll('SELECT * FROM sales_bonus_staff ORDER BY sales_month DESC, emp_code ASC'),
+    dbAll('SELECT * FROM sales_bonus_transparency ORDER BY sales_month DESC, id DESC'),
     dbAll('SELECT * FROM audit_logs ORDER BY id DESC LIMIT 1000'),
   ]);
 
@@ -158,7 +164,7 @@ adminSystemRouter.get('/api/admin/backup', requirePerm('system', 'export'), wrap
     product_guides, pos_slips, delivery_tracking,
     erp_snapshots, shipping_tariffs, purchase_orders,
     purchase_order_items, po_payments, partner_contracts, clearance_proposals, npd_projects, qc_lot_inspections,
-    stock_aging_snapshots, stock_aging_items, erp_purchase_receipts, customer_insights, pos_weekly_sales, pos_receipts, layer1_monthly_sales, store_1001_stock, staff_sales_kpis, order_meta_overrides, sales_channels, audit_logs,
+    stock_aging_snapshots, stock_aging_items, erp_purchase_receipts, customer_insights, pos_weekly_sales, pos_receipts, layer1_monthly_sales, store_1001_stock, staff_sales_kpis, order_meta_overrides, sales_channels, sales_bonus_periods, sales_bonus_staff, sales_bonus_transparency, audit_logs,
   };
   const rowCounts = Object.fromEntries(Object.entries(tables).map(([k, v]) => [k, v.length]));
   const totalRows = Object.values(rowCounts).reduce((a, b) => a + b, 0);

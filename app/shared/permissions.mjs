@@ -144,6 +144,15 @@ export const MODULES = [
     labelEn: 'Customer Insight 5W+1H',
     actions: ['view', 'create', 'update', 'delete', 'export'],
   },
+  {
+    key: 'sales.bonus',
+    group: 'sales',
+    parent: 'sales',
+    labelVi: 'Phụ cấp & Thưởng Nhân viên (BEN-SAL-Bonus)',
+    labelEn: 'Staff Bonus & Allowance (BEN-SAL-Bonus)',
+    actions: ['view', 'create', 'update', 'delete', 'export', 'approve'],
+    noteVi: 'A = Duyệt & Khóa kỳ thưởng gửi Kế toán (ACC)',
+  },
 
   // Operations
   {
@@ -492,6 +501,7 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     'sales.performance': {},
     'sales.staff': {},
     'sales.insight': { view: true, create: true, update: true },
+    'sales.bonus': {},
     'orders.ktv_today': { view: true, update: true },
     'orders.schedule': {},
     'orders.orders': {},
