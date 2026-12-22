@@ -179,9 +179,9 @@ export default function MerchandiseView({
   return (
     <div className="space-y-4">
       <SubModuleHeaderBar
-        moduleLabel={t('Đặt hàng (PO)', 'Merchandise')}
+        moduleLabel={t('Product', 'Product')}
         currentLabel={merchTiles.find(x => x.id === subTab)?.[lang === 'en' ? 'labelEn' : 'labelVi'] || subTab}
-        onBack={() => setSubTab(null)}
+        onBack={() => (onNavigate ? onNavigate('dept_product') : setSubTab(null))}
         siblings={merchTiles.map(x => ({ id: x.id, label: lang === 'en' ? x.labelEn : x.labelVi }))}
         activeId={subTab}
         onSelectSibling={(id) => setSubTab(id as any)}

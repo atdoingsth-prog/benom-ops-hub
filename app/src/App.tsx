@@ -1,8 +1,8 @@
 import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
-  BarChart3, BookOpen, Briefcase, Calculator, ChevronDown, ChevronRight, Database, History,
-  Home, KeyRound, LayoutDashboard, LogOut, Package, Settings, ShieldCheck, ShoppingBag,
-  Truck, Users, Warehouse
+  BarChart3, BookOpen, Briefcase, Building2, Calculator, ChevronDown, ChevronRight, Database, History,
+  Home, KeyRound, Layers, LayoutDashboard, LogOut, Package, PackagePlus, Settings, ShieldCheck, ShoppingBag,
+  Tag, Truck, Users, Wallet, Warehouse
 } from 'lucide-react';
 import {
   apiGet,
@@ -242,19 +242,74 @@ export default function App() {
     return list;
   }, [user]);
 
-  // Product Department Tiles
+  // Product Department Tiles (flattened: all Product/Merchandise workspaces alongside Master & HDLR)
   const productTiles: SubModuleTile[] = useMemo(() => {
     if (!user) return [];
     const list: SubModuleTile[] = [];
-    if (canDo(user, 'merchandise', 'view')) {
+    if (canDo(user, 'merchandise.orders', 'view')) {
       list.push({
-        id: 'merchandise',
-        labelVi: 'Đặt hàng & NCC (PO)',
-        labelEn: 'Merchandise & PO',
-        descVi: 'Đơn đặt hàng PO, hồ sơ Nhà cung cấp & hoạch định tồn an toàn',
-        descEn: 'Purchase Orders, Supplier Directory & Safety Stock planning',
+        id: 'merch:orders',
+        labelVi: 'Đơn Đặt Hàng (PO)',
+        labelEn: 'Purchase Orders (PO)',
+        descVi: 'Tạo, duyệt PO, theo dõi đặt cọc/thanh toán & tạo phiếu NK 9005',
+        descEn: 'Create & track supplier POs, deposits & DC 9005 inbound slips',
         icon: ShoppingBag,
         gradient: 'bg-gradient-to-br from-[#7B4B94] to-[#4E2C61]',
+      });
+    }
+    if (canDo(user, 'merchandise.planning', 'view')) {
+      list.push({
+        id: 'merch:planning',
+        labelVi: 'Tồn An Toàn & Đề Xuất',
+        labelEn: 'Safety Stock & Planning',
+        descVi: 'Hoạch định định mức tồn 3001 + 9005 & gợi ý đặt hàng theo mùa',
+        descEn: 'Safety stock planning (3001 + 9005) & seasonal order suggestions',
+        icon: PackagePlus,
+        gradient: 'bg-gradient-to-br from-[#2F6B4A] to-[#1C422D]',
+      });
+    }
+    if (canDo(user, 'merchandise.ap', 'view')) {
+      list.push({
+        id: 'merch:ap',
+        labelVi: 'Công nợ NCC & Hợp đồng',
+        labelEn: 'Supplier AP & Contracts',
+        descVi: 'Lịch cọc/tất toán PO, chứng từ ACC, Hợp đồng khung & NDA NCC',
+        descEn: 'PO payment schedule, AP aging, framework contracts & NDA alerts',
+        icon: Wallet,
+        gradient: 'bg-gradient-to-br from-[#224B85] to-[#163259]',
+      });
+    }
+    if (canDo(user, 'merchandise.clearance', 'view')) {
+      list.push({
+        id: 'merch:clearance',
+        labelVi: 'Clearance / Xả hàng (RACI #5)',
+        labelEn: 'Clearance / Markdown',
+        descVi: 'Đề xuất giảm giá tồn chậm/Aging >6M, tính Margin & Brand Manager duyệt',
+        descEn: 'Slow-moving markdown proposals, margin impact & Brand Mgr approval',
+        icon: Tag,
+        gradient: 'bg-gradient-to-br from-[#C97B35] to-[#8F4F1B]',
+      });
+    }
+    if (canDo(user, 'merchandise.npd', 'view')) {
+      list.push({
+        id: 'merch:npd',
+        labelVi: 'NPD & Duyệt Mẫu (RACI #1)',
+        labelEn: 'NPD & Sample Pipeline',
+        descVi: '6 cổng phát triển SP mới: CMF, 2D/3D, Mẫu ≤3 vòng, Bao bì & tạo SKU/PO',
+        descEn: '6-stage NPD workflow: CMF, 2D/3D, sampling, packaging & SKU/PO sync',
+        icon: Layers,
+        gradient: 'bg-gradient-to-br from-[#6B3E75] to-[#412149]',
+      });
+    }
+    if (canDo(user, 'merchandise.suppliers', 'view')) {
+      list.push({
+        id: 'merch:suppliers',
+        labelVi: 'Hồ sơ Nhà Cung Cấp',
+        labelEn: 'Supplier Directory',
+        descVi: 'Danh bạ 26+ NCC chuẩn hóa: pháp lý, MST, ngân hàng & điều khoản',
+        descEn: 'Standardized supplier master: legal, tax code, banking & terms',
+        icon: Building2,
+        gradient: 'bg-gradient-to-br from-[#5B4636] to-[#3B281A]',
       });
     }
     if (canDo(user, 'master', 'view')) {
@@ -314,8 +369,8 @@ export default function App() {
         id: 'dept_product',
         labelVi: 'Product',
         labelEn: 'Product',
-        subtitleVi: 'Đặt hàng (PO) • NCC • Master & HDLR',
-        subtitleEn: 'PO • Suppliers • Master & Guides',
+        subtitleVi: 'PO • Tồn SS • Công nợ • Clearance • NPD • Master',
+        subtitleEn: 'PO • Safety Stock • AP • Clearance • NPD • Master',
         icon: Package,
         gradient: 'bg-gradient-to-br from-[#7B4B94] to-[#4E2C61]',
       });
@@ -578,7 +633,13 @@ export default function App() {
                 'Product & Merchandise Department — select a module below.'
               )}
               tiles={productTiles}
-              onSelect={(id) => navigateTo(id)}
+              onSelect={(id) => {
+                if (id.startsWith('merch:')) {
+                  navigateTo('merchandise', { subTab: id.slice(6) });
+                } else {
+                  navigateTo(id);
+                }
+              }}
             />
           ) : (
             <Suspense fallback={<ViewFallback />}>
