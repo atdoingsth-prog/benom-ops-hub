@@ -117,7 +117,7 @@ async function loadRawCommercialBase() {
 
 export async function computeSalesPerformance(params = {}) {
   const granularity = ['week', 'month', 'quarter', 'year'].includes(params.granularity) ? params.granularity : 'month';
-  const groupBy = ['barcode', 'category', 'supplier'].includes(params.group_by) ? params.group_by : 'barcode';
+  const groupBy = ['barcode', 'category', 'supplier', 'family', 'product_type'].includes(params.group_by) ? params.group_by : 'barcode';
   const categoryFilter = String(params.category || 'ALL').trim();
   const supplierFilter = String(params.supplier || 'ALL').trim();
   const familyFilter = String(params.family || 'ALL').trim();
@@ -239,10 +239,14 @@ export async function computeSalesPerformance(params = {}) {
     if (m.product_type) productTypesSet.add(m.product_type);
   }
   const matchesFilters = (meta) => {
-    if (categoryFilter !== 'ALL' && meta.category !== categoryFilter) return false;
-    if (supplierFilter !== 'ALL' && meta.supplier_name !== supplierFilter) return false;
-    if (familyFilter !== 'ALL' && meta.product_family !== familyFilter) return false;
-    if (productTypeFilter !== 'ALL' && meta.product_type !== productTypeFilter) return false;
+    if (categoryFilter !== 'ALL' && (meta.category || 'Chưa phân loại') !== categoryFilter) return false;
+    if (supplierFilter !== 'ALL' && (meta.supplier_name || 'Khác') !== supplierFilter) return false;
+    if (familyFilter !== 'ALL' && (meta.product_family || 'Chưa gắn Family') !== familyFilter) return false;
+    if (productTypeFilter !== 'ALL') {
+      const normalizedMetaType = meta.product_type === 'Hàng sản xuất' ? 'Manufacture (benom)' : (meta.product_type || 'Chưa phân loại');
+      const normalizedFilter = productTypeFilter === 'Hàng sản xuất' ? 'Manufacture (benom)' : productTypeFilter;
+      if (normalizedMetaType !== normalizedFilter) return false;
+    }
     return true;
   };
 
@@ -250,6 +254,12 @@ export async function computeSalesPerformance(params = {}) {
   const getGroupKey = (meta) => {
     if (groupBy === 'category') return meta.category || 'Chưa phân loại';
     if (groupBy === 'supplier') return meta.supplier_name || 'Khác';
+    if (groupBy === 'family') return meta.product_family || 'Chưa gắn Family';
+    if (groupBy === 'product_type') {
+      return meta.product_type === 'Hàng sản xuất'
+        ? 'Manufacture (benom)'
+        : (meta.product_type || 'Chưa phân loại');
+    }
     return meta.barcode;
   };
 
@@ -297,6 +307,38 @@ export async function computeSalesPerformance(params = {}) {
     t.cost += cost;
   };
 
+  // Dimension breakdowns for charts (Category, Family Product, Traffic Builder vs Manufacture, Supplier)
+  const bdCategory = new Map();
+  const bdFamily = new Map();
+  const bdProductType = new Map();
+  const bdSupplier = new Map();
+  const addBreakdown = (map, rawKey, fallback, isPrev, qty, rev, cost) => {
+    const key = String(rawKey || '').trim() || fallback;
+    let b = map.get(key);
+    if (!b) {
+      b = { key, name: key, qty: 0, rev: 0, cost: 0, prev_qty: 0, prev_rev: 0, prev_cost: 0 };
+      map.set(key, b);
+    }
+    if (isPrev) {
+      b.prev_qty += qty;
+      b.prev_rev += rev;
+      b.prev_cost += cost;
+    } else {
+      b.qty += qty;
+      b.rev += rev;
+      b.cost += cost;
+    }
+  };
+  const addAllBreakdowns = (meta, isPrev, qty, rev, cost) => {
+    addBreakdown(bdCategory, meta.category, 'Chưa phân loại', isPrev, qty, rev, cost);
+    addBreakdown(bdFamily, meta.product_family, 'Chưa gắn Family', isPrev, qty, rev, cost);
+    const pt = meta.product_type === 'Hàng sản xuất'
+      ? 'Manufacture (benom)'
+      : (meta.product_type || 'Chưa phân loại');
+    addBreakdown(bdProductType, pt, 'Chưa phân loại', isPrev, qty, rev, cost);
+    addBreakdown(bdSupplier, meta.supplier_name, 'Khác', isPrev, qty, rev, cost);
+  };
+
   if (granularity === 'week') {
     for (const r of posWeekly) {
       if (isServiceSku(r.barcode)) continue;
@@ -310,8 +352,14 @@ export async function computeSalesPerformance(params = {}) {
 
       addTrend(r.week_key, qty, rev, cost);
       const gk = getGroupKey(meta);
-      if (r.week_key === period) addRecord(curAgg, gk, meta, qty, rev, cost, disc);
-      if (compare && r.week_key === compare) addRecord(prevAgg, gk, meta, qty, rev, cost, disc);
+      if (r.week_key === period) {
+        addRecord(curAgg, gk, meta, qty, rev, cost, disc);
+        addAllBreakdowns(meta, false, qty, rev, cost);
+      }
+      if (compare && r.week_key === compare) {
+        addRecord(prevAgg, gk, meta, qty, rev, cost, disc);
+        addAllBreakdowns(meta, true, qty, rev, cost);
+      }
     }
   } else {
     const curMonthsSet = new Set(resolveMonthsForToken(period));
@@ -340,8 +388,14 @@ export async function computeSalesPerformance(params = {}) {
       addTrend(tKey, qty, rev, cost);
 
       const gk = getGroupKey(meta);
-      if (curMonthsSet.has(r.target_month)) addRecord(curAgg, gk, meta, qty, rev, cost, 0);
-      if (prevMonthsSet.has(r.target_month)) addRecord(prevAgg, gk, meta, qty, rev, cost, 0);
+      if (curMonthsSet.has(r.target_month)) {
+        addRecord(curAgg, gk, meta, qty, rev, cost, 0);
+        addAllBreakdowns(meta, false, qty, rev, cost);
+      }
+      if (prevMonthsSet.has(r.target_month)) {
+        addRecord(prevAgg, gk, meta, qty, rev, cost, 0);
+        addAllBreakdowns(meta, true, qty, rev, cost);
+      }
     }
   }
 
@@ -668,6 +722,38 @@ export async function computeSalesPerformance(params = {}) {
       }
     : null;
 
+  const finalizeBreakdown = (map) =>
+    Array.from(map.values())
+      .map(b => {
+        const profit = b.rev - b.cost;
+        const prevProfit = b.prev_rev - b.prev_cost;
+        return {
+          key: b.key,
+          name: b.name,
+          qty: Math.round(b.qty),
+          prev_qty: Math.round(b.prev_qty),
+          rev: Math.round(b.rev),
+          prev_rev: Math.round(b.prev_rev),
+          cost: Math.round(b.cost),
+          prev_cost: Math.round(b.prev_cost),
+          profit: Math.round(profit),
+          prev_profit: Math.round(prevProfit),
+          avg_price: b.qty > 0 ? Math.round(b.rev / b.qty) : 0,
+          prev_avg_price: b.prev_qty > 0 ? Math.round(b.prev_rev / b.prev_qty) : 0,
+          margin_pct: b.rev > 0 ? round1((profit / b.rev) * 100) : 0,
+          prev_margin_pct: b.prev_rev > 0 ? round1((prevProfit / b.prev_rev) * 100) : 0,
+        };
+      })
+      .filter(b => b.rev > 0 || b.prev_rev > 0 || b.qty > 0 || b.prev_qty > 0)
+      .sort((a, b) => b.rev - a.rev);
+
+  const chart_breakdowns = {
+    category: finalizeBreakdown(bdCategory),
+    family: finalizeBreakdown(bdFamily),
+    product_type: finalizeBreakdown(bdProductType),
+    supplier: finalizeBreakdown(bdSupplier),
+  };
+
   return {
     granularity,
     period,
@@ -696,6 +782,7 @@ export async function computeSalesPerformance(params = {}) {
     annual_multiplier: Number(annualMultiplier.toFixed(2)),
     period_weeks: round1(periodWeeks),
     slip_context,
+    chart_breakdowns,
     trend,
     rows,
   };

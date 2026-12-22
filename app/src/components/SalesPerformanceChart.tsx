@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  Bar, CartesianGrid, ComposedChart, Legend, Line,
-  ResponsiveContainer, Tooltip, XAxis, YAxis
+  Bar, CartesianGrid, Cell, ComposedChart, Legend, Line, Pie, PieChart,
+  ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts';
 import { fmtNum, fmtVnd } from '../api';
 import { useI18n } from '../i18n';
@@ -21,145 +21,545 @@ export interface TrendPoint {
   rev_to_cost_pct: number;
 }
 
+export interface BreakdownRow {
+  key: string;
+  name: string;
+  qty: number;
+  prev_qty: number;
+  rev: number;
+  prev_rev: number;
+  cost: number;
+  prev_cost: number;
+  profit: number;
+  prev_profit: number;
+  avg_price: number;
+  prev_avg_price: number;
+  margin_pct: number;
+  prev_margin_pct: number;
+}
+
+export interface ChartBreakdowns {
+  category: BreakdownRow[];
+  family: BreakdownRow[];
+  product_type: BreakdownRow[];
+  supplier?: BreakdownRow[];
+}
+
 interface Props {
   trend: TrendPoint[];
+  breakdowns?: ChartBreakdowns | null;
   granularity: string;
   activePeriod: string;
   comparePeriod: string;
+  isNoCompare?: boolean;
+  preferredDimension?: 'category' | 'family' | 'product_type' | 'supplier';
 }
 
-export default function SalesPerformanceChart({ trend, granularity, activePeriod, comparePeriod }: Props) {
+type DimensionKey = 'category' | 'family' | 'product_type' | 'supplier';
+type MetricKey = 'rev' | 'cost' | 'profit' | 'qty' | 'margin_pct' | 'avg_price';
+
+const PIE_COLORS = [
+  '#224B85', '#234E36', '#C97B35', '#6B4E71', '#0066B3',
+  '#B55D3C', '#2D7A8C', '#8B4513', '#A50064', '#5B4636', '#9C8B7A',
+];
+
+function fmtCompactVnd(v: number): string {
+  const abs = Math.abs(v);
+  if (abs >= 1_000_000_000) return `${(v / 1_000_000_000).toFixed(2)}B`;
+  if (abs >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
+  if (abs >= 1_000) return `${Math.round(v / 1_000)}k`;
+  return fmtNum(Math.round(v));
+}
+
+export default function SalesPerformanceChart({
+  trend,
+  breakdowns,
+  granularity,
+  activePeriod,
+  comparePeriod,
+  isNoCompare = false,
+  preferredDimension,
+}: Props) {
   const { t } = useI18n();
-  const [mode, setMode] = useState<'financial' | 'ratios' | 'price_qty'>('financial');
+  const [dimension, setDimension] = useState<DimensionKey>(preferredDimension || 'category');
+  const [selectedMetrics, setSelectedMetrics] = useState<Record<MetricKey, boolean>>({
+    rev: true,
+    cost: true,
+    profit: true,
+    qty: false,
+    margin_pct: false,
+    avg_price: false,
+  });
+  const [pieMetric, setPieMetric] = useState<'rev' | 'cost' | 'profit' | 'qty'>('rev');
+  const [hoveredPieIdx, setHoveredPieIdx] = useState<number | null>(null);
 
-  // Show at most the last 24 periods so weekly charts remain readable
-  const chartData = trend.length > 24 ? trend.slice(-24) : trend;
+  // Sync chart dimension automatically when user switches Group By in parent control bar
+  React.useEffect(() => {
+    if (preferredDimension) setDimension(preferredDimension);
+  }, [preferredDimension]);
 
-  if (!chartData.length) {
+  const applyMetricPreset = (preset: 'finance' | 'margin_price' | 'volume') => {
+    if (preset === 'finance') {
+      setSelectedMetrics({ rev: true, cost: true, profit: true, qty: false, margin_pct: false, avg_price: false });
+      setPieMetric('rev');
+    } else if (preset === 'margin_price') {
+      setSelectedMetrics({ rev: false, cost: false, profit: true, qty: false, margin_pct: true, avg_price: true });
+      setPieMetric('profit');
+    } else {
+      setSelectedMetrics({ rev: true, cost: false, profit: false, qty: true, margin_pct: false, avg_price: false });
+      setPieMetric('qty');
+    }
+  };
+
+  const metricMeta: Record<MetricKey, {
+    label: string;
+    color: string;
+    prevColor: string;
+    axis: 'money' | 'secondary';
+    kind: 'bar' | 'line';
+    fmt: (v: number) => string;
+  }> = useMemo(() => ({
+    rev: {
+      label: t('Doanh thu', 'Revenue'),
+      color: '#224B85',
+      prevColor: '#9BB5D6',
+      axis: 'money',
+      kind: 'bar',
+      fmt: (v) => fmtVnd(Math.round(v)),
+    },
+    cost: {
+      label: t('Chi phí vốn', 'COGS'),
+      color: '#B57335',
+      prevColor: '#E5C4A1',
+      axis: 'money',
+      kind: 'bar',
+      fmt: (v) => fmtVnd(Math.round(v)),
+    },
+    profit: {
+      label: t('Lợi nhuận', 'Profit'),
+      color: '#234E36',
+      prevColor: '#9BC4AC',
+      axis: 'money',
+      kind: 'bar',
+      fmt: (v) => fmtVnd(Math.round(v)),
+    },
+    qty: {
+      label: t('SL bán', 'Units'),
+      color: '#6B4E71',
+      prevColor: '#C9B5CE',
+      axis: 'secondary',
+      kind: 'line',
+      fmt: (v) => `${fmtNum(Math.round(v))} ${t('SP', 'pcs')}`,
+    },
+    margin_pct: {
+      label: t('Biên LN %', 'Margin %'),
+      color: '#0D9488',
+      prevColor: '#99DFD9',
+      axis: 'secondary',
+      kind: 'line',
+      fmt: (v) => `${Number(v).toFixed(1)}%`,
+    },
+    avg_price: {
+      label: t('Giá bán TB', 'Avg Price'),
+      color: '#C2410C',
+      prevColor: '#F3B69B',
+      axis: 'secondary',
+      kind: 'line',
+      fmt: (v) => fmtVnd(Math.round(v)),
+    },
+  }), [t]);
+
+  const toggleMetric = (mk: MetricKey) => {
+    setSelectedMetrics(prev => {
+      const next = { ...prev, [mk]: !prev[mk] };
+      // Keep at least 1 metric checked
+      if (!Object.values(next).some(Boolean)) return prev;
+      // Sync pieMetric if user checks a pie-compatible metric while current pieMetric was unchecked
+      if (mk === 'rev' || mk === 'cost' || mk === 'profit' || mk === 'qty') {
+        if (next[mk] && !next[pieMetric]) setPieMetric(mk);
+        else if (!next[mk] && pieMetric === mk) {
+          const fallback = (['rev', 'cost', 'profit', 'qty'] as const).find(k => next[k]);
+          if (fallback) setPieMetric(fallback);
+        }
+      }
+      return next;
+    });
+  };
+
+  const activeMetricKeys = (['rev', 'cost', 'profit', 'qty', 'margin_pct', 'avg_price'] as MetricKey[]).filter(k => selectedMetrics[k]);
+  const hasMoneyAxis = activeMetricKeys.some(k => metricMeta[k].axis === 'money');
+  const hasSecondaryAxis = activeMetricKeys.some(k => metricMeta[k].axis === 'secondary');
+
+  // Slice top 10 + Other for readable category/family charts
+  const rawDimRows: BreakdownRow[] = useMemo(() => {
+    const src = breakdowns?.[dimension] || [];
+    if (src.length <= 10) return src;
+    const top = src.slice(0, 9);
+    const rest = src.slice(9);
+    const other: BreakdownRow = {
+      key: '__OTHER__',
+      name: t(`Khác (${rest.length})`, `Other (${rest.length})`),
+      qty: rest.reduce((s, r) => s + r.qty, 0),
+      prev_qty: rest.reduce((s, r) => s + r.prev_qty, 0),
+      rev: rest.reduce((s, r) => s + r.rev, 0),
+      prev_rev: rest.reduce((s, r) => s + r.prev_rev, 0),
+      cost: rest.reduce((s, r) => s + r.cost, 0),
+      prev_cost: rest.reduce((s, r) => s + r.prev_cost, 0),
+      profit: rest.reduce((s, r) => s + r.profit, 0),
+      prev_profit: rest.reduce((s, r) => s + r.prev_profit, 0),
+      avg_price: 0,
+      prev_avg_price: 0,
+      margin_pct: 0,
+      prev_margin_pct: 0,
+    };
+    other.avg_price = other.qty > 0 ? Math.round(other.rev / other.qty) : 0;
+    other.prev_avg_price = other.prev_qty > 0 ? Math.round(other.prev_rev / other.prev_qty) : 0;
+    other.margin_pct = other.rev > 0 ? Number(((other.profit / other.rev) * 100).toFixed(1)) : 0;
+    other.prev_margin_pct = other.prev_rev > 0 ? Number(((other.prev_profit / other.prev_rev) * 100).toFixed(1)) : 0;
+    return [...top, other];
+  }, [breakdowns, dimension, t]);
+
+  const showPie = isNoCompare || !comparePeriod;
+
+  // Pie dataset for No-Compare mode
+  const pieData = useMemo(() => {
+    const positive = rawDimRows
+      .map((r, i) => ({
+        ...r,
+        sliceVal: Math.max(0, Number(r[pieMetric]) || 0),
+        color: PIE_COLORS[i % PIE_COLORS.length],
+      }))
+      .filter(r => r.sliceVal > 0);
+    const total = positive.reduce((s, r) => s + r.sliceVal, 0);
+    return {
+      total,
+      rows: positive.map(r => ({
+        ...r,
+        sharePct: total > 0 ? Number(((r.sliceVal / total) * 100).toFixed(1)) : 0,
+      })),
+    };
+  }, [rawDimRows, pieMetric]);
+
+  if (!rawDimRows.length && !trend.length) {
     return (
       <div className="bg-white rounded-xl border border-[#E6DDD1] p-6 text-center text-xs text-[#6e5543]">
-        {t('Không có dữ liệu xu hướng cho bộ lọc hiện tại.', 'No trend data for the current filter.')}
+        {t('Không có dữ liệu biểu đồ cho bộ lọc hiện tại.', 'No chart data for the current filter.')}
       </div>
     );
   }
 
   return (
     <div className="bg-white rounded-xl border border-[#E6DDD1] p-4 space-y-3">
+      {/* Row 1: Title + Dimension Switcher */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-bold text-[#3B281A]">
-            {t(
-              `Xu hướng theo ${granularity === 'week' ? 'Tuần' : granularity === 'quarter' ? 'Quý' : granularity === 'year' ? 'Năm' : 'Tháng'} (${chartData.length} kỳ)`,
-              `${granularity === 'week' ? 'Weekly' : granularity === 'quarter' ? 'Quarterly' : granularity === 'year' ? 'Annual' : 'Monthly'} Performance Trend (${chartData.length} periods)`
-            )}
+            {showPie
+              ? t(
+                  `Biểu đồ tròn phân bổ theo ${dimension === 'category' ? 'Ngành hàng' : dimension === 'family' ? 'Family Product' : dimension === 'supplier' ? 'Nhà cung cấp' : 'Traffic / Manufacture'}`,
+                  `Distribution Pie Chart by ${dimension === 'category' ? 'Category' : dimension === 'family' ? 'Product Family' : dimension === 'supplier' ? 'Supplier' : 'Traffic / Manufacture'}`
+                )
+              : t(
+                  `Biểu đồ so sánh theo ${dimension === 'category' ? 'Ngành hàng' : dimension === 'family' ? 'Family Product' : dimension === 'supplier' ? 'Nhà cung cấp' : 'Traffic / Manufacture'}`,
+                  `Comparison Chart by ${dimension === 'category' ? 'Category' : dimension === 'family' ? 'Product Family' : dimension === 'supplier' ? 'Supplier' : 'Traffic / Manufacture'}`
+                )}
           </h3>
           <p className="text-[11px] text-[#6e5543]">
             {t('Kỳ chính:', 'Active:')} <strong className="text-[#3B281A]">{activePeriod}</strong>
-            {comparePeriod && (
+            {!showPie && comparePeriod ? (
               <> • {t('So sánh:', 'Compare:')} <strong className="text-[#224B85]">{comparePeriod}</strong></>
+            ) : (
+              <> • <span className="text-[#234E36] font-semibold">{t('Chế độ Không so sánh (Biểu đồ tròn)', 'No Comparison (Pie Chart)')}</span></>
             )}
+            {' '}({granularity})
           </p>
         </div>
-        <div className="inline-flex rounded-lg bg-[#F8F4EC] border border-[#E6DDD1] p-0.5 text-[11px]">
-          {[
-            { id: 'financial', label: t('Doanh thu / Chi phí / LN', 'Rev / Cost / Profit') },
-            { id: 'ratios', label: t('Biên LN % & DT/CP %', 'Margin % & Rev/Cost %') },
-            { id: 'price_qty', label: t('SL bán & Giá bán TB', 'Qty & Avg Price') },
-          ].map(m => (
+
+        {/* Dimension Switcher */}
+        <div className="inline-flex flex-wrap rounded-lg bg-[#F8F4EC] border border-[#E6DDD1] p-0.5 text-[11px]">
+          {([
+            { id: 'category', label: t('Ngành hàng', 'Category') },
+            { id: 'family', label: 'Family Product' },
+            { id: 'product_type', label: 'Traffic / Manufacture' },
+            { id: 'supplier', label: t('Nhà cung cấp', 'Supplier') },
+          ] as Array<{ id: DimensionKey; label: string }>).map(d => (
             <button
-              key={m.id}
+              key={d.id}
               type="button"
-              onClick={() => setMode(m.id as any)}
+              onClick={() => setDimension(d.id)}
               className={`px-2.5 py-1 rounded-md font-semibold transition cursor-pointer ${
-                mode === m.id ? 'bg-[#3B281A] text-white' : 'text-[#6e5543] hover:text-[#3B281A]'
+                dimension === d.id ? 'bg-[#3B281A] text-white' : 'text-[#6e5543] hover:text-[#3B281A]'
               }`}
             >
-              {m.label}
+              {d.label}
             </button>
           ))}
         </div>
       </div>
 
-      <div className="h-64 w-full">
-        <ResponsiveContainer width="100%" height="100%">
-          {mode === 'financial' ? (
-            <ComposedChart data={chartData} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#EFE7DC" />
-              <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#6e5543' }} interval="preserveStartEnd" />
-              <YAxis tick={{ fontSize: 10, fill: '#6e5543' }} tickFormatter={v => `${v}M`} />
-              <Tooltip
-                content={({ active, payload }) => {
-                  if (!active || !payload?.length) return null;
-                  const p: TrendPoint = payload[0].payload;
-                  return (
-                    <div className="bg-white border border-[#D6BCA5] rounded-lg px-3 py-2 shadow-md text-xs space-y-1">
-                      <div className="font-bold text-[#3B281A]">{p.label}</div>
-                      <div className="text-[#224B85]">{t('Doanh thu:', 'Revenue:')} <strong>{fmtVnd(p.rev)}</strong></div>
-                      <div className="text-[#8B5A2B]">{t('Chi phí vốn:', 'COGS:')} <strong>{fmtVnd(p.cost)}</strong></div>
-                      <div className="text-[#234E36]">{t('Lợi nhuận gộp:', 'Gross Profit:')} <strong>{fmtVnd(p.profit)}</strong></div>
-                      <div className="border-t border-[#EFE7DC] pt-1 text-[11px] text-[#6e5543]">
-                        {t('LN/DT:', 'Margin:')} <strong>{p.margin_pct}%</strong> • {t('DT/CP:', 'Rev/Cost:')} <strong>{p.rev_to_cost_pct}%</strong>
-                      </div>
-                    </div>
-                  );
-                }}
-              />
-              <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Bar dataKey="rev_m" name={t('Doanh thu (tr đ)', 'Revenue (M)')} fill="#224B85" radius={[3, 3, 0, 0]} maxBarSize={28} />
-              <Bar dataKey="cost_m" name={t('Chi phí vốn (tr đ)', 'COGS (M)')} fill="#D6BCA5" radius={[3, 3, 0, 0]} maxBarSize={28} />
-              <Line type="monotone" dataKey="profit_m" name={t('Lợi nhuận gộp (tr đ)', 'Gross Profit (M)')} stroke="#234E36" strokeWidth={2.5} dot={{ r: 3 }} />
-            </ComposedChart>
-          ) : mode === 'ratios' ? (
-            <ComposedChart data={chartData} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#EFE7DC" />
-              <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#6e5543' }} interval="preserveStartEnd" />
-              <YAxis yAxisId="left" tick={{ fontSize: 10, fill: '#234E36' }} tickFormatter={v => `${v}%`} />
-              <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 10, fill: '#224B85' }} tickFormatter={v => `${v}%`} />
-              <Tooltip
-                content={({ active, payload }) => {
-                  if (!active || !payload?.length) return null;
-                  const p: TrendPoint = payload[0].payload;
-                  return (
-                    <div className="bg-white border border-[#D6BCA5] rounded-lg px-3 py-2 shadow-md text-xs space-y-1">
-                      <div className="font-bold text-[#3B281A]">{p.label}</div>
-                      <div className="text-[#234E36]">{t('Lợi nhuận / Doanh thu:', 'Profit / Revenue:')} <strong>{p.margin_pct}%</strong></div>
-                      <div className="text-[#224B85]">{t('Doanh thu / Chi phí:', 'Revenue / Cost:')} <strong>{p.rev_to_cost_pct}% ({(p.rev_to_cost_pct / 100).toFixed(2)}x)</strong></div>
-                      <div className="text-[11px] text-[#6e5543]">{t('Doanh thu:', 'Rev:')} {fmtVnd(p.rev)}</div>
-                    </div>
-                  );
-                }}
-              />
-              <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Line yAxisId="left" type="monotone" dataKey="margin_pct" name={t('Lợi nhuận / Doanh thu (%)', 'Profit / Revenue (%)')} stroke="#234E36" strokeWidth={2.5} dot={{ r: 3 }} />
-              <Line yAxisId="right" type="monotone" dataKey="rev_to_cost_pct" name={t('Doanh thu / Chi phí (%)', 'Revenue / Cost (%)')} stroke="#224B85" strokeWidth={2.5} dot={{ r: 3 }} />
-            </ComposedChart>
-          ) : (
-            <ComposedChart data={chartData} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#EFE7DC" />
-              <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#6e5543' }} interval="preserveStartEnd" />
-              <YAxis yAxisId="left" tick={{ fontSize: 10, fill: '#6e5543' }} />
-              <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 10, fill: '#8B5A2B' }} tickFormatter={v => `${Math.round(v / 1000)}k`} />
-              <Tooltip
-                content={({ active, payload }) => {
-                  if (!active || !payload?.length) return null;
-                  const p: TrendPoint = payload[0].payload;
-                  return (
-                    <div className="bg-white border border-[#D6BCA5] rounded-lg px-3 py-2 shadow-md text-xs space-y-1">
-                      <div className="font-bold text-[#3B281A]">{p.label}</div>
-                      <div className="text-[#224B85]">{t('Số lượng bán:', 'Units Sold:')} <strong>{fmtNum(p.qty)}</strong></div>
-                      <div className="text-[#8B5A2B]">{t('Giá bán bình quân:', 'Avg Selling Price:')} <strong>{fmtVnd(p.avg_price)}</strong></div>
-                      <div className="text-[11px] text-[#6e5543]">{t('Doanh thu:', 'Revenue:')} {fmtVnd(p.rev)}</div>
-                    </div>
-                  );
-                }}
-              />
-              <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Bar yAxisId="left" dataKey="qty" name={t('Số lượng bán (SP)', 'Units Sold')} fill="#7C5638" radius={[3, 3, 0, 0]} maxBarSize={28} />
-              <Line yAxisId="right" type="monotone" dataKey="avg_price" name={t('Giá bán bình quân (đ)', 'Avg Selling Price (VND)')} stroke="#C2410C" strokeWidth={2.5} dot={{ r: 3 }} />
-            </ComposedChart>
-          )}
-        </ResponsiveContainer>
+      {/* Row 2: Quick Presets + Tickable Metric Checkboxes */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[#F0E8DC] text-[11px]">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="inline-flex items-center gap-1 mr-1 pr-2 border-r border-[#E6DDD1]">
+            <button
+              type="button"
+              onClick={() => applyMetricPreset('finance')}
+              className="px-2 py-0.5 rounded bg-[#F8F4EC] hover:bg-[#EFE6D8] text-[#3B281A] font-semibold cursor-pointer"
+              title={t('Chọn nhanh Doanh thu + Chi phí + Lợi nhuận', 'Quick select Rev + COGS + Profit')}
+            >
+              {t('Tài chính', 'Finance')}
+            </button>
+            <button
+              type="button"
+              onClick={() => applyMetricPreset('volume')}
+              className="px-2 py-0.5 rounded bg-[#F8F4EC] hover:bg-[#EFE6D8] text-[#3B281A] font-semibold cursor-pointer"
+              title={t('Chọn nhanh Doanh thu + SL bán', 'Quick select Rev + Units')}
+            >
+              {t('DT & SL', 'Rev & Qty')}
+            </button>
+            <button
+              type="button"
+              onClick={() => applyMetricPreset('margin_price')}
+              className="px-2 py-0.5 rounded bg-[#F8F4EC] hover:bg-[#EFE6D8] text-[#3B281A] font-semibold cursor-pointer"
+              title={t('Chọn nhanh Lợi nhuận + Biên LN % + Giá TB', 'Quick select Profit + Margin % + Avg Price')}
+            >
+              {t('Biên & Giá', 'Margin & Price')}
+            </button>
+          </div>
+          {(['rev', 'cost', 'profit', 'qty', 'margin_pct', 'avg_price'] as MetricKey[]).map(mk => {
+            const meta = metricMeta[mk];
+            const checked = selectedMetrics[mk];
+            return (
+              <label
+                key={mk}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border cursor-pointer select-none transition-colors ${
+                  checked
+                    ? 'bg-[#FAF7F2] border-[#3B281A] text-[#3B281A] font-bold'
+                    : 'bg-white border-[#E6DDD1] text-[#8C7A6B] hover:bg-[#FAF7F2]'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={() => toggleMetric(mk)}
+                  className="accent-[#3B281A] w-3 h-3 cursor-pointer"
+                />
+                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: meta.color }} />
+                <span>{meta.label}</span>
+              </label>
+            );
+          })}
+        </div>
+
+        {/* Pie Slice Metric selector when in Pie Mode */}
+        {showPie && (
+          <div className="inline-flex items-center gap-1">
+            <span className="text-[#6e5543] font-semibold">{t('Tỷ trọng bánh:', 'Pie slice:')}</span>
+            {(['rev', 'cost', 'profit', 'qty'] as const).map(pk => (
+              <button
+                key={pk}
+                type="button"
+                onClick={() => setPieMetric(pk)}
+                className={`px-2 py-0.5 rounded-md font-semibold border cursor-pointer ${
+                  pieMetric === pk
+                    ? 'bg-[#224B85] text-white border-[#224B85]'
+                    : 'bg-white text-[#6e5543] border-[#E6DDD1] hover:bg-[#F8F4EC]'
+                }`}
+              >
+                {metricMeta[pk].label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
+
+      {/* Chart Area: Pie Chart when No Compare, Comparison Column/Composed Chart when Comparing */}
+      {showPie ? (
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center pt-1">
+          <div className="md:col-span-6 h-72 w-full">
+            {pieData.rows.length === 0 ? (
+              <div className="h-full flex items-center justify-center text-xs text-[#9c8675]">
+                {t('Chưa có dữ liệu dương để vẽ biểu đồ tròn.', 'No positive data to render pie chart.')}
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <defs>
+                    <filter id="perfPieShadow" x="-10%" y="-10%" width="120%" height="120%">
+                      <feDropShadow dx="0" dy="4" stdDeviation="4" floodColor="#3B281A" floodOpacity="0.16" />
+                    </filter>
+                  </defs>
+                  <Pie
+                    data={pieData.rows}
+                    dataKey="sliceVal"
+                    nameKey="name"
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={52}
+                    outerRadius={104}
+                    paddingAngle={2}
+                    filter="url(#perfPieShadow)"
+                    onMouseEnter={(_, idx) => setHoveredPieIdx(idx)}
+                    onMouseLeave={() => setHoveredPieIdx(null)}
+                  >
+                    {pieData.rows.map((entry, idx) => (
+                      <Cell
+                        key={entry.key}
+                        fill={entry.color}
+                        stroke="#FFFDF9"
+                        strokeWidth={hoveredPieIdx === idx ? 3 : 1.5}
+                        fillOpacity={hoveredPieIdx === null || hoveredPieIdx === idx ? 1 : 0.72}
+                      />
+                    ))}
+                  </Pie>
+                  <Tooltip
+                    content={({ active, payload }) => {
+                      if (!active || !payload?.length) return null;
+                      const r = payload[0].payload;
+                      return (
+                        <div className="bg-[#3B281A] text-white rounded-xl px-3 py-2 shadow-xl text-xs space-y-1">
+                          <div className="font-bold text-amber-200">{r.name} ({r.sharePct}%)</div>
+                          {selectedMetrics.rev && <div>{t('Doanh thu:', 'Rev:')} <strong className="font-mono">{fmtVnd(r.rev)}</strong></div>}
+                          {selectedMetrics.cost && <div>{t('Chi phí vốn:', 'COGS:')} <strong className="font-mono">{fmtVnd(r.cost)}</strong></div>}
+                          {selectedMetrics.profit && <div>{t('Lợi nhuận:', 'Profit:')} <strong className="font-mono text-emerald-300">{fmtVnd(r.profit)}</strong></div>}
+                          {selectedMetrics.qty && <div>{t('SL bán:', 'Qty:')} <strong className="font-mono">{fmtNum(r.qty)}</strong></div>}
+                          {selectedMetrics.margin_pct && <div>{t('Biên LN:', 'Margin:')} <strong className="font-mono">{r.margin_pct}%</strong></div>}
+                          {selectedMetrics.avg_price && <div>{t('Giá TB:', 'Avg Price:')} <strong className="font-mono">{fmtVnd(r.avg_price)}</strong></div>}
+                        </div>
+                      );
+                    }}
+                  />
+                </PieChart>
+              </ResponsiveContainer>
+            )}
+          </div>
+
+          {/* Right Legend Table */}
+          <div className="md:col-span-6 space-y-1.5 max-h-72 overflow-y-auto pr-1">
+            <div className="text-[11px] font-bold text-[#6e5543] pb-1 border-b border-[#EFE6D8] flex justify-between">
+              <span>{t('Tổng', 'Total')} ({metricMeta[pieMetric].label})</span>
+              <span className="font-mono text-[#3B281A]">{metricMeta[pieMetric].fmt(pieData.total)}</span>
+            </div>
+            {pieData.rows.map((r, idx) => (
+              <div
+                key={r.key}
+                onMouseEnter={() => setHoveredPieIdx(idx)}
+                onMouseLeave={() => setHoveredPieIdx(null)}
+                className={`flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-xs transition-colors ${
+                  hoveredPieIdx === idx ? 'bg-[#F8F4EC]' : ''
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ backgroundColor: r.color }} />
+                  <span className="font-semibold text-[#3B281A] truncate">{r.name}</span>
+                </div>
+                <div className="text-right shrink-0 font-mono tabular-nums">
+                  <span className="font-bold text-[#3B281A]">{pieMetric === 'qty' ? fmtNum(r.sliceVal) : fmtCompactVnd(r.sliceVal)}</span>
+                  <span className="ml-1.5 text-[10.5px] font-bold text-[#224B85]">({r.sharePct}%)</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className="h-72 w-full pt-1">
+          <ResponsiveContainer width="100%" height="100%">
+            <ComposedChart data={rawDimRows} margin={{ top: 8, right: 16, left: 4, bottom: 8 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#EFE7DC" vertical={false} />
+              <XAxis
+                dataKey="name"
+                tick={{ fontSize: 10, fill: '#6e5543' }}
+                interval={0}
+                tickFormatter={(v) => String(v || '').length > 14 ? `${String(v).slice(0, 13)}…` : String(v)}
+              />
+              {hasMoneyAxis && (
+                <YAxis
+                  yAxisId="money"
+                  tick={{ fontSize: 10, fill: '#6e5543' }}
+                  tickFormatter={(v) => fmtCompactVnd(Number(v) || 0)}
+                  width={56}
+                />
+              )}
+              {hasSecondaryAxis && (
+                <YAxis
+                  yAxisId="secondary"
+                  orientation={hasMoneyAxis ? 'right' : 'left'}
+                  tick={{ fontSize: 10, fill: '#6B4E71' }}
+                  tickFormatter={(v) =>
+                    selectedMetrics.margin_pct && !selectedMetrics.qty && !selectedMetrics.avg_price
+                      ? `${v}%`
+                      : fmtCompactVnd(Number(v) || 0)
+                  }
+                  width={52}
+                />
+              )}
+              <Tooltip
+                content={({ active, payload }) => {
+                  if (!active || !payload?.length) return null;
+                  const r: BreakdownRow = payload[0].payload;
+                  return (
+                    <div className="bg-white border border-[#D6BCA5] rounded-xl px-3 py-2 shadow-lg text-xs space-y-1">
+                      <div className="font-bold text-[#3B281A]">{r.name}</div>
+                      {activeMetricKeys.map(mk => {
+                        const m = metricMeta[mk];
+                        const curV = Number(r[mk]) || 0;
+                        const prevKey = `prev_${mk}` as keyof BreakdownRow;
+                        const prevV = Number(r[prevKey]) || 0;
+                        return (
+                          <div key={mk} className="flex items-center justify-between gap-3">
+                            <span style={{ color: m.color }} className="font-semibold">{m.label}:</span>
+                            <span className="font-mono tabular-nums">
+                              <strong>{m.fmt(curV)}</strong>
+                              <span className="text-[#8C7A6B] ml-1.5">({t('trước:', 'prev:')} {m.fmt(prevV)})</span>
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                }}
+              />
+              <Legend wrapperStyle={{ fontSize: 11 }} />
+              {selectedMetrics.rev && (
+                <Bar yAxisId="money" dataKey="prev_rev" name={`${t('DT', 'Rev')} (${comparePeriod})`} fill={metricMeta.rev.prevColor} radius={[3, 3, 0, 0]} maxBarSize={22} />
+              )}
+              {selectedMetrics.rev && (
+                <Bar yAxisId="money" dataKey="rev" name={`${t('DT', 'Rev')} (${activePeriod})`} fill={metricMeta.rev.color} radius={[3, 3, 0, 0]} maxBarSize={22} />
+              )}
+              {selectedMetrics.cost && (
+                <Bar yAxisId="money" dataKey="prev_cost" name={`${t('Chi phí', 'COGS')} (${comparePeriod})`} fill={metricMeta.cost.prevColor} radius={[3, 3, 0, 0]} maxBarSize={22} />
+              )}
+              {selectedMetrics.cost && (
+                <Bar yAxisId="money" dataKey="cost" name={`${t('Chi phí', 'COGS')} (${activePeriod})`} fill={metricMeta.cost.color} radius={[3, 3, 0, 0]} maxBarSize={22} />
+              )}
+              {selectedMetrics.profit && (
+                <Bar yAxisId="money" dataKey="prev_profit" name={`${t('LN', 'Profit')} (${comparePeriod})`} fill={metricMeta.profit.prevColor} radius={[3, 3, 0, 0]} maxBarSize={22} />
+              )}
+              {selectedMetrics.profit && (
+                <Bar yAxisId="money" dataKey="profit" name={`${t('LN', 'Profit')} (${activePeriod})`} fill={metricMeta.profit.color} radius={[3, 3, 0, 0]} maxBarSize={22} />
+              )}
+              {selectedMetrics.qty && (
+                <Line yAxisId="secondary" type="monotone" dataKey="prev_qty" name={`${t('SL', 'Qty')} (${comparePeriod})`} stroke={metricMeta.qty.prevColor} strokeDasharray="4 4" strokeWidth={2} dot={{ r: 2.5 }} />
+              )}
+              {selectedMetrics.qty && (
+                <Line yAxisId="secondary" type="monotone" dataKey="qty" name={`${t('SL', 'Qty')} (${activePeriod})`} stroke={metricMeta.qty.color} strokeWidth={2.5} dot={{ r: 3 }} />
+              )}
+              {selectedMetrics.margin_pct && (
+                <Line yAxisId="secondary" type="monotone" dataKey="prev_margin_pct" name={`${t('Biên LN%', 'Margin%')} (${comparePeriod})`} stroke={metricMeta.margin_pct.prevColor} strokeDasharray="4 4" strokeWidth={2} dot={{ r: 2.5 }} />
+              )}
+              {selectedMetrics.margin_pct && (
+                <Line yAxisId="secondary" type="monotone" dataKey="margin_pct" name={`${t('Biên LN%', 'Margin%')} (${activePeriod})`} stroke={metricMeta.margin_pct.color} strokeWidth={2.5} dot={{ r: 3 }} />
+              )}
+              {selectedMetrics.avg_price && (
+                <Line yAxisId="secondary" type="monotone" dataKey="prev_avg_price" name={`${t('Giá TB', 'Avg Price')} (${comparePeriod})`} stroke={metricMeta.avg_price.prevColor} strokeDasharray="4 4" strokeWidth={2} dot={{ r: 2.5 }} />
+              )}
+              {selectedMetrics.avg_price && (
+                <Line yAxisId="secondary" type="monotone" dataKey="avg_price" name={`${t('Giá TB', 'Avg Price')} (${activePeriod})`} stroke={metricMeta.avg_price.color} strokeWidth={2.5} dot={{ r: 3 }} />
+              )}
+            </ComposedChart>
+          </ResponsiveContainer>
+        </div>
+      )}
     </div>
   );
 }

@@ -85,7 +85,10 @@ export const CI_FIELDS = [
   'ci_demographics', 'ci_occupation', 'ci_buying_behavior', 'ci_space_function', 'ci_product_review',
   'journey_outcome', 'friction_tags_json', 'acquisition_channel', 'housing_type',
   'customer_segment', 'decision_driver', 'sentiment_score', 'upsell_potential',
-  'sales_followup_status', 'sales_followup_note', 'recorded_by', 'source',
+  'sales_followup_status', 'sales_followup_note',
+  'customer_gender', 'customer_age_group', 'customer_nationality', 'purchase_frequency',
+  'budget_tier', 'interior_style', 'competitor_considered', 'post_purchase_feedback_json',
+  'recorded_by', 'source',
 ];
 
 export function normalizeInvoiceBarcode(raw) {
@@ -355,6 +358,17 @@ export async function upsertCustomerInsight(invoiceNoRaw, body, actorName = '', 
     upsell_potential: body.upsell_potential ?? existing?.upsell_potential ?? '',
     sales_followup_status: body.sales_followup_status ?? existing?.sales_followup_status ?? '',
     sales_followup_note: body.sales_followup_note ?? existing?.sales_followup_note ?? '',
+    customer_gender: String(body.customer_gender ?? existing?.customer_gender ?? '').trim(),
+    customer_age_group: String(body.customer_age_group ?? existing?.customer_age_group ?? '').trim(),
+    customer_nationality: String(body.customer_nationality ?? existing?.customer_nationality ?? '').trim(),
+    purchase_frequency: String(body.purchase_frequency ?? existing?.purchase_frequency ?? '').trim(),
+    budget_tier: String(body.budget_tier ?? existing?.budget_tier ?? '').trim(),
+    interior_style: String(body.interior_style ?? existing?.interior_style ?? '').trim(),
+    competitor_considered: String(body.competitor_considered ?? existing?.competitor_considered ?? '').trim(),
+    post_purchase_feedback_json:
+      body.post_purchase_feedback && typeof body.post_purchase_feedback === 'object'
+        ? JSON.stringify(body.post_purchase_feedback)
+        : String(body.post_purchase_feedback_json ?? existing?.post_purchase_feedback_json ?? ''),
     recorded_by: String(body.recorded_by || actorName || existing?.recorded_by || '').trim(),
     source: String(body.source || existing?.source || defaultSource || 'manual').trim(),
   };
@@ -420,8 +434,13 @@ async function buildHydratedInsightsDataset() {
     const ho = handoverMap.get(r.invoice_no);
     const items = ord ? (orderItemsMap.get(ord.id) || []) : [];
     const frictionTags = parseTagsJson(r.friction_tags_json);
+    let postPurchaseFeedback = {};
+    try {
+      const parsed = JSON.parse(r.post_purchase_feedback_json || '{}');
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) postPurchaseFeedback = parsed;
+    } catch { postPurchaseFeedback = {}; }
     const hasContent = Boolean(
-      r.w_why || r.w_how || r.ci_demographics || r.ci_occupation || r.ci_buying_behavior || r.ci_space_function || r.ci_product_review
+      r.w_why || r.w_how || r.ci_demographics || r.ci_occupation || r.ci_buying_behavior || r.ci_space_function || r.ci_product_review || Object.keys(postPurchaseFeedback).length > 0
     );
     const effectiveDate = r.journey_date || ord?.delivery_date || ho?.handover_date || pos?.sales_day || '';
     const salesMonth = effectiveDate ? effectiveDate.slice(0, 7) : (pos?.sales_month || '');
@@ -431,6 +450,7 @@ async function buildHydratedInsightsDataset() {
       sales_month: salesMonth,
       has_content: hasContent,
       friction_tags: frictionTags,
+      post_purchase_feedback: postPurchaseFeedback,
       customer_name: ord?.customer_name || '',
       customer_phone: ord?.customer_phone || '',
       order_address: ord?.address || r.w_where || '',
@@ -493,6 +513,51 @@ async function buildHydratedInsightsDataset() {
     .filter(x => x.count > 0)
     .sort((a, b) => b.count - a.count);
 
+  // Post-purchase quick feedback scorecard by team (Product / Sales / Marketing)
+  const FB_TEAMS = {
+    product: ['product_quality', 'design_color_match', 'value_for_money', 'packaging_guide'],
+    sales: ['sales_consulting', 'sales_attitude', 'delivery_communication'],
+    marketing: ['store_visual_online', 'delivery_install_exp'],
+  };
+  const fbTeamStats = {
+    responses: 0,
+    recommend_yes: 0,
+    recommend_total: 0,
+    product: { satisfied: 0, neutral: 0, unsatisfied: 0 },
+    sales: { satisfied: 0, neutral: 0, unsatisfied: 0 },
+    marketing: { satisfied: 0, neutral: 0, unsatisfied: 0 },
+  };
+  for (const item of enriched) {
+    const fb = item.post_purchase_feedback || {};
+    const keys = Object.keys(fb).filter(k => fb[k]);
+    if (keys.length === 0) continue;
+    fbTeamStats.responses += 1;
+    if (fb.willing_to_recommend) {
+      fbTeamStats.recommend_total += 1;
+      if (fb.willing_to_recommend === 'yes') fbTeamStats.recommend_yes += 1;
+    }
+    for (const [teamKey, qKeys] of Object.entries(FB_TEAMS)) {
+      for (const qk of qKeys) {
+        const v = fb[qk];
+        if (v === 'satisfied') fbTeamStats[teamKey].satisfied += 1;
+        else if (v === 'neutral') fbTeamStats[teamKey].neutral += 1;
+        else if (v === 'unsatisfied') fbTeamStats[teamKey].unsatisfied += 1;
+      }
+    }
+  }
+  const calcSatPct = (bucket) => {
+    const tot = bucket.satisfied + bucket.neutral + bucket.unsatisfied;
+    return tot > 0 ? Math.round((bucket.satisfied / tot) * 100) : null;
+  };
+  const feedback_summary = {
+    responses: fbTeamStats.responses,
+    recommend_pct: fbTeamStats.recommend_total > 0 ? Math.round((fbTeamStats.recommend_yes / fbTeamStats.recommend_total) * 100) : null,
+    product_pct: calcSatPct(fbTeamStats.product),
+    sales_pct: calcSatPct(fbTeamStats.sales),
+    marketing_pct: calcSatPct(fbTeamStats.marketing),
+    counts: fbTeamStats,
+  };
+
   const payload = {
     stats: {
       total_tracked: enriched.length,
@@ -511,6 +576,9 @@ async function buildHydratedInsightsDataset() {
     by_housing: countBy(filled, x => x.housing_type),
     by_driver: countBy(filled, x => x.decision_driver),
     by_segment: countBy(filled, x => x.customer_segment),
+    by_gender: countBy(filled, x => x.customer_gender),
+    by_age_group: countBy(filled, x => x.customer_age_group),
+    feedback_summary,
     friction_pareto,
     friction_catalog: FRICTION_CATALOG,
     items: enriched,
@@ -1183,6 +1251,7 @@ salesRouter.get('/api/sales/staff-performance', requirePerm('sales', 'view'), wr
       upt: st.sales_slips > 0 ? Number((st.items / st.sales_slips).toFixed(2)) : 0,
       kpi_target_excl: kpiTarget,
       kpi_achievement_pct: kpiTarget > 0 ? Number(((st.net_sales_excl / kpiTarget) * 100).toFixed(1)) : null,
+      discount_rate_pct: st.net_sales_excl > 0 ? Number(((st.total_discount_excl / st.net_sales_excl) * 100).toFixed(2)) : 0,
       discount_count: st.discount_slips.length,
     };
   }).sort((a, b) => b.net_sales_excl - a.net_sales_excl);
@@ -1197,10 +1266,183 @@ salesRouter.get('/api/sales/staff-performance', requirePerm('sales', 'view'), wr
       net_sales_excl: Math.round(totalRevExcl),
       net_sales_incl: Math.round(totalRevIncl),
       total_discount_excl: Math.round(totalDiscountExcl),
+      overall_discount_rate_pct: totalRevExcl > 0 ? Number(((totalDiscountExcl / totalRevExcl) * 100).toFixed(2)) : 0,
       total_kpi_target_excl: Math.round(totalKpiTarget),
       overall_kpi_pct: totalKpiTarget > 0 ? Number(((totalRevExcl / totalKpiTarget) * 100).toFixed(1)) : null,
     },
     staff,
+  });
+}));
+
+// Staff drill-down: all orders + revenue breakdown by Category & Traffic/Manufacture for 1 or multiple staff
+salesRouter.get('/api/sales/staff-performance/details', requirePerm('sales', 'view'), wrap(async (req, res) => {
+  const reqMonth = String(req.query.month || '').trim();
+  const storeFilter = String(req.query.store || 'ALL').trim().toUpperCase();
+  const staffParam = String(req.query.staff || '').trim();
+  const staffList = staffParam ? staffParam.split('||').map(s => s.trim()).filter(Boolean) : [];
+
+  const clauses = [`div_type IN ('Sales', 'Return')`];
+  const args = [];
+  if (reqMonth && reqMonth !== 'ALL') {
+    clauses.push('sales_month = ?');
+    args.push(reqMonth);
+  }
+  if (storeFilter === '1001') clauses.push(`pos_terminal IN ('20', '020')`);
+  else if (storeFilter === '3001') clauses.push(`COALESCE(pos_terminal, '') NOT IN ('20', '020')`);
+
+  const [allReceipts, products] = await Promise.all([
+    dbAll(`
+      SELECT slip_no, store_code, pos_terminal, sales_month, sales_date, hour,
+             div_type, items, net_sales_incl, disc_on_total, disc_pct, sales_staff
+      FROM pos_receipts
+      WHERE ${clauses.join(' AND ')}
+      ORDER BY sales_date DESC, slip_no DESC
+    `, args),
+    dbAll(`SELECT barcode, name_vn, name_en, category, product_type, retail_price FROM products`),
+  ]);
+
+  const staffSet = new Set(staffList);
+  const matchedReceipts = staffSet.size > 0
+    ? allReceipts.filter(r => staffSet.has(String(r.sales_staff || '').trim() || 'Chưa rõ NV'))
+    : allReceipts;
+
+  const slipNos = matchedReceipts.map(r => r.slip_no);
+  const [posSlips, metaRows] = slipNos.length > 0
+    ? await Promise.all([
+        batchQueryByIds(`SELECT slip_no, items_json, items_summary, net_sales_excl_tax FROM pos_slips WHERE slip_no IN`, slipNos),
+        batchQueryByIds(`SELECT slip_no, channel, online_platform, sales_care_staff, note FROM order_meta_overrides WHERE slip_no IN`, slipNos),
+      ])
+    : [[], []];
+
+  const posSlipMap = new Map(posSlips.map(p => [String(p.slip_no).trim(), p]));
+  const metaMap = new Map(metaRows.map(m => [String(m.slip_no).trim(), m]));
+
+  // Product lookup maps (barcode + normalized name prefix)
+  const normKey = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const prodByBc = new Map();
+  const prodByName = [];
+  for (const p of products) {
+    prodByBc.set(String(p.barcode || '').trim(), p);
+    const nv = normKey(p.name_vn);
+    const ne = normKey(p.name_en);
+    if (nv) prodByName.push({ key: nv, prod: p });
+    if (ne && ne !== nv) prodByName.push({ key: ne, prod: p });
+  }
+  const resolveProd = (bc, rawName) => {
+    const cBc = String(bc || '').trim();
+    if (cBc && prodByBc.has(cBc)) return prodByBc.get(cBc);
+    const nk = normKey(rawName);
+    if (!nk || nk.length < 4) return null;
+    const hit = prodByName.find(e => e.key === nk || e.key.startsWith(nk) || nk.startsWith(e.key));
+    return hit ? hit.prod : null;
+  };
+
+  const VAT = 1.08;
+  const catAgg = new Map();
+  const typeAgg = new Map();
+  const addAgg = (map, key, revExcl, qty) => {
+    const k = String(key || '').trim() || 'Chưa phân loại';
+    const cur = map.get(k) || { name: k, rev_excl: 0, qty: 0 };
+    cur.rev_excl += revExcl;
+    cur.qty += qty;
+    map.set(k, cur);
+  };
+
+  const slips = matchedReceipts.map(r => {
+    const slipNo = String(r.slip_no).trim();
+    const revIncl = Number(r.net_sales_incl) || 0;
+    const revExcl = Math.round(revIncl / VAT);
+    const discIncl = Math.abs(Number(r.disc_on_total) || 0);
+    const discExcl = Math.round(discIncl / VAT);
+    const ps = posSlipMap.get(slipNo);
+    const meta = metaMap.get(slipNo);
+
+    // Attribute slip revenue across its SKU items
+    let parsedItems = [];
+    if (ps?.items_json) {
+      try {
+        const arr = JSON.parse(ps.items_json);
+        if (Array.isArray(arr)) parsedItems = arr;
+      } catch { parsedItems = []; }
+    }
+    if (parsedItems.length === 0 && ps?.items_summary) {
+      const parts = String(ps.items_summary).split(/(?<=\(x-?\d+(?:\.\d+)?\)),\s*/);
+      for (const part of parts) {
+        const m = /^(.*?)\s*\(x(-?\d+(?:\.\d+)?)\)\s*$/i.exec(part.trim());
+        if (m) {
+          parsedItems.push({ product_name: m[1].trim(), qty: Number(m[2]) || 1, net_sales: 0 });
+        }
+      }
+    }
+
+    if (parsedItems.length > 0 && revExcl !== 0) {
+      const weighted = parsedItems.map(it => {
+        const prod = resolveProd(it.barcode, it.product_name || it.name);
+        const qty = Number(it.qty) || 1;
+        const rawAmt = Number(it.net_sales ?? it.net_amt ?? it.amount ?? 0) || (Math.abs(qty) * (Number(prod?.retail_price) || 1));
+        const cat = prod?.category || 'Chưa phân loại';
+        const ptRaw = prod?.product_type || '';
+        const ptype = ptRaw === 'Hàng sản xuất' ? 'Manufacture (benom)' : (ptRaw || 'Chưa phân loại');
+        return { cat, ptype, qty, weight: Math.max(0.01, Math.abs(rawAmt)) };
+      });
+      const sumW = weighted.reduce((s, x) => s + x.weight, 0) || 1;
+      for (const w of weighted) {
+        const shareRev = (revExcl * w.weight) / sumW;
+        addAgg(catAgg, w.cat, shareRev, w.qty);
+        addAgg(typeAgg, w.ptype, shareRev, w.qty);
+      }
+    } else if (revExcl !== 0) {
+      addAgg(catAgg, 'Chưa có SKU detail', revExcl, Number(r.items) || 0);
+      addAgg(typeAgg, 'Chưa phân loại', revExcl, Number(r.items) || 0);
+    }
+
+    return {
+      slip_no: slipNo,
+      store_code: (String(r.pos_terminal || '').trim() === '20' || String(r.pos_terminal || '').trim() === '020') ? '1001' : (r.store_code || '3001'),
+      pos_terminal: r.pos_terminal,
+      sales_date: r.sales_date,
+      hour: r.hour,
+      div_type: r.div_type,
+      sales_staff: String(r.sales_staff || '').trim() || 'Chưa rõ NV',
+      items: Number(r.items) || 0,
+      net_sales_excl: revExcl,
+      net_sales_incl: Math.round(revIncl),
+      disc_on_total_excl: discExcl,
+      disc_pct: revExcl > 0 && discExcl > 0 ? Number(((discExcl / revExcl) * 100).toFixed(2)) : (Number(r.disc_pct) || 0),
+      channel: meta?.channel || 'Offline',
+      online_platform: meta?.online_platform || '',
+      items_summary: ps?.items_summary || '',
+    };
+  });
+
+  const finalize = (map) => {
+    const arr = Array.from(map.values())
+      .map(x => ({ name: x.name, rev_excl: Math.round(x.rev_excl), qty: Math.round(x.qty) }))
+      .filter(x => x.rev_excl > 0)
+      .sort((a, b) => b.rev_excl - a.rev_excl);
+    const total = arr.reduce((s, x) => s + x.rev_excl, 0);
+    return arr.map(x => ({
+      ...x,
+      share_pct: total > 0 ? Number(((x.rev_excl / total) * 100).toFixed(1)) : 0,
+    }));
+  };
+
+  const totalRevExcl = slips.reduce((s, r) => s + r.net_sales_excl, 0);
+  const totalDiscExcl = slips.reduce((s, r) => s + r.disc_on_total_excl, 0);
+
+  res.json({
+    staff: staffList,
+    month: reqMonth || 'ALL',
+    store: storeFilter,
+    totals: {
+      slips: slips.filter(s => s.div_type === 'Sales').length,
+      net_sales_excl: Math.round(totalRevExcl),
+      total_discount_excl: Math.round(totalDiscExcl),
+      discount_rate_pct: totalRevExcl > 0 ? Number(((totalDiscExcl / totalRevExcl) * 100).toFixed(2)) : 0,
+    },
+    by_category: finalize(catAgg),
+    by_product_type: finalize(typeAgg),
+    slips,
   });
 }));
 

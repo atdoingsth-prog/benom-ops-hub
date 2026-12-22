@@ -746,6 +746,14 @@ const SCHEMA_STATEMENTS = [
     upsell_potential TEXT DEFAULT '',
     sales_followup_status TEXT DEFAULT 'pending',
     sales_followup_note TEXT DEFAULT '',
+    customer_gender TEXT DEFAULT '',
+    customer_age_group TEXT DEFAULT '',
+    customer_nationality TEXT DEFAULT '',
+    purchase_frequency TEXT DEFAULT '',
+    budget_tier TEXT DEFAULT '',
+    interior_style TEXT DEFAULT '',
+    competitor_considered TEXT DEFAULT '',
+    post_purchase_feedback_json TEXT DEFAULT '',
     recorded_by TEXT DEFAULT '',
     source TEXT DEFAULT 'manual',
     updated_at TEXT DEFAULT (datetime('now', '+7 hours'))
@@ -1102,7 +1110,7 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_sbt_month ON sales_bonus_transparency(sales_month)`,
 ];
 
-const SCHEMA_VERSION = '2026-12-22-v27';
+const SCHEMA_VERSION = '2026-12-22-v28';
 
 // Shared Unicode-safe predicate for upholstered sofa line (Sofa + Ghế Bành) — max 2 stacking layers
 export function isSofaProduct(name) {
@@ -1209,6 +1217,14 @@ export async function initDb() {
     `ALTER TABLE warehouse_slip_items ADD COLUMN wh_cartons_actual REAL`,
     `ALTER TABLE warehouse_slip_items ADD COLUMN part_counts_json TEXT DEFAULT ''`,
     `ALTER TABLE order_meta_overrides ADD COLUMN order_type_override TEXT DEFAULT ''`,
+    `ALTER TABLE customer_insights ADD COLUMN customer_gender TEXT DEFAULT ''`,
+    `ALTER TABLE customer_insights ADD COLUMN customer_age_group TEXT DEFAULT ''`,
+    `ALTER TABLE customer_insights ADD COLUMN customer_nationality TEXT DEFAULT ''`,
+    `ALTER TABLE customer_insights ADD COLUMN purchase_frequency TEXT DEFAULT ''`,
+    `ALTER TABLE customer_insights ADD COLUMN budget_tier TEXT DEFAULT ''`,
+    `ALTER TABLE customer_insights ADD COLUMN interior_style TEXT DEFAULT ''`,
+    `ALTER TABLE customer_insights ADD COLUMN competitor_considered TEXT DEFAULT ''`,
+    `ALTER TABLE customer_insights ADD COLUMN post_purchase_feedback_json TEXT DEFAULT ''`,
     `ALTER TABLE products ADD COLUMN product_id TEXT DEFAULT ''`,
     `ALTER TABLE products ADD COLUMN image_url TEXT DEFAULT ''`,
     `ALTER TABLE products ADD COLUMN barcode_owner TEXT DEFAULT ''`,

@@ -8,9 +8,11 @@ import { apiDownload, apiGet, AuthUser, canDo, fmtNum, fmtVnd, NavIntent } from 
 import { useI18n } from '../i18n';
 import type { PieDatum } from './SalesOverviewPieChart';
 import type { SlipDrillQuery } from './SalesOverviewSlipsModal';
+import type { KpiBarMetricKey } from './SalesOverviewKpiBarModal';
 
 const SalesOverviewPieChart = lazy(() => import('./SalesOverviewPieChart'));
 const SalesOverviewSlipsModal = lazy(() => import('./SalesOverviewSlipsModal'));
+const SalesOverviewKpiBarModal = lazy(() => import('./SalesOverviewKpiBarModal'));
 const SlipDetailModal = lazy(() => import('./SlipDetailModal'));
 const AllTransactionsOrdersPanel = lazy(() => import('./AllTransactionsOrdersPanel'));
 
@@ -78,6 +80,62 @@ function ChartFallback() {
   return <div className="h-[240px] flex items-center justify-center text-xs text-[#8C7A6B]">...</div>;
 }
 
+function MiniBarSparkline({
+  points,
+  activePeriod,
+  comparePeriod,
+  barColor,
+  mutedColor,
+  formatVal,
+}: {
+  points: Array<{ period: string; value: number }>;
+  activePeriod: string;
+  comparePeriod: string;
+  barColor: string;
+  mutedColor: string;
+  formatVal: (v: number) => string;
+}) {
+  const byPeriod = new Map(points.map(p => [p.period, p]));
+  const slice: Array<{ period: string; value: number; isActive: boolean }> = [];
+  if (comparePeriod && comparePeriod !== activePeriod && byPeriod.has(comparePeriod)) {
+    const cp = byPeriod.get(comparePeriod)!;
+    slice.push({ period: cp.period, value: cp.value, isActive: false });
+  }
+  if (activePeriod && byPeriod.has(activePeriod)) {
+    const ap = byPeriod.get(activePeriod)!;
+    slice.push({ period: ap.period, value: ap.value, isActive: true });
+  }
+  if (!slice.length) return null;
+  const maxVal = Math.max(0.0001, ...slice.map(p => p.value));
+  return (
+    <div className="mt-2.5 pt-2 border-t border-[#F0E8DC] flex items-end gap-2 h-11">
+      {slice.map((p) => {
+        const pctH = Math.max(18, Math.round((p.value / maxVal) * 100));
+        return (
+          <div
+            key={p.period}
+            title={`${p.period}: ${formatVal(p.value)}`}
+            className="flex-1 h-full flex flex-col justify-end items-center gap-0.5"
+          >
+            <div className="w-full flex-1 flex items-end">
+              <div
+                className="w-full rounded-t-[4px] transition-all"
+                style={{
+                  height: `${pctH}%`,
+                  backgroundColor: p.isActive ? barColor : mutedColor,
+                }}
+              />
+            </div>
+            <span className={`text-[9px] font-mono leading-none ${p.isActive ? 'font-bold text-[#3B281A]' : 'text-[#8C7A6B]'}`}>
+              {p.period}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function SalesCustomerOverviewPanel({
   user, onToast, onNavigate, syncTimeframe, onTimeframeChange, onJumpToMargin,
 }: Props) {
@@ -96,6 +154,7 @@ export default function SalesCustomerOverviewPanel({
   const [dowMetric, setDowMetric] = useState<'revenue' | 'slips'>('revenue');
   const [catMetric, setCatMetric] = useState<'revenue' | 'customers'>('revenue');
   const [activeCard, setActiveCard] = useState<ModalCardKey | null>(null);
+  const [activeKpiChart, setActiveKpiChart] = useState<KpiBarMetricKey | null>(null);
   const [activeInsightIdx, setActiveInsightIdx] = useState<number | null>(null);
   const [showReconcile, setShowReconcile] = useState(false);
   const [showAllStaff, setShowAllStaff] = useState(false);
@@ -503,93 +562,168 @@ export default function SalesCustomerOverviewPanel({
 
       {k && (
         <>
-          {/* 6 Executive KPI Cards */}
-          <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
-            <button
-              type="button"
-              onClick={() => openSlips('all', '', t('Tất cả Hóa đơn bán', 'All Sales Slips'))}
+          {/* 5 Non-Redundant Executive KPI Cards with Mini Bar Charts (Click to open full Bar Chart) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            {/* 1. Bills / Slips */}
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => setActiveKpiChart('slips')}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setActiveKpiChart('slips'); }}
               className="text-left bg-[#FFFDF9] border border-[#E6DAC8] hover:border-[#224B85] rounded-xl p-3.5 shadow-sm transition-colors cursor-pointer"
             >
               <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
-                <span className="flex items-center gap-1" title={t('Số phiếu thu POS (Sales slip) — mỗi bill thanh toán tại quầy/online', 'POS Sales receipts count — each checkout bill')}>
-                  {t('Bill / GD (Slips)', 'Bills / Slips')} <ArrowUpRight className="w-3 h-3 text-[#224B85]" />
+                <span className="flex items-center gap-1" title={t('Nhấp để xem biểu đồ cột xu hướng', 'Click to view column trend chart')}>
+                  {t('Bill / GD (Slips)', 'Bills / Slips')}
                 </span>
-                <Users className="w-3.5 h-3.5 text-[#224B85]" />
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); openSlips('all', '', t('Tất cả Hóa đơn bán', 'All Sales Slips')); }}
+                    className="px-1.5 py-0.5 rounded bg-blue-50 text-[#224B85] hover:bg-blue-100 text-[9.5px] font-bold inline-flex items-center gap-0.5 cursor-pointer"
+                    title={t('Mở danh sách hóa đơn', 'Open slips list')}
+                  >
+                    Bill <ArrowUpRight className="w-2.5 h-2.5" />
+                  </button>
+                  <Users className="w-3.5 h-3.5 text-[#224B85]" />
+                </div>
               </div>
-              <div className="text-xl font-extrabold text-[#3B281A] mt-1">{fmtNum(k.customers)}</div>
+              <div className="text-xl font-extrabold text-[#3B281A] mt-1 font-mono tabular-nums">{fmtNum(k.customers)}</div>
               <div className="flex items-center justify-between gap-1 mt-1">
                 <span className="text-[10px] text-[#7A6656]">{k.avg_orders_per_day}/{t('ngày', 'day')}</span>
                 <DeltaBadge val={k.delta?.customers_pct} />
               </div>
-            </button>
+              <MiniBarSparkline
+                points={(data?.trend || []).map((r: any) => ({ period: r.period, value: Number(r.customers) || 0 }))}
+                activePeriod={data?.period || ''}
+                comparePeriod={data?.compare_period || ''}
+                barColor="#224B85"
+                mutedColor="#C5D6EA"
+                formatVal={(v) => `${fmtNum(v)} ${t('bill', 'slips')}`}
+              />
+            </div>
 
-            <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-3.5 shadow-sm">
+            {/* 2. Net Sale (excl. Tax) */}
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => setActiveKpiChart('net_sale')}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setActiveKpiChart('net_sale'); }}
+              className="text-left bg-[#FFFDF9] border border-[#E6DAC8] hover:border-[#234E36] rounded-xl p-3.5 shadow-sm transition-colors cursor-pointer"
+            >
               <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
                 <span>{t('Net Sale (excl. Tax)', 'Net Sale (excl. Tax)')}</span>
                 <Receipt className="w-3.5 h-3.5 text-[#234E36]" />
               </div>
-              <div className="text-xl font-extrabold text-[#234E36] mt-1">{fmtCompactVnd(Math.round((k.net_sales_incl || 0) / 1.08))}</div>
+              <div className="text-xl font-extrabold text-[#234E36] mt-1 font-mono tabular-nums">{fmtCompactVnd(Math.round((k.net_sales_incl || 0) / 1.08))}</div>
               <div className="flex items-center justify-between gap-1 mt-1">
                 <span className="text-[10px] text-[#7A6656]">{fmtCompactVnd(Math.round((k.avg_rev_per_day || 0) / 1.08))}/{t('ngày', 'day')}</span>
                 <DeltaBadge val={k.delta?.net_sales_incl_pct} />
               </div>
+              <MiniBarSparkline
+                points={(data?.trend || []).map((r: any) => ({ period: r.period, value: Number(r.net_sales_excl ?? Math.round((r.net_sales_incl || 0) / 1.08)) || 0 }))}
+                activePeriod={data?.period || ''}
+                comparePeriod={data?.compare_period || ''}
+                barColor="#234E36"
+                mutedColor="#B9D7C5"
+                formatVal={(v) => fmtVnd(v)}
+              />
             </div>
 
-            <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-3.5 shadow-sm">
+            {/* 3. Items / Bill (UPT) */}
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => setActiveKpiChart('upt')}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setActiveKpiChart('upt'); }}
+              className="text-left bg-[#FFFDF9] border border-[#E6DAC8] hover:border-[#B57335] rounded-xl p-3.5 shadow-sm transition-colors cursor-pointer"
+            >
               <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
-                <span>{t('Items / Khách (UPT)', 'Items / Cust')}</span>
+                <span>{t('Items / Bill (UPT)', 'Items / Bill (UPT)')}</span>
                 <Package className="w-3.5 h-3.5 text-[#B57335]" />
               </div>
-              <div className="text-xl font-extrabold text-[#3B281A] mt-1">{k.upt}</div>
+              <div className="text-xl font-extrabold text-[#3B281A] mt-1 font-mono tabular-nums">{k.upt}</div>
               <div className="flex items-center justify-between gap-1 mt-1">
                 <span className="text-[10px] text-[#7A6656]">{fmtNum(k.net_items)} {t('SP', 'pcs')}</span>
                 <DeltaBadge val={k.delta?.upt_pct} />
               </div>
+              <MiniBarSparkline
+                points={(data?.trend || []).map((r: any) => ({ period: r.period, value: Number(r.upt) || 0 }))}
+                activePeriod={data?.period || ''}
+                comparePeriod={data?.compare_period || ''}
+                barColor="#B57335"
+                mutedColor="#EAD0B5"
+                formatVal={(v) => `${Number(v).toFixed(2)} SP/bill`}
+              />
             </div>
 
-            <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-3.5 shadow-sm">
+            {/* 4. DT / Bill (AOV excl.) — unified (removed duplicate ARPC) */}
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => setActiveKpiChart('aov')}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setActiveKpiChart('aov'); }}
+              className="text-left bg-[#FFFDF9] border border-[#E6DAC8] hover:border-[#6B4E71] rounded-xl p-3.5 shadow-sm transition-colors cursor-pointer"
+            >
               <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
                 <span>{t('DT / Bill (AOV excl.)', 'Rev / Bill (AOV excl.)')}</span>
                 <ShoppingBag className="w-3.5 h-3.5 text-[#6B4E71]" />
               </div>
-              <div className="text-xl font-extrabold text-[#224B85] mt-1">{fmtCompactVnd(Math.round((k.aov || 0) / 1.08))}</div>
+              <div className="text-xl font-extrabold text-[#224B85] mt-1 font-mono tabular-nums">{fmtCompactVnd(Math.round((k.aov || 0) / 1.08))}</div>
               <div className="flex items-center justify-between gap-1 mt-1">
-                <span className="text-[10px] text-[#7A6656]">
+                <span className="text-[10px] text-[#7A6656] font-mono tabular-nums">
                   {fmtVnd(Math.round((k.aov || 0) / 1.08))}
                 </span>
                 <DeltaBadge val={k.delta?.aov_pct} />
               </div>
+              <MiniBarSparkline
+                points={(data?.trend || []).map((r: any) => ({ period: r.period, value: Number(r.aov_excl ?? Math.round((r.aov || 0) / 1.08)) || 0 }))}
+                activePeriod={data?.period || ''}
+                comparePeriod={data?.compare_period || ''}
+                barColor="#6B4E71"
+                mutedColor="#D6C6DA"
+                formatVal={(v) => fmtVnd(v)}
+              />
             </div>
 
-            <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-3.5 shadow-sm">
-              <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
-                <span>{t('DT / Khách (ARPC excl.)', 'Rev / Cust (excl.)')}</span>
-                <BarChart3 className="w-3.5 h-3.5 text-[#234E36]" />
-              </div>
-              <div className="text-xl font-extrabold text-[#3B281A] mt-1">{fmtCompactVnd(Math.round((k.arpc || 0) / 1.08))}</div>
-              <div className="flex items-center justify-between gap-1 mt-1">
-                <span className="text-[10px] text-[#7A6656]">{fmtVnd(Math.round((k.arpc || 0) / 1.08))}</span>
-                <DeltaBadge val={k.delta?.arpc_pct} />
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => openSlips('void_return', '', t('Hóa đơn Hủy (Delete/Offset) & Trả hàng', 'Voided & Returned Slips'))}
+            {/* 5. Void / Return Rate */}
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => setActiveKpiChart('void_rate')}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setActiveKpiChart('void_rate'); }}
               className="text-left bg-[#FFFDF9] border border-[#E6DAC8] hover:border-rose-400 rounded-xl p-3.5 shadow-sm transition-colors cursor-pointer"
             >
               <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
-                <span className="flex items-center gap-1">{t('Hủy / Trả', 'Void / Ret')} <ArrowUpRight className="w-3 h-3 text-rose-600" /></span>
-                <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
+                <span>{t('Hủy / Trả', 'Void / Ret')}</span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); openSlips('void_return', '', t('Hóa đơn Hủy (Delete/Offset) & Trả hàng', 'Voided & Returned Slips')); }}
+                    className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 hover:bg-rose-100 text-[9.5px] font-bold inline-flex items-center gap-0.5 cursor-pointer"
+                    title={t('Mở danh sách hóa đơn hủy/trả', 'Open void/return slips')}
+                  >
+                    Bill <ArrowUpRight className="w-2.5 h-2.5" />
+                  </button>
+                  <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
+                </div>
               </div>
-              <div className="text-xl font-extrabold text-rose-700 mt-1">{k.delete_rate_slip_pct}%</div>
+              <div className="text-xl font-extrabold text-rose-700 mt-1 font-mono tabular-nums">{k.delete_rate_slip_pct}%</div>
               <div className="flex items-center justify-between gap-1 mt-1">
                 <span className="text-[10px] text-[#7A6656]">
                   {k.delete_slips} {t('hủy', 'void')} • {k.return_slips} {t('trả', 'ret')}
                 </span>
                 <DeltaBadge val={k.delta?.delete_rate_pp} unit="pp" invert />
               </div>
-            </button>
+              <MiniBarSparkline
+                points={(data?.trend || []).map((r: any) => ({ period: r.period, value: Number(r.delete_rate_slip_pct) || 0 }))}
+                activePeriod={data?.period || ''}
+                comparePeriod={data?.compare_period || ''}
+                barColor="#BE123C"
+                mutedColor="#F5C2CE"
+                formatVal={(v) => `${Number(v).toFixed(2)}%`}
+              />
+            </div>
           </div>
 
           {/* 4 Collapsed Executive Role Insight Boxes (Click to Pop-Up) */}
@@ -1050,6 +1184,30 @@ export default function SalesCustomerOverviewPanel({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Lazy-loaded KPI Bar Chart Modal */}
+      {activeKpiChart && (
+        <Suspense fallback={null}>
+          <SalesOverviewKpiBarModal
+            initialMetric={activeKpiChart}
+            trend={data?.trend || []}
+            activePeriod={data?.period || ''}
+            comparePeriod={data?.compare_period || ''}
+            granularity={granularity}
+            onSelectPeriod={(p) => setPeriod(p)}
+            onOpenSlips={(ft) =>
+              openSlips(
+                ft,
+                '',
+                ft === 'void_return'
+                  ? t('Hóa đơn Hủy (Delete/Offset) & Trả hàng', 'Voided & Returned Slips')
+                  : t('Tất cả Hóa đơn bán', 'All Sales Slips')
+              )
+            }
+            onClose={() => setActiveKpiChart(null)}
+          />
+        </Suspense>
       )}
 
       {/* Lazy-loaded POS Slips Drill-Down Modal */}

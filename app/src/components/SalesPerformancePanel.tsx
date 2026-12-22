@@ -2,7 +2,7 @@ import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, ArrowUpRight, BarChart3,
   Building2, ChevronDown, ChevronRight, ChevronUp, CreditCard, Download, Flame,
-  HelpCircle, Layers, Receipt, Search, ShoppingBag, TrendingUp, Users, Warehouse
+  HelpCircle, Layers, Receipt, Search, ShoppingBag, SlidersHorizontal, TrendingUp, Users, Warehouse, X
 } from 'lucide-react';
 import { apiDownload, apiGet, AuthUser, canDo, fmtNum, fmtVnd, NavIntent } from '../api';
 import { useI18n } from '../i18n';
@@ -12,7 +12,7 @@ const SalesPerformanceChart = lazy(() => import('./SalesPerformanceChart'));
 
 export type SalesPerfViewMode = 'all' | 'bestsellers' | 'slowmoving' | 'rising' | 'declining';
 type Granularity = 'week' | 'month' | 'quarter' | 'year';
-type GroupBy = 'barcode' | 'category' | 'supplier';
+type GroupBy = 'barcode' | 'category' | 'supplier' | 'family' | 'product_type';
 type SortKey =
   | 'name' | 'qty' | 'qty_delta_pct' | 'avg_price' | 'price_delta_pct' | 'promo_gap_pct'
   | 'cost' | 'cost_delta_pct' | 'rev' | 'rev_delta_pct' | 'profit' | 'profit_delta_pct'
@@ -92,7 +92,8 @@ export default function SalesPerformancePanel({
 
   const [sortKey, setSortKey] = useState<SortKey>(initialView === 'slowmoving' ? 'inv_cost_3001' : 'rev');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
-  const [showChart, setShowChart] = useState<boolean>(false);
+  const [showChart, setShowChart] = useState<boolean>(true);
+  const [showExtraFilters, setShowExtraFilters] = useState<boolean>(false);
   const [colPreset, setColPreset] = useState<'essential' | 'finance' | 'inventory' | 'all'>('essential');
   const [compactNum, setCompactNum] = useState<boolean>(true);
   const [visibleLimit, setVisibleLimit] = useState<number>(30);
@@ -201,6 +202,8 @@ export default function SalesPerformancePanel({
         compare,
         category: groupBy === 'category' ? rowKey : categoryFilter,
         supplier: groupBy === 'supplier' ? rowKey : supplierFilter,
+        family: groupBy === 'family' ? rowKey : familyFilter,
+        product_type: groupBy === 'product_type' ? rowKey : productTypeFilter,
       });
       if (period || data?.period) qs.set('period', period || data.period);
       const res: any = await apiGet(`/api/sales/performance?${qs.toString()}`, { cacheMs: 30000 });
@@ -215,6 +218,8 @@ export default function SalesPerformancePanel({
   const openFullBarcodeSlice = (rowKey: string) => {
     if (groupBy === 'category') setCategoryFilter(rowKey);
     if (groupBy === 'supplier') setSupplierFilter(rowKey);
+    if (groupBy === 'family') setFamilyFilter(rowKey);
+    if (groupBy === 'product_type') setProductTypeFilter(rowKey);
     setGroupBy('barcode');
     setExpandedKey(null);
     setVisibleLimit(50);
@@ -342,6 +347,8 @@ export default function SalesPerformancePanel({
         group_by: groupBy,
         category: categoryFilter,
         supplier: supplierFilter,
+        family: familyFilter,
+        product_type: productTypeFilter,
       });
       await apiDownload(`/api/sales/performance/export?${qs.toString()}`, `Benom_Sales_Margin_${granularity}_${period || 'current'}_${groupBy}.xlsx`);
       onToast(t('Đã xuất báo cáo Excel Phân tích Bán hàng & Lợi nhuận!', 'Exported Sales & Margin Excel report!'));
@@ -496,7 +503,7 @@ export default function SalesPerformancePanel({
                 ))}
             </select>
 
-            {/* Group By Dropdown */}
+            {/* Group By Dropdown (5 dimensions) */}
             <select
               aria-label={t('Nhóm theo', 'Group By')}
               value={groupBy}
@@ -506,46 +513,90 @@ export default function SalesPerformancePanel({
               <option value="barcode">{t('Nhóm: Barcode / SP', 'Group: Barcode / SKU')}</option>
               <option value="category">{t('Nhóm: Ngành hàng', 'Group: Category')}</option>
               <option value="supplier">{t('Nhóm: Nhà cung cấp', 'Group: Supplier')}</option>
+              <option value="family">{t('Nhóm: Family Product', 'Group: Family Product')}</option>
+              <option value="product_type">{t('Nhóm: Traffic / Manufacture', 'Group: Traffic / Manufacture')}</option>
             </select>
 
-            <select
-              aria-label="Category filter"
-              value={categoryFilter}
-              onChange={e => setCategoryFilter(e.target.value)}
-              className="px-2.5 py-1.5 rounded-lg border border-[#E6DDD1] text-xs bg-white text-[#3B281A] cursor-pointer"
-            >
-              <option value="ALL">{t('Tất cả Ngành hàng', 'All Categories')}</option>
-              {(data?.filters?.categories || []).filter((c: string) => c !== 'Chưa phân loại').map((c: string) => (
-                <option key={c} value={c}>{c}</option>
-              ))}
-            </select>
-
-            <select
-              aria-label="Supplier filter"
-              value={supplierFilter}
-              onChange={e => setSupplierFilter(e.target.value)}
-              className="px-2.5 py-1.5 rounded-lg border border-[#E6DDD1] text-xs bg-white text-[#3B281A] max-w-[180px] cursor-pointer"
-            >
-              <option value="ALL">{t('Tất cả NCC', 'All Suppliers')}</option>
-              {(data?.filters?.suppliers || []).map((s: string) => (
-                <option key={s} value={s}>{s}</option>
-              ))}
-            </select>
+            {/* Contextual 2nd Dropdown — dynamically matches selected Group By */}
+            {groupBy === 'family' ? (
+              <select
+                aria-label="Product Family filter"
+                value={familyFilter}
+                onChange={e => setFamilyFilter(e.target.value)}
+                className="px-2.5 py-1.5 rounded-lg border border-[#3B281A]/40 bg-[#FAF7F2] text-xs font-semibold text-[#3B281A] max-w-[220px] cursor-pointer"
+              >
+                <option value="ALL">{t('Tất cả Family Product', 'All Product Families')} ({(data?.filters?.families || []).length})</option>
+                {(data?.filters?.families || []).map((f: string) => (
+                  <option key={f} value={f}>{f}</option>
+                ))}
+              </select>
+            ) : groupBy === 'product_type' ? (
+              <select
+                aria-label="Product Type filter"
+                value={productTypeFilter}
+                onChange={e => setProductTypeFilter(e.target.value)}
+                className="px-2.5 py-1.5 rounded-lg border border-[#3B281A]/40 bg-[#FAF7F2] text-xs font-semibold text-[#3B281A] cursor-pointer"
+              >
+                <option value="ALL">{t('Tất cả Phân loại (Traffic / Manufacture)', 'All Types (Traffic / Manufacture)')}</option>
+                <option value="Traffic Builder">Traffic Builder</option>
+                <option value="Manufacture (benom)">Manufacture (benom)</option>
+              </select>
+            ) : groupBy === 'supplier' ? (
+              <select
+                aria-label="Supplier filter"
+                value={supplierFilter}
+                onChange={e => setSupplierFilter(e.target.value)}
+                className="px-2.5 py-1.5 rounded-lg border border-[#3B281A]/40 bg-[#FAF7F2] text-xs font-semibold text-[#3B281A] max-w-[220px] cursor-pointer"
+              >
+                <option value="ALL">{t('Tất cả NCC', 'All Suppliers')} ({(data?.filters?.suppliers || []).length})</option>
+                {(data?.filters?.suppliers || []).map((s: string) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+            ) : (
+              <select
+                aria-label="Category filter"
+                value={categoryFilter}
+                onChange={e => setCategoryFilter(e.target.value)}
+                className="px-2.5 py-1.5 rounded-lg border border-[#E6DDD1] text-xs font-semibold bg-white text-[#3B281A] max-w-[200px] cursor-pointer"
+              >
+                <option value="ALL">{t('Tất cả Ngành hàng', 'All Categories')}</option>
+                {(data?.filters?.categories || []).filter((c: string) => c !== 'Chưa phân loại').map((c: string) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowExtraFilters(s => !s)}
+              className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                showExtraFilters || categoryFilter !== 'ALL' || supplierFilter !== 'ALL' || familyFilter !== 'ALL' || productTypeFilter !== 'ALL'
+                  ? 'border-[#224B85] bg-blue-50 text-[#224B85]'
+                  : 'border-[#E6DDD1] bg-[#FAF7F2] hover:bg-[#EFE7DC] text-[#563C28]'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              {t('Lọc chéo', 'Cross-Filters')}
+            </button>
             <button
               type="button"
               onClick={() => setShowBcgGuide(s => !s)}
               className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-[#FAF7F2] hover:bg-[#EFE7DC] text-[#563C28] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
             >
               <HelpCircle className="w-3.5 h-3.5" />
-              {showBcgGuide ? t('Ẩn BCG', 'Hide BCG') : t('Giải thích BCG', 'BCG Guide')}
+              {showBcgGuide ? t('Ẩn BCG', 'Hide BCG') : t('BCG', 'BCG')}
             </button>
             <button
               type="button"
               onClick={() => setShowChart(s => !s)}
-              className="px-2.5 py-1.5 rounded-lg border border-[#E6DDD1] bg-[#FAF7F2] hover:bg-[#EFE7DC] text-xs font-semibold text-[#563C28] inline-flex items-center gap-1 cursor-pointer"
+              className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                showChart
+                  ? 'border-[#3B281A] bg-[#3B281A] text-white'
+                  : 'border-[#E6DDD1] bg-[#FAF7F2] hover:bg-[#EFE7DC] text-[#563C28]'
+              }`}
             >
               {showChart ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
               {t('Biểu đồ', 'Chart')}
@@ -564,7 +615,57 @@ export default function SalesPerformancePanel({
           </div>
         </div>
 
-        {/* Row 2: All Filters as Compact Dropdowns + Search */}
+        {/* Collapsible Cross-Filter Drawer (only opens on demand) */}
+        {showExtraFilters && (
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#EFE7DC] bg-[#FCF9F4] -mx-3 px-3 py-2">
+            <span className="text-[11px] font-bold text-[#6e5543]">{t('Lọc chéo nâng cao:', 'Cross-filters:')}</span>
+            <select
+              aria-label="Category cross-filter"
+              value={categoryFilter}
+              onChange={e => setCategoryFilter(e.target.value)}
+              className="px-2.5 py-1 rounded-lg border border-[#E6DDD1] text-xs bg-white text-[#3B281A] cursor-pointer"
+            >
+              <option value="ALL">{t('Tất cả Ngành hàng', 'All Categories')}</option>
+              {(data?.filters?.categories || []).filter((c: string) => c !== 'Chưa phân loại').map((c: string) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </select>
+            <select
+              aria-label="Supplier cross-filter"
+              value={supplierFilter}
+              onChange={e => setSupplierFilter(e.target.value)}
+              className="px-2.5 py-1 rounded-lg border border-[#E6DDD1] text-xs bg-white text-[#3B281A] max-w-[190px] cursor-pointer"
+            >
+              <option value="ALL">{t('Tất cả NCC', 'All Suppliers')}</option>
+              {(data?.filters?.suppliers || []).map((s: string) => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
+            <select
+              aria-label="Family cross-filter"
+              value={familyFilter}
+              onChange={e => setFamilyFilter(e.target.value)}
+              className="px-2.5 py-1 rounded-lg border border-[#E6DDD1] text-xs bg-white text-[#3B281A] max-w-[190px] cursor-pointer"
+            >
+              <option value="ALL">{t('Tất cả Family Product', 'All Product Families')}</option>
+              {(data?.filters?.families || []).map((f: string) => (
+                <option key={f} value={f}>{f}</option>
+              ))}
+            </select>
+            <select
+              aria-label="Type cross-filter"
+              value={productTypeFilter}
+              onChange={e => setProductTypeFilter(e.target.value)}
+              className="px-2.5 py-1 rounded-lg border border-[#E6DDD1] text-xs bg-white text-[#3B281A] cursor-pointer"
+            >
+              <option value="ALL">{t('Phân loại: Tất cả', 'Type: All')}</option>
+              <option value="Traffic Builder">Traffic Builder</option>
+              <option value="Manufacture (benom)">Manufacture (benom)</option>
+            </select>
+          </div>
+        )}
+
+        {/* Row 2: Quick View + BCG + Search + Active Filter Chips */}
         <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#EFE7DC]">
           <select
             aria-label={t('Lọc nhanh', 'Quick View')}
@@ -602,39 +703,42 @@ export default function SalesPerformancePanel({
             ))}
           </select>
 
-          <select
-            aria-label="Product Family filter"
-            value={familyFilter}
-            onChange={e => setFamilyFilter(e.target.value)}
-            className="px-2.5 py-1.5 rounded-lg border border-[#E6DDD1] text-xs bg-white text-[#3B281A] max-w-[200px] cursor-pointer"
-          >
-            <option value="ALL">{t('Tất cả Family Product', 'All Product Families')}</option>
-            {(data?.filters?.families || []).map((f: string) => (
-              <option key={f} value={f}>{f}</option>
-            ))}
-          </select>
-
-          <select
-            aria-label="Product Type filter"
-            value={productTypeFilter}
-            onChange={e => setProductTypeFilter(e.target.value)}
-            className="px-2.5 py-1.5 rounded-lg border border-[#E6DDD1] text-xs font-semibold bg-white text-[#3B281A] cursor-pointer"
-          >
-            <option value="ALL">{t('Phân loại: Tất cả', 'Type: All')}</option>
-            <option value="Traffic Builder">Traffic Builder</option>
-            <option value="Hàng sản xuất">{t('Manufacture (benom)', 'Manufacture (benom)')}</option>
-          </select>
-
           <div className="relative flex-1 min-w-[180px]">
             <Search className="w-3.5 h-3.5 text-[#8E7C6D] absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQ}
               onChange={e => setSearchQ(e.target.value)}
-              placeholder={t('Tìm barcode, tên SP, ngành hàng, NCC...', 'Search barcode, product, category, supplier...')}
+              placeholder={t('Tìm barcode, tên SP, ngành hàng, Family, NCC...', 'Search barcode, product, category, family, supplier...')}
               className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-[#E6DDD1] text-xs bg-[#FAF7F2] focus:bg-white focus:outline-none focus:border-[#3B281A]"
             />
           </div>
+
+          {/* Active Cross-Filter Chips (1-click remove) */}
+          {(categoryFilter !== 'ALL' || supplierFilter !== 'ALL' || familyFilter !== 'ALL' || productTypeFilter !== 'ALL') && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {categoryFilter !== 'ALL' && (
+                <button type="button" onClick={() => setCategoryFilter('ALL')} className="px-2 py-1 rounded-full bg-blue-50 text-[#224B85] border border-blue-200 text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer">
+                  {categoryFilter} <X className="w-3 h-3" />
+                </button>
+              )}
+              {supplierFilter !== 'ALL' && (
+                <button type="button" onClick={() => setSupplierFilter('ALL')} className="px-2 py-1 rounded-full bg-amber-50 text-amber-900 border border-amber-200 text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer">
+                  NCC: {supplierFilter} <X className="w-3 h-3" />
+                </button>
+              )}
+              {familyFilter !== 'ALL' && (
+                <button type="button" onClick={() => setFamilyFilter('ALL')} className="px-2 py-1 rounded-full bg-emerald-50 text-[#234E36] border border-emerald-200 text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer">
+                  Family: {familyFilter} <X className="w-3 h-3" />
+                </button>
+              )}
+              {productTypeFilter !== 'ALL' && (
+                <button type="button" onClick={() => setProductTypeFilter('ALL')} className="px-2 py-1 rounded-full bg-purple-50 text-purple-800 border border-purple-200 text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer">
+                  {productTypeFilter} <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Collapsible BCG Guide */}
@@ -776,9 +880,12 @@ export default function SalesPerformancePanel({
         <Suspense fallback={<div className="bg-white rounded-xl border border-[#E6DDD1] p-6 text-center text-xs text-[#6e5543]">{t('Đang tải biểu đồ...', 'Loading trend chart...')}</div>}>
           <SalesPerformanceChart
             trend={data?.trend || []}
+            breakdowns={data?.chart_breakdowns || null}
             granularity={granularity}
             activePeriod={localizePeriodLabel(data?.period_label || period, data?.period || period, lang)}
-            comparePeriod={localizePeriodLabel(data?.compare_label || '', data?.compare || '', lang)}
+            comparePeriod={compare === 'none' ? '' : localizePeriodLabel(data?.compare_label || '', data?.compare || '', lang)}
+            isNoCompare={compare === 'none' || !data?.compare}
+            preferredDimension={groupBy === 'barcode' ? undefined : groupBy}
           />
         </Suspense>
       )}
@@ -871,7 +978,21 @@ export default function SalesPerformancePanel({
           <table className="w-full text-xs border-collapse tabular-nums">
             <thead className="sticky top-0 z-20 shadow-[0_1px_0_0_#E6DDD1]">
               <tr className="bg-[#F6EFE4] border-b border-[#E6DDD1]">
-                <SortTh k="name" label={groupBy === 'category' ? t('Ngành hàng', 'Category') : groupBy === 'supplier' ? t('Nhà cung cấp', 'Supplier') : t('Barcode / Sản phẩm', 'Barcode / Product')} align="left" />
+                <SortTh
+                  k="name"
+                  label={
+                    groupBy === 'category'
+                      ? t('Ngành hàng', 'Category')
+                      : groupBy === 'supplier'
+                        ? t('Nhà cung cấp', 'Supplier')
+                        : groupBy === 'family'
+                          ? 'Family Product'
+                          : groupBy === 'product_type'
+                            ? t('Phân loại (Traffic / Manufacture)', 'Type (Traffic / Manufacture)')
+                            : t('Barcode / Sản phẩm', 'Barcode / Product')
+                  }
+                  align="left"
+                />
                 <SortTh k="qty" label={t('SL bán', 'Qty')} sub="% • Δ%" />
                 {showPrice && <SortTh k="avg_price" label={t('Giá bán TB', 'Avg Price')} sub={t('Δ% vs kỳ trước', 'Δ% vs prior')} />}
                 {showCost && <SortTh k="cost" label={t('Chi phí (COGS)', 'Cost (COGS)')} sub="% • Δ%" />}

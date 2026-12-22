@@ -638,12 +638,62 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
             <div className="p-8 text-center text-xs text-[#6e5543] bg-white rounded-xl border border-[#E6DDD1]">{t('Đang tổng hợp dữ liệu Customer Insight...', 'Loading Customer Insight analytics...')}</div>
           ) : (
             <>
-              {/* 4 Breakdown Charts */}
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+              {/* Post-Purchase Quick Feedback Scorecard (Product / Sales / Marketing) */}
+              <div className="bg-white rounded-xl border border-[#E6DDD1] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-bold text-sm text-[#3B281A] flex items-center gap-1.5">
+                    <ClipboardCheck className="w-4 h-4 text-[#234E36]" />
+                    {t('Tổng hợp Phiếu Đánh Giá Nhanh Sau Mua Hàng (Product / Sales / Marketing)', 'Post-Purchase Quick Feedback Scorecard (Product / Sales / Marketing)')}
+                  </div>
+                  <span className="text-[11px] text-[#6e5543]">
+                    {t('Mở từng đơn bên dưới để tick phiếu khảo sát 30 giây hoặc in phiếu A5', 'Open any order below to record or print the 30s feedback card')}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 md:grid-cols-5 gap-2.5 text-xs">
+                  <div className="p-3 rounded-xl bg-[#FAF7F2] border border-[#E6DDD1]">
+                    <div className="text-[10px] font-semibold text-[#6e5543]">{t('Số phiếu phản hồi', 'Feedback Responses')}</div>
+                    <div className="text-xl font-extrabold text-[#3B281A] mt-0.5">{fmtNum(data?.feedback_summary?.responses || 0)}</div>
+                    <div className="text-[10px] text-[#6e5543]">{t('đơn đã thu thập', 'orders surveyed')}</div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-emerald-50/50 border border-emerald-200">
+                    <div className="text-[10px] font-semibold text-[#234E36]">{t('Product Team (% Hài lòng)', 'Product Team (% Satisfied)')}</div>
+                    <div className="text-xl font-extrabold text-[#234E36] mt-0.5">
+                      {data?.feedback_summary?.product_pct != null ? `${data.feedback_summary.product_pct}%` : '—'}
+                    </div>
+                    <div className="text-[10px] text-[#6e5543]">{t('Chất lượng, màu sắc, giá trị', 'Quality, design, value')}</div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-blue-50/50 border border-blue-200">
+                    <div className="text-[10px] font-semibold text-[#224B85]">{t('Sales Team (% Hài lòng)', 'Sales Team (% Satisfied)')}</div>
+                    <div className="text-xl font-extrabold text-[#224B85] mt-0.5">
+                      {data?.feedback_summary?.sales_pct != null ? `${data.feedback_summary.sales_pct}%` : '—'}
+                    </div>
+                    <div className="text-[10px] text-[#6e5543]">{t('Tư vấn, thái độ, hẹn giao', 'Advice, attitude, comms')}</div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-amber-50/50 border border-amber-200">
+                    <div className="text-[10px] font-semibold text-amber-900">{t('Marketing & Ops (% Hài lòng)', 'Marketing & Ops (% Satisfied)')}</div>
+                    <div className="text-xl font-extrabold text-amber-900 mt-0.5">
+                      {data?.feedback_summary?.marketing_pct != null ? `${data.feedback_summary.marketing_pct}%` : '—'}
+                    </div>
+                    <div className="text-[10px] text-[#6e5543]">{t('Trưng bày, hình ảnh, giao lắp', 'Visuals, store, delivery')}</div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-indigo-50/50 border border-indigo-200">
+                    <div className="text-[10px] font-semibold text-indigo-900">{t('Sẵn sàng giới thiệu (NPS)', 'Willing to Recommend')}</div>
+                    <div className="text-xl font-extrabold text-indigo-900 mt-0.5">
+                      {data?.feedback_summary?.recommend_pct != null ? `${data.feedback_summary.recommend_pct}%` : '—'}
+                    </div>
+                    <div className="text-[10px] text-[#6e5543]">{t('Khách chọn "Có, chắc chắn"', 'Rated "Yes, definitely"')}</div>
+                  </div>
+                </div>
+              </div>
+
+              {/* 6 Breakdown Charts (4 existing + Gender & Age Group) */}
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
                 {renderBarList(t('1. Kênh Khách Hàng Tiếp Cận', '1. Acquisition Channels'), data?.by_channel, 'bg-[#224B85]')}
                 {renderBarList(t('2. Không Gian Sống & Bố Trí', '2. Living & Commercial Spaces'), data?.by_housing, 'bg-[#234E36]')}
                 {renderBarList(t('3. Động Lực Chốt Đơn / So Sánh', '3. Decision Drivers'), data?.by_driver, 'bg-[#3B281A]')}
                 {renderBarList(t('4. Phân Khúc Khách Hàng', '4. Customer Segments'), data?.by_segment, 'bg-amber-700')}
+                {renderBarList(t('5. Giới Tính Khách Hàng', '5. Customer Gender'), data?.by_gender, 'bg-[#9A2B26]')}
+                {renderBarList(t('6. Nhóm Độ Tuổi Khách Hàng', '6. Customer Age Group'), data?.by_age_group, 'bg-indigo-700')}
               </div>
 
               {/* 5W+1H Operational Friction Pareto + Standard Fix */}
@@ -872,6 +922,12 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
                           {r.has_content ? (
                             <div className="space-y-1">
                               <div className="flex flex-wrap gap-1">
+                                {r.customer_gender && r.customer_gender !== 'Chưa rõ' && (
+                                  <span className="px-1.5 py-0.5 rounded bg-rose-50 text-[#9A2B26] border border-rose-200 text-[10px] font-semibold">{ciLabel(r.customer_gender, lang)}</span>
+                                )}
+                                {r.customer_age_group && r.customer_age_group !== 'Chưa rõ' && (
+                                  <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-semibold">{ciLabel(r.customer_age_group, lang)}</span>
+                                )}
                                 {r.housing_type && r.housing_type !== 'Chưa rõ' && (
                                   <span className="px-1.5 py-0.5 rounded bg-[#F8F4EC] border border-[#E6DDD1] text-[10px] font-semibold">{ciLabel(r.housing_type, lang)}</span>
                                 )}

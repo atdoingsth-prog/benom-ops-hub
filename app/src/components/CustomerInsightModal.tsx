@@ -1,17 +1,25 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  AlertTriangle, CheckCircle2, ClipboardList, Compass, Home, MessageSquareHeart,
-  Save, Sparkles, Star, Tag, User, X
+  ClipboardCheck, Compass, Frown, Meh, Printer,
+  Save, Smile, Sparkles, Star, Tag, ThumbsUp, User, X
 } from 'lucide-react';
 import { apiSend, fmtVnd } from '../api';
 import { useI18n } from '../i18n';
 import {
+  AGE_GROUP_OPTIONS,
+  BUDGET_OPTIONS,
   CHANNEL_OPTIONS,
+  COMPETITOR_OPTIONS,
   DRIVER_OPTIONS,
+  FREQUENCY_OPTIONS,
   FRICTION_TAGS,
+  GENDER_OPTIONS,
   HOUSING_OPTIONS,
+  NATIONALITY_OPTIONS,
   OUTCOME_META,
+  POST_PURCHASE_QUESTIONS,
   SEGMENT_OPTIONS,
+  STYLE_OPTIONS,
 } from '../constants/customerInsight';
 
 interface Props {
@@ -44,11 +52,107 @@ export default function CustomerInsightModal({ record, canEdit, onClose, onSaved
     housing_type: String(record.housing_type || 'Chưa rõ'),
     customer_segment: String(record.customer_segment || 'Chưa rõ'),
     decision_driver: String(record.decision_driver || 'Chưa rõ'),
+    customer_gender: String(record.customer_gender || 'Chưa rõ'),
+    customer_age_group: String(record.customer_age_group || 'Chưa rõ'),
+    customer_nationality: String(record.customer_nationality || 'Chưa rõ'),
+    purchase_frequency: String(record.purchase_frequency || 'Chưa rõ'),
+    budget_tier: String(record.budget_tier || 'Chưa rõ'),
+    interior_style: String(record.interior_style || 'Chưa rõ'),
+    competitor_considered: String(record.competitor_considered || 'Chưa rõ'),
+    post_purchase_feedback: (record.post_purchase_feedback && typeof record.post_purchase_feedback === 'object')
+      ? { ...record.post_purchase_feedback }
+      : ({} as Record<string, string>),
     sentiment_score: Number(record.sentiment_score || 5) || 5,
     upsell_potential: String(record.upsell_potential || 'Normal'),
     sales_followup_status: String(record.sales_followup_status || 'none'),
     sales_followup_note: String(record.sales_followup_note || ''),
   });
+
+  const setFeedbackVal = (key: string, val: string) => {
+    if (!canEdit) return;
+    setForm(prev => {
+      const next = { ...(prev.post_purchase_feedback || {}) };
+      if (next[key] === val) delete next[key];
+      else next[key] = val;
+      return { ...prev, post_purchase_feedback: next };
+    });
+  };
+
+  const teamScoreStats = useMemo(() => {
+    const fb = form.post_purchase_feedback || {};
+    const calc = (team: 'product' | 'sales' | 'marketing') => {
+      const qs = POST_PURCHASE_QUESTIONS.filter(q => q.team === team);
+      let answered = 0;
+      let sat = 0;
+      for (const q of qs) {
+        if (fb[q.key]) {
+          answered += 1;
+          if (fb[q.key] === 'satisfied') sat += 1;
+        }
+      }
+      return { answered, total: qs.length, pct: answered > 0 ? Math.round((sat / answered) * 100) : null };
+    };
+    return { product: calc('product'), sales: calc('sales'), marketing: calc('marketing') };
+  }, [form.post_purchase_feedback]);
+
+  const handlePrintSurveyCard = () => {
+    const win = window.open('', '_blank', 'width=760,height=900');
+    if (!win) return;
+    const esc = (s: string) => String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] || c));
+    const fb = form.post_purchase_feedback || {};
+    const mark = (k: string, v: string) => fb[k] === v ? '☑' : '☐';
+    const sections = [
+      { id: 'product', title: lang === 'en' ? 'A. PRODUCT TEAM (Quality & Design)' : 'A. SẢN PHẨM (Product Team)' },
+      { id: 'sales', title: lang === 'en' ? 'B. SALES TEAM (Consulting & Care)' : 'B. TƯ VẤN & CHĂM SÓC (Sales Team)' },
+      { id: 'marketing', title: lang === 'en' ? 'C. STORE & DELIVERY EXPERIENCE (Marketing & Ops)' : 'C. TRẢI NGHIỆM CỬA HÀNG & GIAO LẮP (Marketing & Ops)' },
+    ];
+    const rowsHtml = sections.map(sec => {
+      const qs = POST_PURCHASE_QUESTIONS.filter(q => q.team === sec.id);
+      return `
+        <tr style="background:#F8F4EC"><td colspan="4" style="font-weight:700;padding:7px 10px;color:#3B281A;font-size:12px;">${esc(sec.title)}</td></tr>
+        ${qs.map((q, idx) => `
+          <tr>
+            <td style="padding:7px 10px;border-bottom:1px solid #E6DDD1;">
+              <div style="font-weight:600;font-size:12px;color:#3B281A;">${idx + 1}. ${esc(lang === 'en' ? q.labelEn : q.labelVi)}</div>
+              <div style="font-size:10px;color:#6e5543;">${esc(lang === 'en' ? q.hintEn : q.hintVi)}</div>
+            </td>
+            <td style="text-align:center;border-bottom:1px solid #E6DDD1;font-size:13px;">${mark(q.key, 'satisfied')} ${lang === 'en' ? 'Satisfied' : 'Hài lòng'}</td>
+            <td style="text-align:center;border-bottom:1px solid #E6DDD1;font-size:13px;">${mark(q.key, 'neutral')} ${lang === 'en' ? 'Neutral' : 'Bình thường'}</td>
+            <td style="text-align:center;border-bottom:1px solid #E6DDD1;font-size:13px;">${mark(q.key, 'unsatisfied')} ${lang === 'en' ? 'Unsatisfied' : 'Chưa hài lòng'}</td>
+          </tr>
+        `).join('')}
+      `;
+    }).join('');
+
+    win.document.write(`<!doctype html><html><head><meta charset="utf-8"/><title>benom — Quick Feedback Card ${esc(form.invoice_no)}</title>
+      <style>body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:24px;color:#3B281A;max-width:720px;margin:0 auto;} table{width:100%;border-collapse:collapse;border:1px solid #D6BCA5;} th{background:#3B281A;color:#F8F4EC;padding:8px;font-size:11px;text-align:center;} @media print{.no-print{display:none;}}</style>
+    </head><body>
+      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #3B281A;padding-bottom:10px;margin-bottom:14px;">
+        <div>
+          <div style="font-size:18px;font-weight:800;letter-spacing:0.5px;">benom — ${lang === 'en' ? '30-SECOND CUSTOMER FEEDBACK' : 'PHIẾU ĐÁNH GIÁ NHANH 30 GIÂY'}</div>
+          <div style="font-size:11px;color:#6e5543;margin-top:2px;">${lang === 'en' ? 'Invoice:' : 'Hóa đơn:'} <b>${esc(form.invoice_no)}</b> • ${lang === 'en' ? 'Customer:' : 'Khách hàng:'} <b>${esc(record.customer_name || '—')}</b> • ${esc(form.journey_date || '')}</div>
+        </div>
+        <button class="no-print" onclick="window.print()" style="padding:6px 14px;background:#234E36;color:#fff;border:0;border-radius:6px;cursor:pointer;font-weight:600;">Print / PDF</button>
+      </div>
+      <table>
+        <thead><tr><th style="text-align:left;padding-left:10px;">${lang === 'en' ? 'Criteria (Please tick 1 box per row)' : 'Tiêu chí đánh giá (Quý khách vui lòng tick ✓ 1 ô mỗi dòng)'}</th><th style="width:105px;">😊</th><th style="width:110px;">😐</th><th style="width:115px;">😞</th></tr></thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+      <div style="margin-top:14px;padding:10px 12px;border:1px solid #D6BCA5;border-radius:8px;background:#FAF7F2;font-size:12px;">
+        <b>${lang === 'en' ? 'Would you recommend benom to friends/family?' : 'Quý khách có sẵn sàng giới thiệu benom cho bạn bè / người thân?'}</b>
+        <div style="margin-top:6px;display:flex;gap:20px;">
+          <span>${mark('willing_to_recommend', 'yes')} ${lang === 'en' ? 'Yes, definitely' : 'Có, chắc chắn'}</span>
+          <span>${mark('willing_to_recommend', 'maybe')} ${lang === 'en' ? 'Maybe' : 'Cân nhắc'}</span>
+          <span>${mark('willing_to_recommend', 'no')} ${lang === 'en' ? 'Not yet' : 'Chưa sẵn sàng'}</span>
+        </div>
+      </div>
+      <div style="margin-top:12px;font-size:12px;">
+        <b>${lang === 'en' ? 'Quick suggestion for benom (optional):' : 'Góp ý nhanh giúp benom phục vụ tốt hơn (không bắt buộc):'}</b>
+        <div style="margin-top:6px;min-height:42px;border:1px dashed #D6BCA5;border-radius:6px;padding:8px;">${esc(fb.quick_note || '')}</div>
+      </div>
+    </body></html>`);
+    win.document.close();
+  };
 
   const toggleTag = (code: string) => {
     if (!canEdit) return;
@@ -297,14 +401,101 @@ export default function CustomerInsightModal({ record, canEdit, onClose, onSaved
               </div>
             </div>
 
-            {/* Right: 5 Customer Insight Pillars */}
+            {/* Right: 5 Customer Insight Pillars + Structured Demographics & BA/MKT Fields */}
             <div className="p-4 rounded-xl bg-white border border-[#E6DDD1] space-y-3">
               <h3 className="font-bold text-sm text-[#224B85] flex items-center gap-1.5 border-b border-[#E6DDD1] pb-2">
                 <User className="w-4 h-4 text-[#224B85]" />
                 3. {t('Chân dung Khách hàng (Customer Insight)', '5 Customer Insight Pillars')}
               </h3>
+
+              {/* Structured Demographics & BA/Marketing Profiling Grid */}
+              <div className="p-3 rounded-lg bg-[#FAF7F2] border border-[#E6DDD1] space-y-2">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-[#224B85]">
+                  {t('Hồ sơ Nhân khẩu học & Marketing (BA Recommended)', 'Demographics & Marketing Profile (BA Recommended)')}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[10px] font-semibold text-[#6e5543]">{t('Giới tính', 'Gender')}</label>
+                    <select
+                      disabled={!canEdit}
+                      value={form.customer_gender}
+                      onChange={e => setForm(p => ({ ...p, customer_gender: e.target.value }))}
+                      className="w-full mt-0.5 px-2 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs"
+                    >
+                      {GENDER_OPTIONS.map(o => <option key={o.value} value={o.value}>{lang === 'en' ? o.labelEn : o.labelVi}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-semibold text-[#6e5543]">{t('Độ tuổi', 'Age Group')}</label>
+                    <select
+                      disabled={!canEdit}
+                      value={form.customer_age_group}
+                      onChange={e => setForm(p => ({ ...p, customer_age_group: e.target.value }))}
+                      className="w-full mt-0.5 px-2 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs"
+                    >
+                      {AGE_GROUP_OPTIONS.map(o => <option key={o.value} value={o.value}>{lang === 'en' ? o.labelEn : o.labelVi}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-semibold text-[#6e5543]">{t('Quốc tịch / Ngôn ngữ', 'Nationality / Language')}</label>
+                    <select
+                      disabled={!canEdit}
+                      value={form.customer_nationality}
+                      onChange={e => setForm(p => ({ ...p, customer_nationality: e.target.value }))}
+                      className="w-full mt-0.5 px-2 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs"
+                    >
+                      {NATIONALITY_OPTIONS.map(o => <option key={o.value} value={o.value}>{lang === 'en' ? o.labelEn : o.labelVi}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-semibold text-[#6e5543]">{t('Tần suất mua hàng', 'Purchase Frequency')}</label>
+                    <select
+                      disabled={!canEdit}
+                      value={form.purchase_frequency}
+                      onChange={e => setForm(p => ({ ...p, purchase_frequency: e.target.value }))}
+                      className="w-full mt-0.5 px-2 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs"
+                    >
+                      {FREQUENCY_OPTIONS.map(o => <option key={o.value} value={o.value}>{lang === 'en' ? o.labelEn : o.labelVi}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-semibold text-[#6e5543]">{t('Phân khúc ngân sách', 'Budget Tier')}</label>
+                    <select
+                      disabled={!canEdit}
+                      value={form.budget_tier}
+                      onChange={e => setForm(p => ({ ...p, budget_tier: e.target.value }))}
+                      className="w-full mt-0.5 px-2 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs"
+                    >
+                      {BUDGET_OPTIONS.map(o => <option key={o.value} value={o.value}>{lang === 'en' ? o.labelEn : o.labelVi}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-semibold text-[#6e5543]">{t('Phong cách nội thất', 'Interior Style')}</label>
+                    <select
+                      disabled={!canEdit}
+                      value={form.interior_style}
+                      onChange={e => setForm(p => ({ ...p, interior_style: e.target.value }))}
+                      className="w-full mt-0.5 px-2 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs"
+                    >
+                      {STYLE_OPTIONS.map(o => <option key={o.value} value={o.value}>{lang === 'en' ? o.labelEn : o.labelVi}</option>)}
+                    </select>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="text-[10px] font-semibold text-[#6e5543]">{t('Thương hiệu đối thủ khách đã cân nhắc', 'Competitor Considered')}</label>
+                    <select
+                      disabled={!canEdit}
+                      value={form.competitor_considered}
+                      onChange={e => setForm(p => ({ ...p, competitor_considered: e.target.value }))}
+                      className="w-full mt-0.5 px-2 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs"
+                    >
+                      {COMPETITOR_OPTIONS.map(o => <option key={o.value} value={o.value}>{lang === 'en' ? o.labelEn : o.labelVi}</option>)}
+                    </select>
+                  </div>
+                </div>
+              </div>
+
               <div>
-                <label className="text-[11px] font-semibold text-[#6e5543]">{t('Nhân khẩu học & Gia đình (Nhà cửa, độ tuổi, thành viên)', 'Demographics & Family')}</label>
+                <label className="text-[11px] font-semibold text-[#6e5543]">{t('Nhân khẩu học & Gia đình (Ghi chú chi tiết)', 'Demographics & Family (Notes)')}</label>
                 <textarea rows={2} disabled={!canEdit} value={form.ci_demographics} onChange={e => setForm(p => ({ ...p, ci_demographics: e.target.value }))} placeholder={t('VD: Chung cư 2PN / Nhà phố, gia đình trẻ hoặc độc thân, quốc tịch...', 'Housing, family size, age group...')} className="w-full mt-1 px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white" />
               </div>
               <div>
@@ -313,7 +504,7 @@ export default function CustomerInsightModal({ record, canEdit, onClose, onSaved
               </div>
               <div>
                 <label className="text-[11px] font-semibold text-[#6e5543]">{t('Hành vi mua sắm & Nguồn biết tới benom', 'Buying Behavior & Attribution')}</label>
-                <textarea rows={3} disabled={!canEdit} value={form.ci_buying_behavior} onChange={e => setForm(p => ({ ...p, ci_buying_behavior: e.target.value }))} placeholder={t('VD: So sánh Nitori/Muji, qua Instagram hay người quen giới thiệu, săn sale...', 'Comparison, channel, buying triggers...')} className="w-full mt-1 px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white" />
+                <textarea rows={2} disabled={!canEdit} value={form.ci_buying_behavior} onChange={e => setForm(p => ({ ...p, ci_buying_behavior: e.target.value }))} placeholder={t('VD: So sánh Nitori/Muji, qua Instagram hay người quen giới thiệu, săn sale...', 'Comparison, channel, buying triggers...')} className="w-full mt-1 px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white" />
               </div>
               <div>
                 <label className="text-[11px] font-semibold text-[#6e5543]">{t('Trải nghiệm Không gian & Công năng bài trí', 'Space & Functional Experience')}</label>
@@ -321,7 +512,155 @@ export default function CustomerInsightModal({ record, canEdit, onClose, onSaved
               </div>
               <div>
                 <label className="text-[11px] font-semibold text-[#6e5543]">{t('Đánh giá về Sản phẩm (Chất liệu, màu sắc, đóng gói)', 'Product Review')}</label>
-                <textarea rows={3} disabled={!canEdit} value={form.ci_product_review} onChange={e => setForm(p => ({ ...p, ci_product_review: e.target.value }))} placeholder={t('VD: Khen gỗ chắc chắn, màu đẹp hoặc góp ý chi tiết kỹ thuật...', 'Product likes/dislikes...')} className="w-full mt-1 px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white" />
+                <textarea rows={2} disabled={!canEdit} value={form.ci_product_review} onChange={e => setForm(p => ({ ...p, ci_product_review: e.target.value }))} placeholder={t('VD: Khen gỗ chắc chắn, màu đẹp hoặc góp ý chi tiết kỹ thuật...', 'Product likes/dislikes...')} className="w-full mt-1 px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white" />
+              </div>
+            </div>
+          </div>
+
+          {/* Section 4: Post-Purchase Quick Feedback Checklist (Tick Hài lòng / Không hài lòng) */}
+          <div className="p-4 rounded-xl bg-[#FAF7F2] border border-[#D6BCA5] space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E6DDD1] pb-2.5">
+              <div>
+                <h3 className="font-bold text-sm text-[#3B281A] flex items-center gap-1.5">
+                  <ClipboardCheck className="w-4 h-4 text-[#234E36]" />
+                  4. {t('Bảng Đánh Giá Nhanh Sau Mua Hàng (Tick 30 Giây — Product / Sales / Marketing)', '4. Post-Purchase 30s Quick Feedback Checklist (Product / Sales / Marketing)')}
+                </h3>
+                <p className="text-[11px] text-[#6e5543] mt-0.5">
+                  {t('Thiết kế đơn giản để khách hàng tick nhanh 1 chạm sau mua/nhận hàng — dữ liệu tự động tổng hợp điểm hài lòng cho 3 bộ phận.', 'Simple 1-tap checklist for customers post-purchase — auto-aggregates team satisfaction scores.')}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-[#234E36] border border-emerald-200">
+                  Product: {teamScoreStats.product.pct !== null ? `${teamScoreStats.product.pct}%` : '—'}
+                </span>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-[#224B85] border border-blue-200">
+                  Sales: {teamScoreStats.sales.pct !== null ? `${teamScoreStats.sales.pct}%` : '—'}
+                </span>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-900 border border-amber-200">
+                  MKT & Ops: {teamScoreStats.marketing.pct !== null ? `${teamScoreStats.marketing.pct}%` : '—'}
+                </span>
+                <button
+                  type="button"
+                  onClick={handlePrintSurveyCard}
+                  className="px-2.5 py-1 rounded-lg bg-white border border-[#D6BCA5] text-[#3B281A] hover:bg-[#F8F4EC] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" /> {t('In Phiếu 30s (A5)', 'Print 30s Card')}
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+              {(
+                [
+                  { id: 'product', titleVi: 'Product Team (Sản phẩm)', titleEn: 'Product Team', cls: 'border-emerald-200 bg-emerald-50/40 text-[#234E36]' },
+                  { id: 'sales', titleVi: 'Sales Team (Tư vấn & CSKH)', titleEn: 'Sales Team', cls: 'border-blue-200 bg-blue-50/40 text-[#224B85]' },
+                  { id: 'marketing', titleVi: 'Marketing & Ops (Trải nghiệm)', titleEn: 'Marketing & Ops', cls: 'border-amber-200 bg-amber-50/40 text-amber-900' },
+                ] as const
+              ).map(grp => (
+                <div key={grp.id} className="bg-white rounded-xl border border-[#E6DDD1] overflow-hidden flex flex-col">
+                  <div className={`px-3 py-2 text-[11px] font-bold border-b ${grp.cls}`}>
+                    {lang === 'en' ? grp.titleEn : grp.titleVi}
+                  </div>
+                  <div className="divide-y divide-[#F0E9DF] flex-1">
+                    {POST_PURCHASE_QUESTIONS.filter(q => q.team === grp.id).map(q => {
+                      const val = form.post_purchase_feedback?.[q.key] || '';
+                      return (
+                        <div key={q.key} className="p-2.5 space-y-1.5">
+                          <div>
+                            <div className="font-semibold text-[11px] text-[#3B281A] leading-tight">
+                              {lang === 'en' ? q.labelEn : q.labelVi}
+                            </div>
+                            <div className="text-[10px] text-[#8B735B] leading-tight mt-0.5">
+                              {lang === 'en' ? q.hintEn : q.hintVi}
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1">
+                            <button
+                              type="button"
+                              disabled={!canEdit}
+                              onClick={() => setFeedbackVal(q.key, 'satisfied')}
+                              className={`py-1 px-1.5 rounded-lg text-[10px] font-bold border inline-flex items-center justify-center gap-1 cursor-pointer transition ${
+                                val === 'satisfied'
+                                  ? 'bg-[#234E36] text-white border-[#234E36] shadow-xs'
+                                  : 'bg-[#FAF7F2] text-[#234E36] border-[#E6DDD1] hover:bg-emerald-50'
+                              }`}
+                            >
+                              <Smile className="w-3 h-3 shrink-0" /> {t('Hài lòng', 'Good')}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!canEdit}
+                              onClick={() => setFeedbackVal(q.key, 'neutral')}
+                              className={`py-1 px-1.5 rounded-lg text-[10px] font-bold border inline-flex items-center justify-center gap-1 cursor-pointer transition ${
+                                val === 'neutral'
+                                  ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
+                                  : 'bg-[#FAF7F2] text-amber-800 border-[#E6DDD1] hover:bg-amber-50'
+                              }`}
+                            >
+                              <Meh className="w-3 h-3 shrink-0" /> {t('Ổn', 'OK')}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!canEdit}
+                              onClick={() => setFeedbackVal(q.key, 'unsatisfied')}
+                              className={`py-1 px-1.5 rounded-lg text-[10px] font-bold border inline-flex items-center justify-center gap-1 cursor-pointer transition ${
+                                val === 'unsatisfied'
+                                  ? 'bg-[#9A2B26] text-white border-[#9A2B26] shadow-xs'
+                                  : 'bg-[#FAF7F2] text-[#9A2B26] border-[#E6DDD1] hover:bg-red-50'
+                              }`}
+                            >
+                              <Frown className="w-3 h-3 shrink-0" /> {t('Chưa ổn', 'Poor')}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* NPS Recommend + Quick Note */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div className="bg-white rounded-xl border border-[#E6DDD1] p-3">
+                <div className="text-[11px] font-bold text-[#3B281A] flex items-center gap-1.5 mb-2">
+                  <ThumbsUp className="w-3.5 h-3.5 text-[#224B85]" />
+                  {t('Khách sẵn sàng giới thiệu benom cho người thân? (NPS)', 'Willing to recommend benom to friends/family? (NPS)')}
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[
+                    { id: 'yes', vi: '✓ Có, chắc chắn', en: '✓ Yes', active: 'bg-[#234E36] text-white border-[#234E36]' },
+                    { id: 'maybe', vi: '• Cân nhắc', en: '• Maybe', active: 'bg-amber-600 text-white border-amber-600' },
+                    { id: 'no', vi: '✕ Chưa', en: '✕ Not yet', active: 'bg-[#9A2B26] text-white border-[#9A2B26]' },
+                  ].map(opt => {
+                    const active = form.post_purchase_feedback?.willing_to_recommend === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        disabled={!canEdit}
+                        onClick={() => setFeedbackVal('willing_to_recommend', opt.id)}
+                        className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border cursor-pointer transition ${
+                          active ? opt.active : 'bg-[#FAF7F2] text-[#3B281A] border-[#D6BCA5] hover:bg-[#F8F4EC]'
+                        }`}
+                      >
+                        {lang === 'en' ? opt.en : opt.vi}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="bg-white rounded-xl border border-[#E6DDD1] p-3">
+                <label className="text-[11px] font-bold text-[#3B281A]">
+                  {t('Góp ý ngắn của khách hàng (1 câu)', 'Customer Quick Comment (1 line)')}
+                </label>
+                <input
+                  disabled={!canEdit}
+                  value={form.post_purchase_feedback?.quick_note || ''}
+                  onChange={e => setForm(p => ({ ...p, post_purchase_feedback: { ...(p.post_purchase_feedback || {}), quick_note: e.target.value } }))}
+                  placeholder={t('VD: Giao đúng giờ, gỗ đẹp hơn ảnh, nên có thêm màu sáng...', 'e.g. On-time delivery, wood looks even better in person...')}
+                  className="w-full mt-1.5 px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs"
+                />
               </div>
             </div>
           </div>
