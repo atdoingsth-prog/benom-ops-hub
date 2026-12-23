@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowUpRight, BarChart3, Check, Download, GitMerge, Plus, Search, Sparkles, Trash2, Truck, X
+  ArrowUpRight, BarChart3, Check, ChevronDown, ChevronUp, Download, GitMerge, Plus, Search, Sparkles, Trash2, Truck, X
 } from 'lucide-react';
 import { apiDownload, apiGet, apiSend, AuthUser, canDo, fmtMonth, fmtVnd, NavIntent } from '../api';
 import NumberInput from '../components/NumberInput';
@@ -16,6 +16,11 @@ interface Props {
   onNavigate?: (tab: string, intent?: NavIntent) => void;
   navIntent?: NavIntent | null;
   onConsumeIntent?: () => void;
+  embedded?: boolean;
+  externalSearchQ?: string;
+  onOrderSynced?: () => void;
+  openSlipNo?: string | null;
+  onConsumeOpenSlip?: () => void;
 }
 
 const CARRIERS = ['', 'Ahamove', 'Xanh SM', '247 Express', 'Sagawa', 'Toàn Nhất Logistics', 'Nhất Tín Logistics', 'Kỹ thuật Benom', 'Benom staff', 'Lalamove', 'Viettel Post', 'Khác'];
@@ -73,7 +78,18 @@ function recompute3plSummary(rows: any[]) {
   return { pivot, grand_total };
 }
 
-export default function DeliveryTrackingView({ user, onToast, onNavigate, navIntent, onConsumeIntent }: Props) {
+export default function DeliveryTrackingView({
+  user,
+  onToast,
+  onNavigate,
+  navIntent,
+  onConsumeIntent,
+  embedded = false,
+  externalSearchQ,
+  onOrderSynced,
+  openSlipNo,
+  onConsumeOpenSlip,
+}: Props) {
   const { t, tr, pSummary } = useI18n();
   const canCreate = canDo(user, 'delivery3pl', 'create');
   const canUpdate = canDo(user, 'delivery3pl', 'update');
@@ -91,9 +107,12 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [searchQ, setSearchQ] = useState('');
+  const [showPivotSummary, setShowPivotSummary] = useState(!embedded);
   const [visibleLimit, setVisibleLimit] = useState(50);
   const [edits, setEdits] = useState<Record<string, any>>({});
   const resolvedMonthRef = useRef<string | null>(null);
+  const autoExpandedQueryRef = useRef<string>('');
+  const effectiveSearchQ = embedded ? (externalSearchQ ?? '') : searchQ;
 
   const setMonth = (m: string) => {
     setMonthState(m);
@@ -180,6 +199,12 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
       setDetailSlipNo(slip);
     }
   }, [navIntent?.nonce]);
+
+  useEffect(() => {
+    if (!openSlipNo) return;
+    setDetailSlipNo(openSlipNo);
+    onConsumeOpenSlip?.();
+  }, [openSlipNo]);
 
   const setField = (slipNo: string, field: string, value: any) => {
     setEdits(prev => ({
@@ -292,7 +317,8 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
       } else {
         onToast(`Đã đẩy ${slipNo} sang Điều phối (${res.items_created || 0} dòng SP) — Đang mở Biên bản / Phiếu giao hàng!`);
       }
-      if (onNavigate && res.order_id) {
+      onOrderSynced?.();
+      if (onNavigate && res.order_id && !embedded) {
         if (res.existing_handover_id) {
           onNavigate('orders', { subTab: 'handovers', openHandoverId: res.existing_handover_id });
         } else {
@@ -360,6 +386,7 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
       });
       onToast(`Đã gộp bill ${s.child_slip_no} vào đơn chính ${s.master_slip_no}!`);
       await load(month, true, { silent: true });
+      onOrderSynced?.();
     } catch (e: any) {
       onToast(e.message, 'err');
     } finally {
@@ -368,8 +395,8 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
   };
 
   const filteredRows = useMemo(() => (data?.rows || []).filter((r: any) => {
-    if (!searchQ.trim()) return true;
-    const q = searchQ.toLowerCase();
+    if (!effectiveSearchQ.trim()) return true;
+    const q = effectiveSearchQ.trim().toLowerCase();
     return (
       String(r.slip_no).toLowerCase().includes(q) ||
       String(r.carrier_3pl || '').toLowerCase().includes(q) ||
@@ -379,7 +406,20 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
       String(r.linked_customer_name || '').toLowerCase().includes(q) ||
       (r.merged_slips || []).some((m: any) => String(m.slip_no).toLowerCase().includes(q))
     );
-  }), [data?.rows, searchQ]);
+  }), [data?.rows, effectiveSearchQ]);
+
+  // Auto-expand to ALL months when typing an invoice number not found in the active month
+  useEffect(() => {
+    const q = effectiveSearchQ.trim();
+    if (!q) {
+      autoExpandedQueryRef.current = '';
+      return;
+    }
+    if (!loading && data && filteredRows.length === 0 && month !== 'ALL' && /^\d{6,}$/.test(q) && autoExpandedQueryRef.current !== q) {
+      autoExpandedQueryRef.current = q;
+      setMonth('ALL');
+    }
+  }, [effectiveSearchQ, loading, data, filteredRows.length, month]);
 
   const chartData = useMemo(() => (data?.pivot || [])
     .filter((p: any) => p.sum_fee > 0 || p.sum_delivery_cust > 0)
@@ -403,17 +443,39 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
   const isRangeToken = month === 'ALL' || month === '3M' || month === '6M' || month === '1Y';
 
   return (
-    <div className="space-y-6">
+    <div className={embedded ? 'space-y-4' : 'space-y-6'}>
           {/* Header */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className={`flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${embedded ? 'bg-[#FAF7F2] border border-[#E6DDD1] rounded-xl p-3' : ''}`}>
             <div>
-              <h1 className="text-2xl font-bold text-[#3B281A]">{t('Theo Dõi Giao Hàng 3PL (Từ POS Transaction Detail)', '3PL Delivery Tracking (From POS Transaction Detail)')}</h1>
-              <p className="text-xs text-[#6e5543] mt-0.5">
-                {t(
-                  'Thay thế hoàn toàn Google Sheets: tự tách Phí giao/lắp & Net Sales (Tax excl.) từ POS, điền 3PL & Fee trực tiếp và xuất bảng Pivot. (Nạp CSV tại Dashboard)',
-                  'Replaces Google Sheets: auto-splits delivery/install fees & Net Sales (Tax excl.) from POS, inline 3PL & Fee entry, and Pivot export. (Upload CSV on Dashboard)'
-                )}
-              </p>
+              {embedded ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-sm font-bold text-[#3B281A] flex items-center gap-1.5">
+                    <BarChart3 className="w-4 h-4 text-[#2D7A8C]" />
+                    {t('Báo cáo & Đối soát 3PL (POS)', '3PL Delivery Tracking (POS)')}
+                    <span className="px-2 py-0.5 rounded-full bg-white border border-[#D6BCA5] text-[11px] font-bold text-[#224B85]">
+                      {filteredRows.length} {t('hóa đơn', 'slips')}
+                    </span>
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setShowPivotSummary(v => !v)}
+                    className="px-2.5 py-1 rounded-lg bg-white border border-[#D6BCA5] text-[11px] font-semibold text-[#3B281A] hover:bg-[#F8F4EC] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    {showPivotSummary ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                    {showPivotSummary ? t('Ẩn KPI & Pivot 3PL', 'Hide KPI & Pivot') : t('Xem KPI & Pivot 3PL', 'Show KPI & Pivot')}
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <h1 className="text-2xl font-bold text-[#3B281A]">{t('Theo Dõi Giao Hàng 3PL (Từ POS Transaction Detail)', '3PL Delivery Tracking (From POS Transaction Detail)')}</h1>
+                  <p className="text-xs text-[#6e5543] mt-0.5">
+                    {t(
+                      'Thay thế hoàn toàn Google Sheets: tự tách Phí giao/lắp & Net Sales (Tax excl.) từ POS, điền 3PL & Fee trực tiếp và xuất bảng Pivot. (Nạp CSV tại Dashboard)',
+                      'Replaces Google Sheets: auto-splits delivery/install fees & Net Sales (Tax excl.) from POS, inline 3PL & Fee entry, and Pivot export. (Upload CSV on Dashboard)'
+                    )}
+                  </p>
+                </>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -497,6 +559,8 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
             <div className="p-8 text-center text-[#6e5543] text-sm">{t('Đang tải báo cáo giao hàng 3PL...', 'Loading 3PL delivery report...')}</div>
           ) : (
         <>
+          {showPivotSummary && (
+          <>
           {/* KPI Summary */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white rounded-xl p-4 border border-[#E6DDD1]">
@@ -592,6 +656,8 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
               <Delivery3plChart chartData={chartData} />
             </Suspense>
           </div>
+          </>
+          )}
 
           {/* Smart Auto-Detected Merge Suggestions */}
           {canEdit && Array.isArray(data.merge_suggestions) && data.merge_suggestions.length > 0 && (
@@ -658,15 +724,22 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
                       : t(`Lưu tất cả thay đổi (${dirtySlipNos.length})`, `Save all changes (${dirtySlipNos.length})`)}
                   </button>
                 )}
-                <div className="relative w-64">
-                  <Search className="w-3.5 h-3.5 text-[#6e5543] absolute left-3 top-2.5" />
-                  <input
-                    value={searchQ}
-                    onChange={e => setSearchQ(e.target.value)}
-                    placeholder={t('Lọc No Slip, 3PL, sản phẩm...', 'Filter Slip No., 3PL, product...')}
-                    className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs"
-                  />
-                </div>
+                {!embedded && (
+                  <div className="relative w-64">
+                    <Search className="w-3.5 h-3.5 text-[#6e5543] absolute left-3 top-2.5" />
+                    <input
+                      value={searchQ}
+                      onChange={e => setSearchQ(e.target.value)}
+                      placeholder={t('Nhập mã hóa đơn, 3PL, sản phẩm...', 'Type Slip No., 3PL, product...')}
+                      className="w-full pl-8 pr-7 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs"
+                    />
+                    {searchQ && (
+                      <button type="button" onClick={() => setSearchQ('')} className="absolute right-2 top-2 text-[#6e5543] hover:text-[#3B281A] cursor-pointer">
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -687,6 +760,22 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F0E9DF]">
+                  {filteredRows.length === 0 && (
+                    <tr>
+                      <td colSpan={10} className="py-8 px-4 text-center text-xs text-[#6e5543]">
+                        <div>{t('Không tìm thấy hóa đơn 3PL nào khớp điều kiện.', 'No matching 3PL slips found.')}</div>
+                        {effectiveSearchQ.trim() && month !== 'ALL' && (
+                          <button
+                            type="button"
+                            onClick={() => setMonth('ALL')}
+                            className="mt-2 px-3 py-1.5 rounded-lg bg-[#224B85] text-white text-xs font-semibold hover:bg-[#193966] cursor-pointer"
+                          >
+                            {t(`Tìm "${effectiveSearchQ.trim()}" trên Tất cả các tháng`, `Search "${effectiveSearchQ.trim()}" across All Months`)}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  )}
                   {filteredRows.slice(0, visibleLimit).map((r: any) => {
                     const ed = edits[r.slip_no] || { carrier_3pl: r.carrier_3pl, fee_3pl: r.fee_3pl, area: r.area, note: r.note, dirty: false };
                     return (
@@ -874,7 +963,7 @@ export default function DeliveryTrackingView({ user, onToast, onNavigate, navInt
             initialMasterKey={mergeModal.masterKey}
             initialChildKeys={mergeModal.childKeys}
             onClose={() => setMergeModal({ open: false })}
-            onMerged={() => load(month, true)}
+            onMerged={() => { load(month, true); onOrderSynced?.(); }}
             onToast={onToast}
           />
         </Suspense>

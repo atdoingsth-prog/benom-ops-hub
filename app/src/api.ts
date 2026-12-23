@@ -331,9 +331,10 @@ export interface NavIntent {
   // Sales & Customer Insight ('sales')
   openInvoice?: string;
   salesPerfView?: 'all' | 'bestsellers' | 'slowmoving';
-  // 3PL Report ('delivery3pl')
+  // 3PL Report ('delivery3pl') & Unified Operations ('orders')
   open3plSlipNo?: string;
   delivery3plMonth?: string;
+  searchInvoice?: string;
   // Master Data ('master') & Aging Stock ('warehouse' -> 'aging')
   masterSearch?: string;
   masterCategory?: string;

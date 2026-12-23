@@ -63,10 +63,36 @@ const MODULE_META: Record<string, { labelVi: string; labelEn: string; dept: stri
 
 const VALID_TABS = new Set(['home', 'dept_ops', 'dept_product', ...Object.keys(MODULE_META)]);
 
+function parseHashLocation(): { tab: string; intent: NavIntent | null } {
+  const raw = window.location.hash.replace(/^#/, '').trim();
+  if (!raw) return { tab: 'home', intent: null };
+  const qIdx = raw.indexOf('?');
+  const baseTab = (qIdx >= 0 ? raw.slice(0, qIdx) : raw).trim();
+  const resolvedTab = baseTab === 'delivery3pl' ? 'orders' : baseTab;
+  if (!VALID_TABS.has(resolvedTab)) return { tab: 'home', intent: null };
+  if (qIdx < 0) {
+    return baseTab === 'delivery3pl'
+      ? { tab: 'orders', intent: { subTab: 'orders', nonce: Date.now() } }
+      : { tab: resolvedTab, intent: null };
+  }
+  const params = new URLSearchParams(raw.slice(qIdx + 1));
+  const intent: NavIntent = { nonce: Date.now() };
+  const sub = params.get('sub');
+  if (sub) intent.subTab = sub;
+  else if (baseTab === 'delivery3pl' || baseTab === 'orders') intent.subTab = 'orders';
+  const invoice = params.get('invoice');
+  if (invoice) intent.searchInvoice = invoice;
+  const orderId = Number(params.get('orderId'));
+  if (Number.isFinite(orderId) && orderId > 0) intent.openOrderId = orderId;
+  return { tab: resolvedTab, intent };
+}
+
 function getInitialTab(): string {
-  const fromHash = window.location.hash.replace(/^#/, '').trim();
-  if (VALID_TABS.has(fromHash)) return fromHash;
-  return 'home';
+  return parseHashLocation().tab;
+}
+
+function getInitialNavIntent(): NavIntent | null {
+  return parseHashLocation().intent;
 }
 
 export default function App() {
@@ -75,7 +101,7 @@ export default function App() {
   const [dbMode, setDbMode] = useState('local-sqlite');
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [tab, setTabState] = useState<string>(getInitialTab);
-  const [navIntent, setNavIntent] = useState<NavIntent | null>(null);
+  const [navIntent, setNavIntent] = useState<NavIntent | null>(getInitialNavIntent);
   const [printDoc, setPrintDoc] = useState<PrintDoc | null>(null);
   const [showShare, setShowShare] = useState(false);
   const [showChangePwd, setShowChangePwd] = useState(false);
@@ -104,6 +130,9 @@ export default function App() {
     } else if ((nextTab === 'delivery3pl' || nextTab === 'orders') && intent?.subTab === 'quote') {
       resolvedTab = 'quote';
       resolvedIntent = undefined;
+    } else if (nextTab === 'delivery3pl') {
+      resolvedTab = 'orders';
+      resolvedIntent = { ...intent, subTab: 'orders' };
     }
     if (!VALID_TABS.has(resolvedTab)) return;
     const permKey = MODULE_META[resolvedTab]?.permKey || resolvedTab;
@@ -175,17 +204,18 @@ export default function App() {
     }
   }, [user, tab]);
 
-  // Operations Department Tiles (3PL Report #1, then Dispatch, Shipping Quote, Warehouse, Allowance)
+  // Operations Department Tiles (Unified Orders + 3PL Report #1, then Dispatch, Shipping Quote, Warehouse, Allowance)
   const opsTiles: SubModuleTile[] = useMemo(() => {
     if (!user) return [];
     const list: SubModuleTile[] = [];
-    if (canDo(user, 'delivery3pl', 'view')) {
+    const canUnifiedOrders3pl = canDo(user, 'orders.orders', 'view') || canDo(user, 'delivery3pl', 'view');
+    if (canUnifiedOrders3pl) {
       list.push({
-        id: 'delivery3pl',
-        labelVi: 'Báo cáo 3PL (POS)',
-        labelEn: '3PL Report (POS)',
-        descVi: 'Đối soát phí 3PL, phí giao/lắp & bảng Pivot theo tháng',
-        descEn: '3PL fee audit, delivery/install fees & monthly Pivot report',
+        id: 'orders_3pl',
+        labelVi: 'Đơn hàng & Báo cáo 3PL',
+        labelEn: 'Orders & 3PL Report',
+        descVi: 'Gộp chung Danh sách Đơn giao/lắp & Đối soát 3PL (POS) trên 1 màn hình, tự động tìm mã hóa đơn',
+        descEn: 'Unified Delivery Orders & 3PL (POS) audit on one screen with instant invoice auto-search',
         icon: BarChart3,
         gradient: 'bg-gradient-to-br from-[#2D7A8C] to-[#194E5C]',
       });
@@ -623,7 +653,13 @@ export default function App() {
                 'Operations & Logistics Department — select a module below.'
               )}
               tiles={opsTiles}
-              onSelect={(id) => navigateTo(id)}
+              onSelect={(id) => {
+                if (id === 'orders_3pl') {
+                  navigateTo('orders', { subTab: 'orders' });
+                } else {
+                  navigateTo(id);
+                }
+              }}
             />
           ) : tab === 'dept_product' ? (
             <SubModuleLauncher

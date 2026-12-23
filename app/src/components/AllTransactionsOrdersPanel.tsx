@@ -81,13 +81,12 @@ export default function AllTransactionsOrdersPanel({ user, onToast, onNavigate }
   };
 
   const jumpToOperations = (row: any) => {
-    if (!onNavigate) return;
-    setSelectedRow(null);
-    if (row.order_id) {
-      onNavigate('orders', { subTab: 'orders', openOrderId: row.order_id, openOrderInvoice: row.slip_no });
-    } else {
-      onNavigate('delivery3pl', { open3plSlipNo: row.slip_no });
-    }
+    const params = new URLSearchParams();
+    params.set('sub', 'orders');
+    params.set('invoice', String(row.slip_no || ''));
+    if (row.order_id) params.set('orderId', String(row.order_id));
+    const url = `${window.location.origin}${window.location.pathname}#orders?${params.toString()}`;
+    window.open(url, '_blank', 'noopener');
   };
 
   const updateMeta = async (
@@ -253,6 +252,11 @@ export default function AllTransactionsOrdersPanel({ user, onToast, onNavigate }
             <option value="Online">Online</option>
             <option value="Offline">Offline</option>
           </select>
+          <select value={orderKind} onChange={e => setOrderKind(e.target.value as any)} className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white font-semibold cursor-pointer">
+            <option value="ALL">{t('Tất cả (Delivery + Non-Delivery)', 'All Types (Delivery + Non-Delivery)')}</option>
+            <option value="DELIVERY">Delivery Orders</option>
+            <option value="NON_DELIVERY">Non-Delivery Orders</option>
+          </select>
           {channelFilter === 'Online' && (
             <select value={platformFilter} onChange={e => setPlatformFilter(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-indigo-300 bg-indigo-50 text-indigo-900 font-semibold cursor-pointer">
               <option value="ALL">{t('Mọi kênh Online', 'All Platforms')}</option>
@@ -385,16 +389,7 @@ export default function AllTransactionsOrdersPanel({ user, onToast, onNavigate }
                     </select>
                   </td>
                   <td className="py-2 px-3 text-center whitespace-nowrap">
-                    {row.is_delivery && onNavigate ? (
-                      <button
-                        type="button"
-                        onClick={() => jumpToOperations(row)}
-                        className="px-2 py-1 rounded-lg bg-blue-50 border border-blue-200 text-[#224B85] text-[10px] font-bold hover:bg-blue-100 inline-flex items-center gap-0.5 cursor-pointer"
-                        title={t('Mở thông tin giao hàng & lắp đặt bên Operations', 'Open Delivery & Install in Operations')}
-                      >
-                        Operations <ArrowUpRight className="w-3 h-3" />
-                      </button>
-                    ) : (
+                    <div className="inline-flex items-center justify-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => openOrderModal(row)}
@@ -402,7 +397,17 @@ export default function AllTransactionsOrdersPanel({ user, onToast, onNavigate }
                       >
                         {t('Chi tiết', 'Details')}
                       </button>
-                    )}
+                      {row.is_delivery && (
+                        <button
+                          type="button"
+                          onClick={() => jumpToOperations(row)}
+                          className="px-2 py-1 rounded-lg bg-blue-50 border border-blue-200 text-[#224B85] text-[10px] font-bold hover:bg-blue-100 inline-flex items-center gap-0.5 cursor-pointer"
+                          title={t('Mở thông tin giao hàng & lắp đặt bên Operations ở tab mới', 'Open Delivery & Install in Operations (new tab)')}
+                        >
+                          Operations <ArrowUpRight className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}

@@ -13,6 +13,7 @@ const KtvFieldBoard = lazy(() => import('../components/KtvFieldBoard'));
 const HandoverModal = lazy(() => import('../components/HandoverModal'));
 const MergeModal = lazy(() => import('../components/MergeModal'));
 const ShippingQuotePanel = lazy(() => import('../components/ShippingQuotePanel'));
+const DeliveryTrackingView = lazy(() => import('./DeliveryTrackingView'));
 const ORDER_PAGE_SIZE = 60;
 const HANDOVER_PAGE_SIZE = 60;
 
@@ -68,7 +69,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
     if (navIntent?.subTab && ['ktv_today', 'schedule', 'orders', 'handovers', 'quote'].includes(navIntent.subTab)) {
       return navIntent.subTab as OrdersSubTab;
     }
-    if (navIntent?.openOrderId || navIntent?.openOrderInvoice || navIntent?.openHandoverId) {
+    if (navIntent?.openOrderId || navIntent?.openOrderInvoice || navIntent?.searchInvoice || navIntent?.open3plSlipNo || navIntent?.openHandoverId) {
       return navIntent.openHandoverId ? 'handovers' : 'orders';
     }
     if (isKtvOnlyOrders && canDo(user, 'orders.ktv_today', 'view')) {
@@ -76,6 +77,17 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
     }
     return null;
   });
+  const canView3pl = canDo(user, 'delivery3pl', 'view');
+  const [unifiedMode, setUnifiedModeState] = useState<'both' | 'orders' | '3pl'>(() => {
+    const saved = localStorage.getItem('benom_ops_unified_mode');
+    if (saved === 'both' || saved === 'orders' || saved === '3pl') return saved;
+    return 'both';
+  });
+  const setUnifiedMode = (m: 'both' | 'orders' | '3pl') => {
+    setUnifiedModeState(m);
+    localStorage.setItem('benom_ops_unified_mode', m);
+  };
+  const [embeddedOpenSlipNo, setEmbeddedOpenSlipNo] = useState<string | null>(null);
   const setSubTab = (v: OrdersSubTab | null) => {
     setSubTabState(v);
   };
@@ -183,12 +195,15 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
 
   useEffect(() => {
     if (!subTab || subTab === 'quote') return;
-    if (subTab === 'handovers') {
-      loadHandovers(0, false);
-    } else {
-      loadOrders(0, false);
-    }
-  }, [subTab, statusFilter, hoDocType, hoStatus]);
+    const timer = setTimeout(() => {
+      if (subTab === 'handovers') {
+        loadHandovers(0, false);
+      } else {
+        loadOrders(0, false);
+      }
+    }, (q || hoQ) ? 250 : 0);
+    return () => clearTimeout(timer);
+  }, [subTab, statusFilter, hoDocType, hoStatus, q, hoQ]);
 
   // Cross-module deep-link consumer: immediately opens HandoverModal or EditOrderModal
   useEffect(() => {
@@ -198,6 +213,15 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
 
     if (intent.subTab === 'ktv_today' || intent.subTab === 'schedule' || intent.subTab === 'orders' || intent.subTab === 'handovers' || intent.subTab === 'quote') {
       setSubTab(intent.subTab);
+    }
+    if (intent.searchInvoice) {
+      setSubTab('orders');
+      setQ(intent.searchInvoice);
+    }
+    if (intent.open3plSlipNo) {
+      setSubTab('orders');
+      setQ(intent.open3plSlipNo);
+      setEmbeddedOpenSlipNo(intent.open3plSlipNo);
     }
 
     (async () => {
@@ -562,10 +586,10 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
       },
       {
         id: 'orders',
-        labelVi: 'Danh sách Đơn hàng',
-        labelEn: 'Delivery Orders',
-        descVi: 'Quản lý đơn giao/lắp, khóa an toàn ≥ 25 kg & gộp đơn',
-        descEn: 'Manage orders, >= 25kg 2-Tech safety lock & merge',
+        labelVi: 'Đơn hàng & Báo cáo 3PL',
+        labelEn: 'Orders & 3PL Report',
+        descVi: 'Gộp chung Danh sách Đơn giao/lắp & Báo cáo 3PL (POS), tìm mã hóa đơn tự động',
+        descEn: 'Unified Delivery Orders & 3PL (POS) report with instant invoice auto-search',
         badge: totalOrders > 0 ? totalOrders : undefined,
         icon: Truck,
         gradient: 'bg-gradient-to-br from-[#C97B35] to-[#8F4F1B]',
@@ -652,34 +676,83 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
         </Suspense>
       ) : subTab === 'orders' ? (
         <>
-          {/* Filter Bar */}
-          <form onSubmit={e => { e.preventDefault(); loadData(); }} className="flex flex-wrap gap-2">
-            <div className="relative flex-1 min-w-[200px]">
-              <Search className="w-4 h-4 text-[#6e5543] absolute left-3 top-2.5" />
-              <input
-                value={q}
-                onChange={e => setQ(e.target.value)}
-                placeholder={t('Tìm Mã hóa đơn, Khách hàng, SĐT, Mã vận đơn...', 'Search Invoice No., Customer, Phone, AWB...')}
-                className="w-full pl-9 pr-3 py-2 rounded-lg border border-[#D6BCA5] bg-white text-xs"
-              />
+          {/* Unified Auto-Search & Layout Mode Bar */}
+          <div className="bg-white rounded-xl border border-[#E6DDD1] p-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
+              <div className="relative flex-1 min-w-[220px] max-w-md">
+                <Search className="w-4 h-4 text-[#6e5543] absolute left-3 top-2.5" />
+                <input
+                  value={q}
+                  onChange={e => setQ(e.target.value)}
+                  placeholder={t('Nhập mã hóa đơn, khách hàng, SĐT, 3PL (tự động tìm)...', 'Type Invoice No., Customer, Phone, 3PL (auto-search)...')}
+                  className="w-full pl-9 pr-8 py-2 rounded-lg border border-[#D6BCA5] bg-[#FAF7F2] focus:bg-white text-xs font-medium"
+                />
+                {q && (
+                  <button
+                    type="button"
+                    onClick={() => setQ('')}
+                    className="absolute right-2.5 top-2 text-[#6e5543] hover:text-[#3B281A] cursor-pointer"
+                    title={t('Xóa từ khóa', 'Clear search')}
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+              {unifiedMode !== '3pl' && (
+                <select
+                  value={statusFilter}
+                  onChange={e => setStatusFilter(e.target.value)}
+                  className="px-3 py-2 rounded-lg border border-[#D6BCA5] bg-white text-xs font-medium cursor-pointer"
+                >
+                  <option value="">{t('Tất cả trạng thái', 'All Statuses')}</option>
+                  <option value="New">{t('Mới tạo (New)', 'New')}</option>
+                  <option value="In Transit">{t('Đang giao (In Transit)', 'In Transit')}</option>
+                  <option value="Done">{t('Hoàn tất (Done)', 'Done')}</option>
+                  <option value="Cancelled">{t('Đã hủy (Cancelled)', 'Cancelled')}</option>
+                  <option value="Merged">{t('Đã gộp vào đơn khác (Merged)', 'Merged')}</option>
+                </select>
+              )}
             </div>
-            <select
-              value={statusFilter}
-              onChange={e => setStatusFilter(e.target.value)}
-              className="px-3 py-2 rounded-lg border border-[#D6BCA5] bg-white text-xs font-medium"
-            >
-              <option value="">{t('Tất cả trạng thái', 'All Statuses')}</option>
-              <option value="New">{t('Mới tạo (New)', 'New')}</option>
-              <option value="In Transit">{t('Đang giao (In Transit)', 'In Transit')}</option>
-              <option value="Done">{t('Hoàn tất (Done)', 'Done')}</option>
-              <option value="Cancelled">{t('Đã hủy (Cancelled)', 'Cancelled')}</option>
-              <option value="Merged">{t('Đã gộp vào đơn khác (Merged)', 'Merged')}</option>
-            </select>
-            <button type="submit" className="px-4 py-2 rounded-lg bg-[#3B281A] text-white text-xs font-semibold cursor-pointer">{t('Lọc', 'Filter')}</button>
-          </form>
+
+            {canView3pl && (
+              <div className="inline-flex rounded-lg border border-[#D6BCA5] bg-[#FAF7F2] p-0.5 text-xs">
+                {([
+                  ['both', t('Gộp chung (Đơn + 3PL)', 'Unified (Orders + 3PL)')],
+                  ['orders', t('Chỉ Đơn hàng', 'Orders Only')],
+                  ['3pl', t('Chỉ Báo cáo 3PL', '3PL Report Only')],
+                ] as const).map(([mode, lbl]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => setUnifiedMode(mode)}
+                    className={`px-2.5 py-1.5 rounded-md font-bold cursor-pointer transition-colors ${
+                      unifiedMode === mode ? 'bg-[#3B281A] text-white' : 'text-[#3B281A] hover:bg-[#EFE7DC]'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
 
           {/* Orders Table */}
+          {(unifiedMode !== '3pl' || !canView3pl) && (
           <div className="bg-white rounded-xl border border-[#E6DDD1] overflow-hidden">
+            <div className="px-4 py-2.5 bg-[#FAF7F2] border-b border-[#E6DDD1] flex items-center justify-between gap-2">
+              <div className="font-bold text-xs text-[#3B281A] flex items-center gap-1.5">
+                <Truck className="w-4 h-4 text-[#C97B35]" />
+                {t('Danh sách Đơn Giao / Lắp đặt (Điều phối)', 'Delivery & Installation Orders (Dispatch)')}
+                <span className="px-2 py-0.5 rounded-full bg-white border border-[#D6BCA5] text-[11px] text-[#3B281A]">
+                  {orders.length}/{totalOrders}
+                </span>
+              </div>
+              {q.trim() && (
+                <span className="text-[11px] text-[#224B85] font-semibold">
+                  {t('Đang lọc tự động theo:', 'Auto-filtering:')} <span className="font-mono">{q.trim()}</span>
+                </span>
+              )}
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
                 <thead>
@@ -699,7 +772,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                         <div className="font-bold text-[#3B281A] flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => onNavigate?.('delivery3pl', { open3plSlipNo: o.invoice_no })}
+                            onClick={() => canView3pl ? setEmbeddedOpenSlipNo(o.invoice_no) : onNavigate?.('delivery3pl', { open3plSlipNo: o.invoice_no })}
                             className="font-mono hover:text-[#224B85] hover:underline cursor-pointer text-left"
                             title={t('Mở pop-up Chi tiết POS & 3PL', 'Open POS & 3PL Detail Modal')}
                           >
@@ -852,6 +925,13 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                 </tbody>
               </table>
             </div>
+            {orders.length === 0 && (
+              <div className="py-6 text-center text-xs text-[#6e5543]">
+                {q.trim()
+                  ? t(`Chưa có đơn điều phối khớp "${q.trim()}" (kiểm tra bảng Báo cáo 3PL bên dưới để đẩy sang Điều phối).`, `No dispatch order matching "${q.trim()}" (check 3PL Report below to push to Dispatch).`)
+                  : t('Không có đơn hàng nào.', 'No orders found.')}
+              </div>
+            )}
             {orders.length < totalOrders && (
               <div className="p-3 bg-[#FAF7F2] border-t border-[#E6DDD1] flex items-center justify-between text-xs">
                 <span className="text-[#6e5543]">{t('Đang hiển thị', 'Showing')} <strong>{orders.length}</strong> / {totalOrders} {t('đơn hàng', 'orders')}</span>
@@ -865,6 +945,23 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
               </div>
             )}
           </div>
+          )}
+
+          {/* Embedded 3PL Delivery Tracking Report (synced live with unified search) */}
+          {canView3pl && unifiedMode !== 'orders' && (
+            <Suspense fallback={<div className="bg-white rounded-xl border border-[#E6DDD1] p-6 text-center text-xs text-[#6e5543]">{t('Đang tải Báo cáo 3PL...', 'Loading 3PL Report...')}</div>}>
+              <DeliveryTrackingView
+                user={user}
+                onToast={onToast}
+                onNavigate={onNavigate}
+                embedded
+                externalSearchQ={q}
+                onOrderSynced={() => loadOrders(0, false)}
+                openSlipNo={embeddedOpenSlipNo}
+                onConsumeOpenSlip={() => setEmbeddedOpenSlipNo(null)}
+              />
+            </Suspense>
+          )}
         </>
       ) : (
         /* HANDOVERS (BM-01 / BM-05 Vertical List Table matching Orders) */
