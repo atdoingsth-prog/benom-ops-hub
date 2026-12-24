@@ -242,10 +242,14 @@ export default function ProductMasterFormModal({ mode, initialProduct, dropdowns
               </div>
 
               <div>
-                <label className="font-semibold text-[#6e5543]">Product Type</label>
+                <label className="font-semibold text-[#6e5543]">{t('Business Model (Loại SP)', 'Business Model')}</label>
                 <select value={form.product_type || ''} onChange={e => setField('product_type', e.target.value)} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg bg-white font-semibold">
                   <option value="">—</option>
-                  {dropdowns.product_types.map(pt => <option key={pt} value={pt}>{pt}</option>)}
+                  {dropdowns.product_types.map(pt => (
+                    <option key={pt} value={pt}>
+                      {pt === 'Hàng sản xuất' ? t('Hàng sản xuất', 'Manufacture (benom)') : pt}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div>

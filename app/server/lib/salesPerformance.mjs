@@ -1,5 +1,6 @@
 import { dbAll } from '../db.mjs';
 import { getServerCache, setServerCache } from './cache.mjs';
+import { resolveBusinessModel } from './posCache.mjs';
 import { getSlipContextForPerformance } from './salesOverview.mjs';
 
 function round1(n) {
@@ -213,15 +214,18 @@ export async function computeSalesPerformance(params = {}) {
   const getSkuMeta = (bc) => {
     const p = prodMap.get(bc);
     const fb = erpFallbackMeta.get(bc);
+    const supCode = p?.supplier_code || fb?.supplier || '';
+    const supName = p?.supplier_name || fb?.supplier || 'Khác';
+    const resolvedPt = resolveBusinessModel(p?.product_type, supCode, supName);
     return {
       barcode: bc,
       name_vn: p?.name_vn || fb?.name || bc,
       name_en: p?.name_en || '',
       category: p?.category || 'Chưa phân loại',
       product_family: p?.product_family || '',
-      product_type: p?.product_type || '',
-      supplier_code: p?.supplier_code || fb?.supplier || '',
-      supplier_name: p?.supplier_name || fb?.supplier || 'Khác',
+      product_type: resolvedPt,
+      supplier_code: supCode,
+      supplier_name: supName,
       retail_price: Number(p?.retail_price) || 0,
       cost_price: Number(p?.cost_price) || 0,
       min_stock_3001: Number(p?.min_stock_3001) || 2,

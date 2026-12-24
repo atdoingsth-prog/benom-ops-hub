@@ -532,9 +532,9 @@ export default function MasterDataView({ user, onToast, onNavigate, navIntent, o
                         ) : (
                           <span className="text-[11px] text-[#a38f7e]">—</span>
                         )}
-                        {p.product_family && (
+                        {(p.product_family || p.sub_family) && (
                           <div className="text-[10px] text-[#6e5543]">
-                            {p.product_family}{p.sub_family ? ` · ${p.sub_family}` : ''}
+                            {p.product_family || ''}{p.product_family && p.sub_family ? ' · ' : ''}{p.sub_family ? <span className="font-semibold text-[#3B281A]">{p.sub_family}</span> : ''}
                           </div>
                         )}
                       </td>
@@ -542,7 +542,7 @@ export default function MasterDataView({ user, onToast, onNavigate, navIntent, o
                         <div className="flex flex-col gap-1">
                           {p.product_type && (
                             <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold w-fit ${p.product_type === 'Hàng sản xuất' ? 'bg-[#EFE7DC] text-[#3B281A]' : 'bg-blue-50 text-[#224B85]'}`}>
-                              {p.product_type}
+                              {p.product_type === 'Hàng sản xuất' ? t('Hàng sản xuất', 'Manufacture (benom)') : p.product_type}
                             </span>
                           )}
                           {p.pos_status && (

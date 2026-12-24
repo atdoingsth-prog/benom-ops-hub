@@ -63,25 +63,193 @@ function parseWarrantyMonths(policy) {
   return m ? Number(m[1]) || 0 : 0;
 }
 
+function normalizeBusinessModel(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (/hàng sản xuất|hang san xuat|manufacture/i.test(s)) return 'Hàng sản xuất';
+  if (/traffic/i.test(s)) return 'Traffic Builder';
+  return s;
+}
+
 export async function importMasterCsvRows(csvText) {
   const rows = parseRfc4180Csv(csvText);
-  if (rows.length < 3) {
+  if (rows.length < 2) {
     throw new Error('File CSV Master Data không hợp lệ hoặc không có dữ liệu.');
   }
   const existingRows = await dbAll(
-    `SELECT barcode, name_vn, name_en, cost_price, box_w_cm, box_d_cm, box_h_cm FROM products`
+    `SELECT barcode, name_vn, name_en, cost_price, box_w_cm, box_d_cm, box_h_cm, has_label, has_hdlr, has_hdbq, has_hangtag FROM products`
   );
   const existingMap = new Map(existingRows.map(r => [String(r.barcode || '').trim(), r]));
 
+  const headerRow = rows[0].map(c => String(c || '').trim().toLowerCase());
+  const isSuperMasterV2 = headerRow.includes('business model') && headerRow.includes('barcode');
+
+  const stmts = [];
+  let inserted = 0;
+  let updated = 0;
+
+  if (isSuperMasterV2) {
+    const colIdx = (name) => headerRow.findIndex(h => h === name.toLowerCase());
+    const iSku = colIdx('sku');
+    const iBc = colIdx('barcode');
+    const iVCode = colIdx('vendor code');
+    const iVName = colIdx('vendor name');
+    const iBrand = colIdx('brand / xưởng');
+    const iBiz = colIdx('business model');
+    const iNameVn = colIdx('product name vn');
+    const iNameEn = colIdx('product name en');
+    const iVerVn = colIdx('version name vn');
+    const iVerEn = colIdx('version name en');
+    const iCat = colIdx('category');
+    const iFam = colIdx('product family');
+    const iSubFam = colIdx('sub family');
+    const iMat = colIdx('material');
+    const iColor = colIdx('color');
+    const iLen = colIdx('length (mm)');
+    const iWid = colIdx('width (mm)');
+    const iHei = colIdx('height (mm)');
+    const iWeight = colIdx('net weight (g)');
+    const iVol = colIdx('volume (ml)');
+    const iPrice = colIdx('retail price (vnd)');
+    const iLife = colIdx('lifecycle status');
+    const iPos = colIdx('pos status');
+    const iLaunch = colIdx('launch date');
+    const iProj = colIdx('project id');
+    const iUnit = colIdx('unit');
+    const iCountry = colIdx('country');
+    const iShelf = colIdx('shelf life');
+    const iWarr = colIdx('warranty');
+    const iBoxType = colIdx('box type');
+    const iBoxL = colIdx('box l (mm)');
+    const iBoxW = colIdx('box w (mm)');
+    const iBoxH = colIdx('box h (mm)');
+    const iCbm = colIdx('cbm (m3)');
+    const iImg = colIdx('image (link)');
+    const iNote = colIdx('note');
+    const g = (r, idx) => (idx >= 0 ? String(r[idx] ?? '').trim() : '');
+
+    for (let i = 1; i < rows.length; i++) {
+      const r = rows[i];
+      const barcode = g(r, iBc);
+      if (!barcode || !/^\d{6,}$/.test(barcode)) continue;
+      const prev = existingMap.get(barcode);
+
+      const sku = g(r, iSku);
+      const supplier_code = g(r, iVCode);
+      const vendorName = g(r, iVName);
+      const brandName = g(r, iBrand);
+      const supplier_name = brandName && vendorName && brandName.toLowerCase() !== vendorName.toLowerCase()
+        ? `${vendorName} (${brandName})`
+        : (vendorName || brandName);
+      const product_type = normalizeBusinessModel(g(r, iBiz));
+      const baseNameVn = g(r, iNameVn);
+      const baseNameEn = g(r, iNameEn);
+      const version_vn = g(r, iVerVn);
+      const version_en = g(r, iVerEn);
+      const name_vn = version_vn || baseNameVn || (prev?.name_vn || barcode);
+      const name_en = version_en || baseNameEn || (prev?.name_en || '');
+      const category = g(r, iCat);
+      const product_family = g(r, iFam);
+      const sub_family = g(r, iSubFam);
+      const material = g(r, iMat);
+      const color = g(r, iColor);
+      const length_mm = numVal(g(r, iLen));
+      const width_mm = numVal(g(r, iWid));
+      const height_mm = numVal(g(r, iHei));
+      const net_weight_g = numVal(g(r, iWeight));
+      const volume_ml = numVal(g(r, iVol));
+      const retail_price = numVal(g(r, iPrice));
+      const lifecycle_status = g(r, iLife) || 'Active';
+      const status = lifecycle_status;
+      const pos_status = g(r, iPos);
+      const launching_time = g(r, iLaunch);
+      const product_id = g(r, iProj);
+      const unit = g(r, iUnit) || 'Cai';
+      const country = g(r, iCountry) || 'Viet Nam';
+      const shelf_life = g(r, iShelf);
+      const warranty_policy = g(r, iWarr) || 'Không bảo hành';
+      const warranty_months = parseWarrantyMonths(warranty_policy);
+      const box_type = g(r, iBoxType);
+      const boxLmm = numVal(g(r, iBoxL));
+      const boxWmm = numVal(g(r, iBoxW));
+      const boxHmm = numVal(g(r, iBoxH));
+      const csvBoxW = boxLmm > 0 ? Math.round((boxLmm / 10) * 100) / 100 : 0;
+      const csvBoxD = boxWmm > 0 ? Math.round((boxWmm / 10) * 100) / 100 : 0;
+      const csvBoxH = boxHmm > 0 ? Math.round((boxHmm / 10) * 100) / 100 : 0;
+      const box_w_cm = prev && Number(prev.box_w_cm) > 0 ? Number(prev.box_w_cm) : csvBoxW;
+      const box_d_cm = prev && Number(prev.box_d_cm) > 0 ? Number(prev.box_d_cm) : csvBoxD;
+      const box_h_cm = prev && Number(prev.box_h_cm) > 0 ? Number(prev.box_h_cm) : csvBoxH;
+      const cbm_m3 = numVal(g(r, iCbm));
+      const image_url = g(r, iImg);
+      const description = g(r, iNote);
+
+      if (prev) updated++;
+      else inserted++;
+
+      stmts.push({
+        sql: `
+          INSERT INTO products (
+            barcode, sku, product_id, image_url, name_vn, name_en, version_vn, version_en,
+            category, product_family, sub_family, product_type, pos_status, status, lifecycle_status,
+            launching_time, item_type, supplier_code, supplier_name, retail_price, unit,
+            material, color, length_mm, width_mm, height_mm, net_weight_g, volume_ml,
+            box_w_cm, box_d_cm, box_h_cm, box_type, cbm_m3,
+            warranty_policy, warranty_months, shelf_life, country, description
+          ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+          ON CONFLICT(barcode) DO UPDATE SET
+            sku = CASE WHEN excluded.sku != '' THEN excluded.sku ELSE products.sku END,
+            product_id = CASE WHEN excluded.product_id != '' THEN excluded.product_id ELSE products.product_id END,
+            image_url = CASE WHEN excluded.image_url != '' THEN excluded.image_url ELSE products.image_url END,
+            name_vn = CASE WHEN excluded.name_vn != '' THEN excluded.name_vn ELSE products.name_vn END,
+            name_en = CASE WHEN excluded.name_en != '' THEN excluded.name_en ELSE products.name_en END,
+            version_vn = excluded.version_vn,
+            version_en = excluded.version_en,
+            category = excluded.category,
+            product_family = excluded.product_family,
+            sub_family = excluded.sub_family,
+            product_type = excluded.product_type,
+            pos_status = excluded.pos_status,
+            status = excluded.status,
+            lifecycle_status = excluded.lifecycle_status,
+            launching_time = CASE WHEN excluded.launching_time != '' THEN excluded.launching_time ELSE products.launching_time END,
+            supplier_code = CASE WHEN excluded.supplier_code != '' THEN excluded.supplier_code ELSE products.supplier_code END,
+            supplier_name = CASE WHEN excluded.supplier_name != '' THEN excluded.supplier_name ELSE products.supplier_name END,
+            retail_price = CASE WHEN excluded.retail_price > 0 THEN excluded.retail_price ELSE products.retail_price END,
+            unit = CASE WHEN excluded.unit != '' THEN excluded.unit ELSE products.unit END,
+            material = CASE WHEN excluded.material != '' THEN excluded.material ELSE products.material END,
+            color = CASE WHEN excluded.color != '' THEN excluded.color ELSE products.color END,
+            length_mm = CASE WHEN excluded.length_mm > 0 THEN excluded.length_mm ELSE products.length_mm END,
+            width_mm = CASE WHEN excluded.width_mm > 0 THEN excluded.width_mm ELSE products.width_mm END,
+            height_mm = CASE WHEN excluded.height_mm > 0 THEN excluded.height_mm ELSE products.height_mm END,
+            net_weight_g = CASE WHEN excluded.net_weight_g > 0 THEN excluded.net_weight_g ELSE products.net_weight_g END,
+            volume_ml = CASE WHEN excluded.volume_ml > 0 THEN excluded.volume_ml ELSE products.volume_ml END,
+            box_w_cm = CASE WHEN products.box_w_cm > 0 THEN products.box_w_cm ELSE excluded.box_w_cm END,
+            box_d_cm = CASE WHEN products.box_d_cm > 0 THEN products.box_d_cm ELSE excluded.box_d_cm END,
+            box_h_cm = CASE WHEN products.box_h_cm > 0 THEN products.box_h_cm ELSE excluded.box_h_cm END,
+            box_type = CASE WHEN excluded.box_type != '' THEN excluded.box_type ELSE products.box_type END,
+            cbm_m3 = CASE WHEN excluded.cbm_m3 > 0 THEN excluded.cbm_m3 ELSE products.cbm_m3 END,
+            warranty_policy = excluded.warranty_policy,
+            warranty_months = excluded.warranty_months,
+            shelf_life = excluded.shelf_life,
+            country = excluded.country,
+            description = CASE WHEN excluded.description != '' THEN excluded.description ELSE products.description END
+        `,
+        args: [
+          barcode, sku, product_id, image_url, name_vn, name_en, version_vn, version_en,
+          category, product_family, sub_family, product_type, pos_status, status, lifecycle_status,
+          launching_time, 'PRODUCT', supplier_code, supplier_name, retail_price, unit,
+          material, color, length_mm, width_mm, height_mm, net_weight_g, volume_ml,
+          box_w_cm, box_d_cm, box_h_cm, box_type, cbm_m3,
+          warranty_policy, warranty_months, shelf_life, country, description,
+        ],
+      });
+    }
+  } else {
   const dataRows = rows.slice(1).filter(r => {
     const bc = String(r[2] || '').trim();
     const first = String(r[0] || '').trim().toLowerCase();
     return bc && bc.toLowerCase() !== 'manual input' && first !== 'manual input';
   });
-
-  const stmts = [];
-  let inserted = 0;
-  let updated = 0;
 
   for (const r of dataRows) {
     const barcode = String(r[2] || '').trim();
@@ -246,6 +414,7 @@ export async function importMasterCsvRows(csvText) {
         product_type, pos_status,
       ],
     });
+  }
   }
 
   for (let i = 0; i < stmts.length; i += 80) {

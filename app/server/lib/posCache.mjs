@@ -38,6 +38,42 @@ export function resolveStoreCode(storeCode, posTerminal, terminalMap = DEFAULT_T
   return s || '3001';
 }
 
+// Official Benom Super Master v0.2 (11_NCC) Vendor -> Business Model mapping
+const MANUFACTURE_VENDOR_CODES = new Set([
+  '100806', '100807', '100808', '100809', '100815', '100830', '100831', '100891', '100899',
+  'NEW-001', 'NEW-002', 'NEW-003', 'NEW-004', 'NEW-005', 'NEW-006', 'NEW-007', 'NEW-008',
+]);
+const TRAFFIC_VENDOR_CODES = new Set([
+  '100234', '100523', '100645', '100773', '100810', '100811', '100812', '100813', '100814',
+  '100818', '100819', '100820', '100821', '100839', '100843', '100845', '100855', '100866',
+  '100900', 'NEW-010', 'NEW-012',
+]);
+const MANUFACTURE_NAME_RE = /hiểu đức|hieu duc|savimex|cabay|apetit|an do|gaia|elek|á đông|a dong|gốm nghệ|gom nghe|meno ceramic|gốm thắng|gom thang|trường thái|truong thai|isseiki|oriental rain|vũ atelier|vu atelier|thạch việt|thach viet|mika|viet hi tech|dreampod/i;
+const TRAFFIC_NAME_RE = /nắng ceramic|nang ceramic|kinto|hario|okinawa|nippon|areme|the bee|quinta|happier|blue in green|pacamara|người làm vườn|nguoi lam vuon|springhill|hương như|huong nhu|huongnhu|sakura|tbros|maison'?s nectar|imacha|à ơi|a oi|uruan|cocoa project/i;
+
+/**
+ * Resolve normalized Business Model for analytics:
+ * returns 'Manufacture (benom)', 'Traffic Builder', or '' (if truly unknown / service fee).
+ */
+export function resolveBusinessModel(productType, supplierCode = '', supplierName = '') {
+  const pt = String(productType || '').trim();
+  if (pt) {
+    if (/hàng sản xuất|hang san xuat|manufacture/i.test(pt)) return 'Manufacture (benom)';
+    if (/traffic/i.test(pt)) return 'Traffic Builder';
+  }
+  const sc = String(supplierCode || '').trim().toUpperCase();
+  if (sc) {
+    if (MANUFACTURE_VENDOR_CODES.has(sc)) return 'Manufacture (benom)';
+    if (TRAFFIC_VENDOR_CODES.has(sc)) return 'Traffic Builder';
+  }
+  const sn = String(supplierName || '').trim();
+  if (sn) {
+    if (MANUFACTURE_NAME_RE.test(sn)) return 'Manufacture (benom)';
+    if (TRAFFIC_NAME_RE.test(sn)) return 'Traffic Builder';
+  }
+  return '';
+}
+
 /**
  * Shared lean POS receipts cache (15 min TTL, ~2-3 MB RAM for ~6k rows).
  * Reused across Sales Overview, Sales Performance slip_context, Staff Performance & All Transactions

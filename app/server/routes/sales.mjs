@@ -20,6 +20,7 @@ import {
   loadPosReceiptsLean,
   loadPosSlipNetExclMap,
   loadTerminalStoreMap,
+  resolveBusinessModel,
   resolveStoreCode,
 } from '../lib/posCache.mjs';
 import {
@@ -550,7 +551,7 @@ salesRouter.get('/api/sales/staff-performance/details', requirePerm('sales', 'vi
 
   const [allLeanReceipts, products, slipExclMap] = await Promise.all([
     loadPosReceiptsLean(),
-    dbAll(`SELECT barcode, name_vn, name_en, category, product_type, retail_price FROM products`),
+    dbAll(`SELECT barcode, name_vn, name_en, category, product_type, supplier_code, supplier_name, retail_price FROM products`),
     loadPosSlipNetExclMap(),
   ]);
   const allReceipts = [];
@@ -643,8 +644,8 @@ salesRouter.get('/api/sales/staff-performance/details', requirePerm('sales', 'vi
         const qty = Number(it.qty) || 1;
         const rawAmt = Number(it.net_sales ?? it.net_amt ?? it.amount ?? 0) || (Math.abs(qty) * (Number(prod?.retail_price) || 1));
         const cat = prod?.category || 'Chưa phân loại';
-        const ptRaw = prod?.product_type || '';
-        const ptype = ptRaw === 'Hàng sản xuất' ? 'Manufacture (benom)' : (ptRaw || 'Chưa phân loại');
+        const resolvedType = resolveBusinessModel(prod?.product_type, prod?.supplier_code, prod?.supplier_name);
+        const ptype = resolvedType || 'Chưa phân loại';
         return { cat, ptype, qty, weight: Math.max(0.01, Math.abs(rawAmt)) };
       });
       const sumW = weighted.reduce((s, x) => s + x.weight, 0) || 1;
