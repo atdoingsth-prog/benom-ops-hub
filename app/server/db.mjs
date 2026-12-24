@@ -552,7 +552,6 @@ const SCHEMA_STATEMENTS = [
     merged_into TEXT DEFAULT '',
     updated_at TEXT DEFAULT (datetime('now', '+7 hours'))
   )`,
-  `CREATE INDEX IF NOT EXISTS idx_delivery_tracking_month ON delivery_tracking(sales_month)`,
   `CREATE TABLE IF NOT EXISTS bm03_inspections (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     doc_no TEXT UNIQUE NOT NULL,
@@ -866,7 +865,6 @@ const SCHEMA_STATEMENTS = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_layer1_month ON layer1_monthly_sales(store_code, sales_month)`,
   `CREATE INDEX IF NOT EXISTS idx_pos_slips_month ON pos_slips(sales_month, sales_day DESC)`,
-  `CREATE INDEX IF NOT EXISTS idx_erp_store_month ON erp_snapshots(store_code, target_month)`,
   // ─── benom hub 2.2: Product Develop (AP/Contracts, Clearance RACI #5, NPD RACI #1, QC Lot AQL) ───
   `CREATE TABLE IF NOT EXISTS po_payments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1108,9 +1106,86 @@ const SCHEMA_STATEMENTS = [
     created_at TEXT DEFAULT (datetime('now', '+7 hours'))
   )`,
   `CREATE INDEX IF NOT EXISTS idx_sbt_month ON sales_bonus_transparency(sales_month)`,
+  // ─── benom hub 2.6: Store 3001 Cycle Count & Brand Admin / OPEX (RACI #6) ───
+  `CREATE TABLE IF NOT EXISTS store_cycle_counts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_no TEXT UNIQUE NOT NULL,
+    store_code TEXT NOT NULL DEFAULT '3001',
+    count_date TEXT NOT NULL,
+    erp_month TEXT DEFAULT '',
+    scope TEXT DEFAULT 'negative_stock',
+    status TEXT DEFAULT 'Draft',
+    counted_by TEXT DEFAULT '',
+    approved_by TEXT DEFAULT '',
+    approved_at TEXT DEFAULT '',
+    notes TEXT DEFAULT '',
+    created_at TEXT DEFAULT (datetime('now', '+7 hours')),
+    updated_at TEXT DEFAULT (datetime('now', '+7 hours'))
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_cc_store_date ON store_cycle_counts(store_code, count_date DESC, id DESC)`,
+  `CREATE TABLE IF NOT EXISTS store_cycle_count_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    cycle_count_id INTEGER NOT NULL,
+    barcode TEXT NOT NULL,
+    product_name TEXT DEFAULT '',
+    erp_qty REAL DEFAULT 0,
+    counted_qty REAL DEFAULT 0,
+    diff_qty REAL DEFAULT 0,
+    unit_cost REAL DEFAULT 0,
+    diff_value_vnd REAL DEFAULT 0,
+    reason TEXT DEFAULT '',
+    resolution TEXT DEFAULT '',
+    FOREIGN KEY (cycle_count_id) REFERENCES store_cycle_counts(id) ON DELETE CASCADE
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_cci_cc ON store_cycle_count_items(cycle_count_id)`,
+  `CREATE TABLE IF NOT EXISTS payment_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    pr_no TEXT UNIQUE NOT NULL,
+    opex_month TEXT NOT NULL,
+    request_date TEXT NOT NULL,
+    dept TEXT NOT NULL DEFAULT 'OPS',
+    category TEXT NOT NULL DEFAULT 'Khác',
+    title TEXT NOT NULL,
+    payee_name TEXT DEFAULT '',
+    payee_bank TEXT DEFAULT '',
+    ref_type TEXT DEFAULT 'OTHER',
+    ref_code TEXT DEFAULT '',
+    amount_vnd REAL NOT NULL DEFAULT 0,
+    has_vat_invoice INTEGER DEFAULT 0,
+    invoice_no TEXT DEFAULT '',
+    doc_url TEXT DEFAULT '',
+    due_date TEXT DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'Draft',
+    requested_by TEXT DEFAULT '',
+    bm_approved_by TEXT DEFAULT '',
+    bm_approved_at TEXT DEFAULT '',
+    bod_approved_by TEXT DEFAULT '',
+    bod_approved_at TEXT DEFAULT '',
+    acc_paid_by TEXT DEFAULT '',
+    acc_paid_at TEXT DEFAULT '',
+    paid_date TEXT DEFAULT '',
+    reject_reason TEXT DEFAULT '',
+    notes TEXT DEFAULT '',
+    created_at TEXT DEFAULT (datetime('now', '+7 hours')),
+    updated_at TEXT DEFAULT (datetime('now', '+7 hours'))
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_pr_month_dept ON payment_requests(opex_month, dept, status)`,
+  `CREATE INDEX IF NOT EXISTS idx_pr_status_due ON payment_requests(status, due_date)`,
+  `CREATE TABLE IF NOT EXISTS opex_budgets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    opex_month TEXT NOT NULL,
+    dept TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'ALL',
+    budget_vnd REAL NOT NULL DEFAULT 0,
+    note TEXT DEFAULT '',
+    updated_by TEXT DEFAULT '',
+    updated_at TEXT DEFAULT (datetime('now', '+7 hours')),
+    UNIQUE(opex_month, dept, category)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_opex_b_month ON opex_budgets(opex_month, dept)`,
 ];
 
-const SCHEMA_VERSION = '2026-12-22-v28';
+const SCHEMA_VERSION = '2026-12-24-v30';
 
 // Shared Unicode-safe predicate for upholstered sofa line (Sofa + Ghế Bành) — max 2 stacking layers
 export function isSofaProduct(name) {
@@ -1230,6 +1305,8 @@ export async function initDb() {
     `ALTER TABLE products ADD COLUMN barcode_owner TEXT DEFAULT ''`,
     `ALTER TABLE products ADD COLUMN version_en TEXT DEFAULT ''`,
     `ALTER TABLE products ADD COLUMN version_vn TEXT DEFAULT ''`,
+    `ALTER TABLE orders ADD COLUMN promised_date TEXT DEFAULT ''`,
+    `ALTER TABLE orders ADD COLUMN completed_at TEXT DEFAULT ''`,
     `ALTER TABLE products ADD COLUMN launching_time TEXT DEFAULT ''`,
     `ALTER TABLE products ADD COLUMN sub_family TEXT DEFAULT ''`,
     `ALTER TABLE products ADD COLUMN material TEXT DEFAULT ''`,
@@ -2033,6 +2110,27 @@ export async function initDb() {
     sql: `INSERT OR IGNORE INTO sales_channels (name, sort_order, created_by) VALUES (?, ?, 'System')`,
     args: [name, idx + 1],
   }))).catch(() => {});
+
+  // P2: Dynamic POS terminal -> store_code config + backfill Store 1001
+  await dbRun(
+    `INSERT OR IGNORE INTO schema_meta (key, value) VALUES ('pos_terminal_store_map', ?)`,
+    [JSON.stringify({ '20': '1001', '020': '1001' })]
+  ).catch(() => {});
+  await dbRun(
+    `UPDATE pos_receipts SET store_code = '1001' WHERE pos_terminal IN ('20', '020') AND COALESCE(store_code, '') != '1001'`
+  ).catch(() => {});
+
+  // P6: Drop 3 redundant duplicate/prefix indexes to speed up CSV bulk writes
+  await Promise.all([
+    dbRun(`DROP INDEX IF EXISTS idx_warehouse_slips_ref_invoice`).catch(() => {}),
+    dbRun(`DROP INDEX IF EXISTS idx_delivery_tracking_month`).catch(() => {}),
+    dbRun(`DROP INDEX IF EXISTS idx_erp_store_month`).catch(() => {}),
+  ]);
+
+  // Backfill completed_at for historical Done orders (OTIF baseline)
+  await dbRun(
+    `UPDATE orders SET completed_at = COALESCE(NULLIF(delivery_date,''), order_date) WHERE status = 'Done' AND COALESCE(completed_at,'') = ''`
+  ).catch(() => {});
 
   await dbRun(
     `INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('schema_version', ?)`,

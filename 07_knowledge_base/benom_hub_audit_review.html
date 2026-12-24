@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>benom hub — Báo Cáo Kiểm Toán PM & Đề Xuất Duyệt (24/12/2026)</title>
+  <style>
+    :root {
+      --bg: #F8F4EC;
+      --card: #FFFDF9;
+      --ink: #3B281A;
+      --muted: #6E5543;
+      --border: #E6DAC8;
+      --navy: #224B85;
+      --forest: #234E36;
+      --amber: #C97B35;
+      --rose: #B83B35;
+      --purple: #5E3A73;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.55;
+    }
+    header {
+      background: linear-gradient(135deg, #3B281A 0%, #563C28 100%);
+      color: #F8F4EC;
+      padding: 28px 24px;
+      border-bottom: 4px solid var(--amber);
+    }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 24px 20px 80px; }
+    .hdr-inner { max-width: 1180px; margin: 0 auto; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; }
+    h1 { margin: 0 0 6px; font-size: 24px; letter-spacing: -0.3px; }
+    .subtitle { opacity: 0.88; font-size: 13.5px; margin: 0; }
+    .pill {
+      display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700;
+      border: 1px solid rgba(255,255,255,0.28); background: rgba(255,255,255,0.12); color: #fff;
+    }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 24px; }
+    .kpi {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px;
+      box-shadow: 0 2px 8px rgba(59,40,26,0.04);
+    }
+    .kpi-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: var(--muted); }
+    .kpi-val { font-size: 24px; font-weight: 800; margin: 6px 0 4px; font-variant-numeric: tabular-nums; }
+    .kpi-sub { font-size: 12px; color: var(--muted); }
+    .section-title {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+      margin: 28px 0 14px; padding-bottom: 8px; border-bottom: 2px solid var(--border);
+    }
+    .section-title h2 { margin: 0; font-size: 18px; color: var(--ink); }
+    .badge {
+      display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700;
+    }
+    .b-ok { background: #E7F5ED; color: var(--forest); border: 1px solid #B7E1C8; }
+    .b-high { background: #FDECEC; color: var(--rose); border: 1px solid #F5BDBD; }
+    .b-med { background: #FEF4E6; color: #9A5513; border: 1px solid #F3D1A0; }
+    .b-low { background: #EEF3FB; color: var(--navy); border: 1px solid #C6D8F2; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px 20px;
+      margin-bottom: 16px; box-shadow: 0 2px 10px rgba(59,40,26,0.04);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid #EFE7DC; }
+    th { background: #F4ECE0; color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.3px; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    tr:last-child td { border-bottom: none; }
+    .proposal {
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px 20px;
+      margin-bottom: 16px; transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .proposal.approved { border-color: var(--forest); box-shadow: 0 0 0 2px rgba(35,78,54,0.14); }
+    .proposal.deferred { border-color: var(--amber); opacity: 0.92; }
+    .proposal.rejected { border-color: #CCC; opacity: 0.72; }
+    .prop-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 10px; }
+    .prop-title { font-size: 15.5px; font-weight: 800; color: var(--ink); margin: 0; }
+    .prop-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+    .prop-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin: 12px 0; }
+    .box { background: #FAF6EF; border: 1px solid #ECE2D2; border-radius: 10px; padding: 11px 13px; font-size: 12.8px; }
+    .box strong.lbl { display: block; font-size: 11px; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; letter-spacing: 0.3px; }
+    .box.rec { background: #EFF7F2; border-color: #C4E3D0; }
+    .box.rec strong.lbl { color: var(--forest); }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-top: 10px; border-top: 1px dashed var(--border); }
+    button.choice {
+      border: 1px solid var(--border); background: #fff; color: var(--ink); padding: 7px 13px;
+      border-radius: 9px; font-size: 12.5px; font-weight: 700; cursor: pointer; transition: all 0.15s;
+    }
+    button.choice:hover { background: #F4ECE0; }
+    button.choice.active-ok { background: var(--forest); color: #fff; border-color: var(--forest); }
+    button.choice.active-later { background: var(--amber); color: #fff; border-color: var(--amber); }
+    button.choice.active-no { background: #6E5543; color: #fff; border-color: #6E5543; }
+    code {
+      background: #F2E9DC; padding: 1px 6px; border-radius: 5px; font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #563C28;
+    }
+    .sticky-bar {
+      position: fixed; bottom: 0; left: 0; right: 0; background: #2C1D13; color: #F8F4EC;
+      padding: 12px 20px; border-top: 2px solid var(--amber); z-index: 50;
+      box-shadow: 0 -4px 20px rgba(0,0,0,0.18);
+    }
+    .sticky-inner {
+      max-width: 1180px; margin: 0 auto; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
+    }
+    .btn-primary {
+      background: var(--amber); color: #fff; border: none; padding: 9px 16px; border-radius: 10px;
+      font-size: 13px; font-weight: 700; cursor: pointer;
+    }
+    .btn-primary:hover { background: #b36a27; }
+    .note-box {
+      background: #EEF4FC; border: 1px solid #C6D8F2; border-radius: 12px; padding: 12px 15px; font-size: 13px; color: #1A3A68; margin-bottom: 16px;
+    }
+    @media print { .sticky-bar, .actions { display: none !important; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="hdr-inner">
+      <div>
+        <h1>benom hub — Kiểm Toán Toàn Diện &amp; Đề Xuất Phê Duyệt</h1>
+        <p class="subtitle">Báo cáo PM &amp; Kỹ thuật: Kết quả xử lý độ trễ 5–10s (Đã sửa ngay) + 7 Đề xuất cần duyệt | Ngày 24/12/2026</p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <span class="pill">46 Bảng DB • 29,561 dòng</span>
+        <span class="pill">11 Domain Routers</span>
+        <span class="pill">0 TS Errors • LEAK_COUNT=0</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <!-- Top KPI Strip -->
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="kpi-label">Đổi tháng Sales Overview</div>
+        <div class="kpi-val" style="color:var(--forest);">29 ms</div>
+        <div class="kpi-sub">Trước: 5–10s trên Turso → nay 0 RTT DB (cache hit: 4.5 ms)</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Đổi tháng Sales Performance</div>
+        <div class="kpi-val" style="color:var(--forest);">40 ms</div>
+        <div class="kpi-sub">Trước: 4–8s sau mỗi 60s → Raw Cache 15p + Result Cache 5p</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">All Transactions &amp; 3PL</div>
+        <div class="kpi-val" style="color:var(--navy);">6–8 ms</div>
+        <div class="kpi-sub">3PL Slip Detail giảm từ 47.6 ms → 4.0 ms (bỏ GROUP BY ERP)</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Lỗi Đã Vá Ngay Hôm Nay</div>
+        <div class="kpi-val" style="color:var(--amber);">12 mục</div>
+        <div class="kpi-sub">3 Double-Fetch, 7 thiếu clearServerCache(), GEMINI.md &amp; AGENTS.md</div>
+      </div>
+    </div>
+
+    <!-- SECTION 1: ALREADY FIXED & VERIFIED -->
+    <div class="section-title">
+      <h2>PHẦN 1 — Các Vấn Đề Chắc Chắn Đã Sửa Xong &amp; Kiểm Chứng Thực Tế</h2>
+      <span class="badge b-ok">✓ Đã hoàn tất • Đã build &amp; test 100% PASS</span>
+    </div>
+
+    <div class="note-box">
+      <strong>Kiểm chứng tích cực (không bị lỗi như nghi ngờ ban đầu):</strong>
+      Hệ thống Backup (<code>GET /api/admin/backup</code>) &amp; System Status (<code>adminSystem.mjs</code>) hiện đã sao lưu đủ <strong>45/46 bảng</strong> (chỉ trừ bảng nội bộ <code>schema_meta</code>), <code>AuditLogModal.tsx</code> đã đủ bộ lọc entity mới, và bảng <code>orders</code> đã có sẵn index <code>idx_orders_invoice</code>.
+    </div>
+
+    <div class="card">
+      <h3 style="margin:0 0 12px;font-size:15px;">1.1. Bảng Đo Hiệu Năng Thực Tế Sau Khi Tối Ưu (Shared Raw-Data Cache 15 phút + Result Cache 2–5 phút)</h3>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Kịch bản thao tác người dùng</th>
+              <th>Cơ chế cũ gây trễ 5–10s</th>
+              <th>Cơ chế mới (Đã sửa)</th>
+              <th class="num">Đo thực tế (Local)</th>
+              <th class="num">Turso RTT khi đổi kỳ</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Sales Overview</strong> (đổi tháng <code>2026-11</code> → <code>2026-10</code>)</td>
+              <td><code>SELECT * FROM pos_receipts</code> (5,642 dòng × 32 cột) mỗi lần đổi tháng</td>
+              <td><code>loadPosReceiptsLean()</code> 15p trong RAM (<code>posCache.mjs</code>) + Cache KQ 5p</td>
+              <td class="num" style="color:var(--forest);font-weight:700;">28.9 ms (hit: 4.5 ms)</td>
+              <td class="num" style="color:var(--forest);font-weight:700;">0 RTT</td>
+            </tr>
+            <tr>
+              <td><strong>Sales Performance / BCG</strong> (đổi <code>202611</code> → <code>202610</code>)</td>
+              <td><code>raw_base</code> TTL chỉ 60s + <code>getSlipContext</code> quét DB tuần tự</td>
+              <td>Nâng TTL <code>raw_base</code> lên 15p + Cache KQ 5p + dùng chung <code>loadPosReceiptsLean()</code></td>
+              <td class="num" style="color:var(--forest);font-weight:700;">40.1 ms (hit: 22.9 ms)</td>
+              <td class="num" style="color:var(--forest);font-weight:700;">0 RTT</td>
+            </tr>
+            <tr>
+              <td><strong>Staff KPI Performance</strong> (đổi tháng / cửa hàng)</td>
+              <td>Không server cache + 2 RTT tuần tự + lỗi Double-Fetch FE</td>
+              <td>Đọc từ <code>loadPosReceiptsLean()</code> + Cache 5p + sửa Double-Fetch</td>
+              <td class="num" style="color:var(--forest);font-weight:700;">5.9 – 8.4 ms</td>
+              <td class="num" style="color:var(--forest);font-weight:700;">0 RTT</td>
+            </tr>
+            <tr>
+              <td><strong>Sales Staff Bonus</strong> (chuyển kỳ thưởng)</td>
+              <td>Không server cache + FE ép <code>force: true</code> + lỗi Double-Fetch</td>
+              <td>Thêm Server Cache 3p + Client Cache 2p + bỏ Double-Fetch</td>
+              <td class="num" style="color:var(--forest);font-weight:700;">3.3 ms (cold: 60 ms)</td>
+              <td class="num" style="color:var(--forest);font-weight:700;">0 RTT (hit)</td>
+            </tr>
+            <tr>
+              <td><strong>All Transaction Orders</strong> (đổi tháng / kênh)</td>
+              <td>Không server cache + 7 full-table queries + query #8 tuần tự + Double-Fetch</td>
+              <td>Cache lookup 2p + <code>loadPosReceiptsLean()</code> + Cache KQ 2p + sửa Double-Fetch</td>
+              <td class="num" style="color:var(--forest);font-weight:700;">6.2 ms (cold: 28.5 ms)</td>
+              <td class="num" style="color:var(--forest);font-weight:700;">0 RTT</td>
+            </tr>
+            <tr>
+              <td><strong>3PL Report &amp; Chi tiết Bill</strong> (<code>LATEST</code> / <code>3M</code> / Popup Detail)</td>
+              <td>Thiếu <code>clearServerCache()</code> ở 6 route ghi; Popup chạy <code>GROUP BY</code> 8,832 dòng ERP</td>
+              <td>Bổ sung đủ <code>clearServerCache()</code> + TTL 5p + <code>loadProductNameLookup()</code> 15p</td>
+              <td class="num" style="color:var(--forest);font-weight:700;">4.0 – 8.1 ms</td>
+              <td class="num" style="color:var(--forest);font-weight:700;">0 RTT (lookup)</td>
+            </tr>
+            <tr>
+              <td><strong>Phụ cấp KTV (Allowance)</strong></td>
+              <td>TTL cache chỉ 45s</td>
+              <td>Nâng TTL lên 5p (tự xóa khi cập nhật Đơn / Biên bản / Khóa kỳ)</td>
+              <td class="num" style="color:var(--forest);font-weight:700;">1.9 ms (cold: 6.8 ms)</td>
+              <td class="num" style="color:var(--forest);font-weight:700;">0 RTT (hit)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin:0 0 10px;font-size:15px;">1.2. Tài Liệu Quản Trị Agent &amp; Tiết Kiệm Token Đã Cập Nhật</h3>
+      <ul style="margin:0;padding-left:20px;font-size:13.5px;">
+        <li><strong>Cập nhật <code>GEMINI.md</code> (v2.3):</strong> Sửa thông tin cũ (4 roles → 6 roles + 32 phân hệ con, <code>index.mjs</code> → 11 domain routers), thêm luật bắt buộc chống Double-Fetch, luật Raw-Data Cache 15 phút và cú pháp PowerShell 5.1.</li>
+        <li><strong>Tạo mới <code>AGENTS.md</code> (gốc dự án, 44 dòng):</strong> Bản đồ định tuyến nhanh giúp mọi phiên Agent mới tìm đúng router/bảng/lệnh trong 1 turn thay vì dò cả workspace.</li>
+        <li><strong>Ghi nhận Atomic KB:</strong> Tạo <code>07_knowledge_base/incidents/CS-014-month-switch-latency-and-cache-parity.md</code> và đăng ký vào <code>07_knowledge_base/INDEX.md</code>.</li>
+      </ul>
+    </div>
+
+    <!-- SECTION 2: PROPOSALS REQUIRING USER APPROVAL -->
+    <div class="section-title">
+      <h2>PHẦN 2 — 7 Đề Xuất Còn Lại Cần Anh Phê Duyệt</h2>
+      <span class="badge b-med">Chọn trạng thái cho từng mục → Bấm "Copy Quyết Định" ở thanh dưới</span>
+    </div>
+
+    <!-- Proposal 1 -->
+    <div class="proposal" data-id="P1" data-title="Chuẩn hóa thuế VAT (ưu tiên Net Excl. thực tế từ POS thay vì chia cứng / 1.08)">
+      <div class="prop-head">
+        <div>
+          <h3 class="prop-title">P1. Chuẩn hóa cách tính Doanh thu Chưa VAT (Ưu tiên số thật POS thay vì chia cứng <code>/ 1.08</code>)</h3>
+          <div class="prop-meta">
+            <span class="badge b-high">Chuyên môn Tài chính / Kế toán</span>
+            <span class="badge b-low">Ước tính: 1.5 giờ</span>
+          </div>
+        </div>
+      </div>
+      <div class="prop-grid">
+        <div class="box">
+          <strong class="lbl">Vấn đề phát hiện</strong>
+          Hiện 4 file (<code>sales.mjs</code>, <code>dispatch.mjs</code>, <code>salesBonus.mjs</code>, <code>delivery3pl.mjs</code>) đang chia cứng <code>net_sales_incl / 1.08</code>. Thực tế bán lẻ nội thất có nhóm SKU/dịch vụ chịu VAT 10% hoặc thay đổi theo Nghị định giảm thuế, gây lệch 1–2% so với <code>layer1_monthly_sales.net_excl</code> &amp; <code>pos_slips.net_sales_excl_tax</code>.
+        </div>
+        <div class="box rec">
+          <strong class="lbl">Đề xuất của PM / BA</strong>
+          Ưu tiên lấy <code>pos_slips.net_sales_excl_tax</code> khi khớp mã <code>slip_no</code> (chính xác từng đồng từ POS), chỉ fallback <code>/ VAT_RATE</code> (gom về 1 biến cấu hình duy nhất) với các bill thiếu file detail. Giữ nguyên lịch sử kỳ đã khóa <code>locked=1</code>.
+        </div>
+        <div class="box">
+          <strong class="lbl">Lý do cần anh duyệt</strong>
+          Liên quan trực tiếp đến công thức chốt doanh số tính <strong>Thưởng Sales Staff (BEN-SAL-Bonus-v1.0)</strong> và đối soát với Kế toán (ACC).
+        </div>
+      </div>
+      <div class="actions">
+        <button type="button" class="choice" onclick="setDecision('P1','APPROVE',this)">✓ Đồng ý triển khai</button>
+        <button type="button" class="choice" onclick="setDecision('P1','LATER',this)">⏳ Để đợt sau</button>
+        <button type="button" class="choice" onclick="setDecision('P1','KEEP',this)">✕ Giữ nguyên (/ 1.08)</button>
+      </div>
+    </div>
+
+    <!-- Proposal 2 -->
+    <div class="proposal" data-id="P2" data-title="Bỏ hard-code Store 1001 (POS Terminal 20/020) sang cấu hình động">
+      <div class="prop-head">
+        <div>
+          <h3 class="prop-title">P2. Bỏ hard-code Store 1001 (<code>pos_terminal IN ('20','020')</code>) sang chuẩn hóa khi Import CSV</h3>
+          <div class="prop-meta">
+            <span class="badge b-med">Khả năng mở rộng đa cửa hàng</span>
+            <span class="badge b-low">Ước tính: 1 giờ</span>
+          </div>
+        </div>
+      </div>
+      <div class="prop-grid">
+        <div class="box">
+          <strong class="lbl">Vấn đề phát hiện</strong>
+          Hiện logic nhận diện Store 1001 đang viết rải rác kiểu <code>pos_terminal IN ('20','020')</code> ở <code>salesOverview.mjs</code>, <code>sales.mjs</code> và SQL lọc. Khi benom mở Store thứ 3 hoặc đổi số máy POS sẽ rất dễ sót báo cáo.
+        </div>
+        <div class="box rec">
+          <strong class="lbl">Đề xuất của PM / Engineer</strong>
+          Lưu bảng ánh xạ <code>pos_terminal → store_code</code> trong bảng <code>warehouses</code> (hoặc <code>schema_meta</code>) và chuẩn hóa thẳng cột <code>pos_receipts.store_code</code> ngay khi Import CSV + chạy 1 migration backfill cho dữ liệu cũ.
+        </div>
+        <div class="box">
+          <strong class="lbl">Phương án thay thế</strong>
+          Giữ nguyên helper <code>resolveStoreCode()</code> tập trung vừa tạo trong <code>posCache.mjs</code> cho đến khi có kế hoạch mở Store thứ 3.
+        </div>
+      </div>
+      <div class="actions">
+        <button type="button" class="choice" onclick="setDecision('P2','APPROVE',this)">✓ Đồng ý triển khai</button>
+        <button type="button" class="choice" onclick="setDecision('P2','LATER',this)">⏳ Đợi mở Store 3</button>
+        <button type="button" class="choice" onclick="setDecision('P2','KEEP',this)">✕ Giữ nguyên helper</button>
+      </div>
+    </div>
+
+    <!-- Proposal 3 -->
+    <div class="proposal" data-id="P3" data-title="Tách 4 file Monolith phình to (>1,500 dòng) để giảm 60% token & tránh đụng code">
+      <div class="prop-head">
+        <div>
+          <h3 class="prop-title">P3. Tách 4 file Monolith phình to (<code>warehouse.mjs</code>, <code>sales.mjs</code>, <code>SalesBonusPanel.tsx</code>, <code>OrdersDispatchView.tsx</code>)</h3>
+          <div class="prop-meta">
+            <span class="badge b-med">Tiết kiệm Token &amp; Dễ bảo trì</span>
+            <span class="badge b-low">Ước tính: 2–3 giờ</span>
+          </div>
+        </div>
+      </div>
+      <div class="prop-grid">
+        <div class="box">
+          <strong class="lbl">Vấn đề phát hiện</strong>
+          4 file cốt lõi đã phình lên <strong>1,569 – 2,100+ dòng/file</strong>. Mỗi lần Agent cần sửa 1 chức năng nhỏ (VD: sửa 1 cột biểu mẫu Thưởng Sales) phải đọc nhiều đoạn lớn → tốn gấp 3–4 lần token và tăng rủi ro ảnh hưởng tính năng kế cận.
+        </div>
+        <div class="box rec">
+          <strong class="lbl">Đề xuất của PM / Engineer</strong>
+          Tách sạch thành các module con <code>&lt; 650 dòng</code> (zero thay đổi API/UI):<br/>
+          • <code>sales.mjs</code> → tách riêng <code>salesBonusRoutes.mjs</code> &amp; <code>salesInsightRoutes.mjs</code>.<br/>
+          • <code>warehouse.mjs</code> → tách riêng <code>warehouseAging.mjs</code> &amp; <code>store1001.mjs</code>.<br/>
+          • <code>SalesBonusPanel.tsx</code> → tách template in 5 biểu mẫu A4 ra file helper riêng <code>salesBonusPrint.ts</code>.
+        </div>
+        <div class="box">
+          <strong class="lbl">Tác động</strong>
+          Không đổi trải nghiệm người dùng, giúp các Sprint Tuần 2–4 (Marketing, Brand Admin, BI 3.0) chạy nhanh và tiết kiệm quota AI hơn rõ rệt.
+        </div>
+      </div>
+      <div class="actions">
+        <button type="button" class="choice" onclick="setDecision('P3','APPROVE',this)">✓ Đồng ý tách gọn</button>
+        <button type="button" class="choice" onclick="setDecision('P3','LATER',this)">⏳ Làm sau Tuần 2</button>
+        <button type="button" class="choice" onclick="setDecision('P3','KEEP',this)">✕ Giữ nguyên</button>
+      </div>
+    </div>
+
+    <!-- Proposal 4 -->
+    <div class="proposal" data-id="P4" data-title="Dọn dẹp & Archive 408.6 MB file cũ/dư thừa trong thư mục dự án">
+      <div class="prop-head">
+        <div>
+          <h3 class="prop-title">P4. Dọn dẹp &amp; Archive các thư mục/script cũ không còn dùng (~408.6 MB dữ liệu thô + 8 file code lịch sử)</h3>
+          <div class="prop-meta">
+            <span class="badge b-med">Gọn nhẹ Workspace &amp; IDE nhanh hơn</span>
+            <span class="badge b-low">Ước tính: 20 phút</span>
+          </div>
+        </div>
+      </div>
+      <div class="prop-grid">
+        <div class="box">
+          <strong class="lbl">Danh sách cụ thể cần dọn</strong>
+          1. <code>04_apps_script/</code> (2 file Apps Script cũ đã thay bởi Web App &amp; cron-job.org).<br/>
+          2. <code>app/server/scripts/import_*.mjs</code> (6 script migration chạy 1 lần từ Phase 08–15).<br/>
+          3. <code>03_data/</code> (<strong>399.82 MB</strong>, 243 file CSV cũ) &amp; <code>05_imported_benom/</code> (<strong>8.77 MB</strong>, gồm cả folder <code>recruitment</code>) — đã gitignore nhưng làm chậm tìm kiếm cục bộ.
+        </div>
+        <div class="box rec">
+          <strong class="lbl">Đề xuất an toàn (Không xóa vĩnh viễn)</strong>
+          • Em gom <code>04_apps_script/</code> và 6 script migration vào <code>99_archive/</code> &amp; <code>app/server/scripts/archive/</code>.<br/>
+          • Riêng <code>03_data/</code> (400 MB) và <code>05_imported_benom/</code> (9 MB): anh di chuyển sang Google Drive Archive (hoặc ổ lưu trữ ngoài thư mục code).
+        </div>
+        <div class="box">
+          <strong class="lbl">Rủi ro nếu không làm</strong>
+          File cũ lẫn với code đang chạy khiến Agent đôi khi đọc nhầm file lịch sử (`Automatic_Inventory`, `BM01_BienBan_v1_original.gs`) tốn token vô ích.
+        </div>
+      </div>
+      <div class="actions">
+        <button type="button" class="choice" onclick="setDecision('P4','APPROVE',this)">✓ Đồng ý chuyển vào archive/</button>
+        <button type="button" class="choice" onclick="setDecision('P4','LATER',this)">⏳ Để sau</button>
+        <button type="button" class="choice" onclick="setDecision('P4','KEEP',this)">✕ Giữ nguyên vị trí</button>
+      </div>
+    </div>
+
+    <!-- Proposal 5 -->
+    <div class="proposal" data-id="P5" data-title="Đồng bộ lại Knowledge Base (PHASE-20 & cập nhật SOD-MODULE-MATRIX.md)">
+      <div class="prop-head">
+        <div>
+          <h3 class="prop-title">P5. Đồng bộ lại Knowledge Base (Ghi bổ sung 6 tính năng mới + cập nhật <code>SOD-MODULE-MATRIX.md</code>)</h3>
+          <div class="prop-meta">
+            <span class="badge b-med">Chính xác tài liệu &amp; Giảm Token đọc code</span>
+            <span class="badge b-low">Ước tính: 30 phút</span>
+          </div>
+        </div>
+      </div>
+      <div class="prop-grid">
+        <div class="box">
+          <strong class="lbl">Thiếu nhất quán phát hiện</strong>
+          • 6 commit lớn mới nhất (<code>d9eca8c</code> → <code>3d603f8</code>: Store 1001 Pop-up, Sales Staff Bonus, Staff KPI, All Transaction Orders, Unified Orders+3PL, Quick CSV Upload Dock) chưa có file trong <code>07_knowledge_base/evolution/</code>.<br/>
+          • <code>SOD-MODULE-MATRIX.md</code> vẫn mô tả *"8 phân hệ trên Sidebar"* (đã lỗi thời từ benom hub 2.0).<br/>
+          • <code>BACKEND-MODULARIZATION-ROADMAP.md</code> đã xong từ Phase 13 nhưng vẫn để <code>status: active</code>.
+        </div>
+        <div class="box rec">
+          <strong class="lbl">Đề xuất của PM</strong>
+          Tạo <code>PHASE-20-STORE1001-BONUS-UNIFIED-OPS.md</code>, cập nhật <code>SOD-MODULE-MATRIX.md</code> khớp mô hình App Launcher 2.x (gồm 7 phân hệ Product đã làm phẳng), và đánh dấu <code>archived</code> cho roadmap tách router cũ.
+        </div>
+        <div class="box">
+          <strong class="lbl">Lợi ích trực tiếp</strong>
+          Agent ở các phiên tương lai chỉ cần mở <code>AGENTS.md</code> + <code>INDEX.md</code> là nắm đúng 100% hiện trạng hệ thống mà không phải đọc lại hàng chục file code.
+        </div>
+      </div>
+      <div class="actions">
+        <button type="button" class="choice" onclick="setDecision('P5','APPROVE',this)">✓ Đồng ý đồng bộ KB</button>
+        <button type="button" class="choice" onclick="setDecision('P5','LATER',this)">⏳ Để sau</button>
+        <button type="button" class="choice" onclick="setDecision('P5','KEEP',this)">✕ Giữ nguyên</button>
+      </div>
+    </div>
+
+    <!-- Proposal 6 -->
+    <div class="proposal" data-id="P6" data-title="Dọn 3 Database Index trùng lặp prefix để tăng tốc ghi CSV">
+      <div class="prop-head">
+        <div>
+          <h3 class="prop-title">P6. Dọn 3 Database Index trùng lặp prefix trong <code>db.mjs</code> (Tăng tốc Bulk Import CSV)</h3>
+          <div class="prop-meta">
+            <span class="badge b-low">Tối ưu DB SQLite / Turso</span>
+            <span class="badge b-low">Ước tính: 20 phút</span>
+          </div>
+        </div>
+      </div>
+      <div class="prop-grid">
+        <div class="box">
+          <strong class="lbl">Index trùng lặp đã đo từ <code>sqlite_master</code></strong>
+          1. <code>idx_warehouse_slips_ref_invoice</code> trùng 100% <code>idx_slips_ref_invoice</code>.<br/>
+          2. <code>idx_delivery_tracking_month(sales_month)</code> trùng prefix với <code>idx_delivery_month_day(sales_month, sales_day DESC, slip_no DESC)</code>.<br/>
+          3. <code>idx_erp_store_month(store_code, target_month)</code> trùng prefix với <code>idx_erp_store_month_bc(store_code, target_month, barcode)</code>.
+        </div>
+        <div class="box rec">
+          <strong class="lbl">Đề xuất của Engineer</strong>
+          Chạy migration an toàn <code>DROP INDEX IF EXISTS</code> cho 3 index thừa (tuyệt đối không đụng bảng/dữ liệu), giảm 15–20% chi phí cập nhật B-Tree mỗi khi nạp CSV ERP/3PL và giảm dung lượng file DB.
+        </div>
+        <div class="box">
+          <strong class="lbl">Mức độ rủi ro</strong>
+          Rất thấp — SQLite query planner luôn dùng được index composite có cùng cột prefix bên trái.
+        </div>
+      </div>
+      <div class="actions">
+        <button type="button" class="choice" onclick="setDecision('P6','APPROVE',this)">✓ Đồng ý dọn 3 index thừa</button>
+        <button type="button" class="choice" onclick="setDecision('P6','LATER',this)">⏳ Để sau</button>
+        <button type="button" class="choice" onclick="setDecision('P6','KEEP',this)">✕ Giữ nguyên</button>
+      </div>
+    </div>
+
+    <!-- Proposal 7 -->
+    <div class="proposal" data-id="P7" data-title="Chiến lược Workspace Skills cho dự án benom hub">
+      <div class="prop-head">
+        <div>
+          <h3 class="prop-title">P7. Chiến lược Workspace Skills nội bộ (<code>.gemini/skills/</code> vs chỉ dùng <code>GEMINI.md</code> + <code>AGENTS.md</code>)</h3>
+          <div class="prop-meta">
+            <span class="badge b-low">Tối ưu vận hành AI Agent</span>
+            <span class="badge b-low">Ước tính: 30 phút</span>
+          </div>
+        </div>
+      </div>
+      <div class="prop-grid">
+        <div class="box">
+          <strong class="lbl">Hiện trạng</strong>
+          Dự án hiện chưa có workspace skill riêng; danh sách skill hệ thống đang nạp ~50 global skills của Google Cloud (BigQuery/Spanner/Spark/Airflow) không liên quan tới stack SQLite/Turso/React của benom.
+        </div>
+        <div class="box rec">
+          <strong class="lbl">Đề xuất của PM (Khuyến nghị: Tạo 2 skill siêu gọn)</strong>
+          Tạo 2 workspace skill chuyên biệt cho dự án:<br/>
+          1. <code>benom-release-gate</code>: Tự động chạy đúng checklist Build + Leak + Schema Parity 46 bảng + Test RBAC trước mỗi lần commit.<br/>
+          2. <code>benom-turso-perf</code>: Mẫu chuẩn viết API + Raw Cache + Anti-Double-Fetch khi thêm module mới (Tuần 2 Marketing, Tuần 3 Admin).
+        </div>
+        <div class="box">
+          <strong class="lbl">Phương án thay thế</strong>
+          Không tạo thêm folder skills, chỉ duy trì 2 file chuẩn vừa làm xong là <code>GEMINI.md</code> + <code>AGENTS.md</code> để cấu trúc thư mục đơn giản tối đa.
+        </div>
+      </div>
+      <div class="actions">
+        <button type="button" class="choice" onclick="setDecision('P7','APPROVE',this)">✓ Tạo 2 Workspace Skills</button>
+        <button type="button" class="choice" onclick="setDecision('P7','LATER',this)">⏳ Để sau</button>
+        <button type="button" class="choice" onclick="setDecision('P7','KEEP',this)">✕ Chỉ dùng GEMINI.md + AGENTS.md</button>
+      </div>
+    </div>
+  </main>
+
+  <div class="sticky-bar">
+    <div class="sticky-inner">
+      <div style="font-size:13px;">
+        <strong>Tiến độ duyệt:</strong>
+        <span id="statusCount">0 / 7 mục đã chọn</span>
+        <span style="opacity:0.75;margin-left:8px;font-size:12px;">(Bấm chọn từng mục rồi bấm Copy để gửi lại cho AI thực thi)</span>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn-primary" style="background:#234E36;" onclick="approveAll()">✓ Duyệt nhanh tất cả</button>
+        <button type="button" class="btn-primary" onclick="copyDecisions()">📋 Copy Tóm Tắt Quyết Định</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const decisions = {};
+    const LABELS = {
+      APPROVE: 'ĐỒNG Ý TRIỂN KHAI',
+      LATER: 'ĐỂ ĐỢT SAU',
+      KEEP: 'GIỮ NGUYÊN',
+    };
+
+    function setDecision(id, val, btn) {
+      decisions[id] = val;
+      const card = document.querySelector(`.proposal[data-id="${id}"]`);
+      card.classList.remove('approved', 'deferred', 'rejected');
+      if (val === 'APPROVE') card.classList.add('approved');
+      else if (val === 'LATER') card.classList.add('deferred');
+      else card.classList.add('rejected');
+
+      card.querySelectorAll('button.choice').forEach(b => b.classList.remove('active-ok', 'active-later', 'active-no'));
+      if (val === 'APPROVE') btn.classList.add('active-ok');
+      else if (val === 'LATER') btn.classList.add('active-later');
+      else btn.classList.add('active-no');
+
+      updateCounter();
+    }
+
+    function approveAll() {
+      document.querySelectorAll('.proposal').forEach(card => {
+        const id = card.getAttribute('data-id');
+        const firstBtn = card.querySelector('button.choice');
+        setDecision(id, 'APPROVE', firstBtn);
+      });
+    }
+
+    function updateCounter() {
+      const n = Object.keys(decisions).length;
+      const ok = Object.values(decisions).filter(v => v === 'APPROVE').length;
+      document.getElementById('statusCount').textContent = `${n} / 7 mục đã chọn (${ok} đồng ý)`;
+    }
+
+    function copyDecisions() {
+      const lines = ['Quyết định duyệt đề xuất kiểm toán benom hub (24/12/2026):'];
+      document.querySelectorAll('.proposal').forEach(card => {
+        const id = card.getAttribute('data-id');
+        const title = card.getAttribute('data-title');
+        const st = decisions[id] ? LABELS[decisions[id]] : 'CHƯA CHỌN';
+        lines.push(`- [${id}] ${st}: ${title}`);
+      });
+      const text = lines.join('\n');
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => alert('Đã copy tóm tắt quyết định! Anh chỉ cần dán vào khung chat để em triển khai.'));
+      } else {
+        prompt('Copy nội dung bên dưới gửi vào khung chat:', text);
+      }
+    }
+  </script>
+</body>
+</html>

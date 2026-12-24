@@ -112,12 +112,15 @@ async function loadRawCommercialBase() {
     allQuarters,
     allYears,
   };
-  return setServerCache('sales:perf:raw_base', base, 60000);
+  return setServerCache('sales:perf:raw_base', base, 900000);
 }
 
 export async function computeSalesPerformance(params = {}) {
   const granularity = ['week', 'month', 'quarter', 'year'].includes(params.granularity) ? params.granularity : 'month';
   const groupBy = ['barcode', 'category', 'supplier', 'family', 'product_type'].includes(params.group_by) ? params.group_by : 'barcode';
+  const perfCacheKey = `sales:perf:res:${granularity}:${params.period || 'DEF'}:${params.compare || 'prev'}:${groupBy}:${params.category || 'ALL'}:${params.supplier || 'ALL'}:${params.family || 'ALL'}:${params.product_type || 'ALL'}`;
+  const cachedRes = getServerCache(perfCacheKey);
+  if (cachedRes) return cachedRes;
   const categoryFilter = String(params.category || 'ALL').trim();
   const supplierFilter = String(params.supplier || 'ALL').trim();
   const familyFilter = String(params.family || 'ALL').trim();
@@ -754,7 +757,7 @@ export async function computeSalesPerformance(params = {}) {
     supplier: finalizeBreakdown(bdSupplier),
   };
 
-  return {
+  return setServerCache(perfCacheKey, {
     granularity,
     period,
     period_label: formatPeriodLabel(granularity, period, weekStartMap),
@@ -785,5 +788,5 @@ export async function computeSalesPerformance(params = {}) {
     chart_breakdowns,
     trend,
     rows,
-  };
+  }, 300000);
 }

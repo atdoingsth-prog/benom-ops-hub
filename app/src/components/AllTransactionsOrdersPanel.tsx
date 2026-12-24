@@ -47,9 +47,8 @@ export default function AllTransactionsOrdersPanel({ user, onToast, onNavigate }
         limit: String(limit),
       });
       if (month) qs.set('month', month);
-      const res = await apiGet(`/api/orders/all-transactions?${qs.toString()}`, { cacheMs: 15000, force });
+      const res = await apiGet(`/api/orders/all-transactions?${qs.toString()}`, { cacheMs: 120000, force });
       setData(res);
-      if (!month && res?.month) setMonth(res.month);
     } catch (err: any) {
       onToast(err.message, 'err');
     } finally {

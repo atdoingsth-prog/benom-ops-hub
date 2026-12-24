@@ -91,6 +91,7 @@ export const PERMISSION_GROUPS = [
   { id: 'ops', labelVi: 'Operations (3PL · Điều phối · Kho · Phụ cấp)', labelEn: 'Operations (3PL · Dispatch · WH · Allowance)' },
   { id: 'product', labelVi: 'Product (Đặt hàng PO · Master & HDLR)', labelEn: 'Product (Merchandise PO · Master & Guides)' },
   { id: 'quality', labelVi: 'QC & Hậu mãi (BM-02/03/04)', labelEn: 'QC & After-Sales (BM-02/03/04)' },
+  { id: 'admin_opex', labelVi: 'Brand Admin & OPEX (RACI #6)', labelEn: 'Brand Admin & OPEX (RACI #6)' },
   { id: 'system', labelVi: 'Hệ thống & Quản trị', labelEn: 'System & Governance' },
 ];
 
@@ -389,6 +390,16 @@ export const MODULES = [
     actions: ['view', 'create', 'update'],
   },
 
+  // Brand Admin & OPEX (RACI #6)
+  {
+    key: 'opex',
+    group: 'admin_opex',
+    labelVi: 'Đề nghị Thanh toán & Dự chi OPEX (RACI #6)',
+    labelEn: 'Payment Requests & OPEX Budget (RACI #6)',
+    actions: ['view', 'create', 'update', 'delete', 'export', 'approve'],
+    noteVi: 'A = Brand Manager duyệt (A), BOD ký (FA) & ACC xác nhận chi',
+  },
+
   // System
   {
     key: 'system',
@@ -455,6 +466,7 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     merchandise: { view: true, create: false, update: false, delete: false, export: false },
     master: { view: true, create: false, update: true, delete: false, export: false },
     warranty: { view: true, create: true, update: true, delete: false },
+    opex: { view: true, create: true, update: true, delete: false, export: true, approve: false },
     system: { view: true, update: false, export: false },
   }),
   PRODUCT: buildRoleMatrix({
@@ -468,6 +480,7 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     merchandise: { view: true, create: true, update: true, delete: false, export: true },
     master: { view: true, create: true, update: true, delete: true, export: true },
     warranty: { view: true, create: true, update: true, delete: false },
+    opex: { view: true, create: true, update: true, delete: false, export: true, approve: false },
     system: { view: true, update: false, export: false },
   }),
   SALES: buildRoleMatrix({
@@ -493,6 +506,7 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     'warranty.qc': {},
     'warranty.qc_lot': {},
     'warranty.support': {},
+    opex: { view: true, create: true, update: true, delete: false, export: true, approve: false },
     system: {},
   }),
   KTV: buildRoleMatrix({
@@ -525,6 +539,7 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     'warranty.qc': {},
     'warranty.qc_lot': {},
     'warranty.support': { view: true, create: true, update: true },
+    opex: {},
     system: {},
   }),
   VIEWER: buildRoleMatrix({
@@ -538,6 +553,7 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     merchandise: { view: true },
     master: { view: true },
     warranty: { view: true },
+    opex: { view: true },
     system: {},
   }),
 };
@@ -685,7 +701,7 @@ export function hasPermission(user, module, action = 'view') {
 
 export function getVisibleModules(user) {
   if (!user) return [];
-  const topKeys = ['dashboard', 'sales', 'orders', 'quote', 'warehouse', 'delivery3pl', 'allowance', 'merchandise', 'master', 'warranty'];
+  const topKeys = ['dashboard', 'sales', 'orders', 'quote', 'warehouse', 'delivery3pl', 'allowance', 'merchandise', 'master', 'warranty', 'opex'];
   return topKeys.filter(k => hasPermission(user, k, 'view'));
 }
 

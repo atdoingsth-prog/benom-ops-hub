@@ -7,6 +7,7 @@ import {
   calcDistanceAllowance,
   clearServerCache,
   getVnDateTime,
+  getVnIsoDate,
   getVnYearMonth,
   logAudit,
   num,
@@ -172,6 +173,52 @@ async function computeAllowance(monthInput, scopeInput = 'completed') {
 
   const lockInfo = effectiveMonth ? (allLocks.find(l => l.month_ym === effectiveMonth) || null) : null;
 
+  // Cut-off mùng 02 tháng kế tiếp & danh sách đơn hoàn tất còn thiếu BM-01 đã ký
+  const missingBm01Map = new Map();
+  for (const l of lines) {
+    if (l.is_verified_bm01) continue;
+    const prev = missingBm01Map.get(l.order_id) || {
+      order_id: l.order_id,
+      invoice_no: l.invoice_no,
+      customer_name: l.customer_name,
+      delivery_date: l.date,
+      bm01_id: l.bm01_id,
+      bm01_doc_no: l.bm01_doc_no,
+      bm01_status: l.bm01_status,
+      ktvs: (l.ktvs || []).map(k => k.name || k.code).filter(Boolean),
+      allowance_vnd: 0,
+    };
+    prev.allowance_vnd += num(l.total);
+    missingBm01Map.set(l.order_id, prev);
+  }
+  const missingBm01Orders = Array.from(missingBm01Map.values()).sort((a, b) =>
+    String(a.delivery_date || '').localeCompare(String(b.delivery_date || ''))
+  );
+
+  let cutoffAlert = null;
+  if (effectiveMonth && /^\d{4}-\d{2}$/.test(effectiveMonth)) {
+    const [yr, mo] = effectiveMonth.split('-').map(Number);
+    const nextYr = mo === 12 ? yr + 1 : yr;
+    const nextMo = mo === 12 ? 1 : mo + 1;
+    const lockDeadline = `${nextYr}-${String(nextMo).padStart(2, '0')}-02`;
+    const todayVn = getVnIsoDate();
+    const diffDays = Math.round(
+      (new Date(`${lockDeadline}T00:00:00Z`).getTime() - new Date(`${todayVn}T00:00:00Z`).getTime()) / 86400000
+    );
+    cutoffAlert = {
+      period_month: effectiveMonth,
+      lock_deadline: lockDeadline,
+      today_vn: todayVn,
+      days_left: diffDays,
+      is_locked: Boolean(lockInfo),
+      is_overdue: !lockInfo && diffDays < 0,
+      is_due_soon: !lockInfo && diffDays >= 0 && diffDays <= 5,
+      missing_bm01_count: missingBm01Orders.length,
+      missing_bm01_total_vnd: Math.round(missingBm01Orders.reduce((s, x) => s + x.allowance_vnd, 0)),
+      missing_bm01_orders: missingBm01Orders,
+    };
+  }
+
   return {
     month: effectiveMonth || 'ALL',
     scope,
@@ -180,6 +227,7 @@ async function computeAllowance(monthInput, scopeInput = 'completed') {
     locked_months: allLocks.map(l => l.month_ym),
     excluded_pending_count: excludedPendingCount,
     unverified_bm01_count: unverifiedBm01Count,
+    cutoff_alert: cutoffAlert,
     grand_total: summary.reduce((s, x) => s + x.total_allowance, 0),
     summary,
     lines,
@@ -203,7 +251,7 @@ allowanceRouter.get('/api/allowance', requirePerm('allowance', 'view'), wrap(asy
   const cacheKey = `allowance:${month}:${scope}`;
   let report = getServerCache(cacheKey);
   if (!report) {
-    report = setServerCache(cacheKey, await computeAllowance(month, scope), 45000);
+    report = setServerCache(cacheKey, await computeAllowance(month, scope), 300000);
   }
 
   // KTV Self-Only Scope (unless Admin granted extra allowance.update or allowance.export override)

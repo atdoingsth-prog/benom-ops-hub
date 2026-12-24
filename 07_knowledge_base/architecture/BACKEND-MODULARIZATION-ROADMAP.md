@@ -3,10 +3,14 @@ id: ARCH-BACKEND-MODULARIZATION
 category: architecture
 date: 2026-11-29
 modules: [server, backend]
-status: completed
+status: archived
 completed_date: 2026-12-07
+superseded_by: AGENTS.md (Phase 13 + Phase 20 P3: 15 modular routers under app/server/routes/)
 ---
-# Lộ Trình Tách Router Backend (`app/server/index.mjs`)
+# Lộ Trình Tách Router Backend (`app/server/index.mjs`) *(Đã hoàn tất & Lưu trữ)*
+
+> [!NOTE]
+> **Tài liệu lịch sử (Archived):** Kế hoạch này đã hoàn tất 100% ở **Phase 13** (tách `index.mjs` thành 11 domain routers) và tiếp tục tinh gọn ở **Phase 20 (P3)** thành **15 file router** (`salesInsightRoutes.mjs`, `salesBonusRoutes.mjs`, `warehouseAgingRoutes.mjs`, `store1001Routes.mjs`). Để xem bản đồ router hiện hành, đọc [AGENTS.md](../../AGENTS.md).
 
 ## Hiện trạng
 - File [app/server/index.mjs](../../app/server/index.mjs) hiện dài hơn **4.700 dòng**, chứa toàn bộ helper tính toán, middleware Gzip/Cache, và ~70 route API của cả 8 phân hệ trong cùng 1 file.

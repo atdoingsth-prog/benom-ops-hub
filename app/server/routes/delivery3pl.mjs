@@ -18,6 +18,7 @@ import {
   wrap,
 } from '../lib/helpers.mjs';
 import { mergeOrdersInDb } from './dispatch.mjs';
+import { DEFAULT_VAT_RATE, loadProductNameLookup } from '../lib/posCache.mjs';
 
 export const delivery3plRouter = Router();
 
@@ -160,16 +161,107 @@ async function buildDeliveryReport(monthFilter) {
   };
 
   const slipNos = consolidatedRows.map(r => r.slip_no).filter(Boolean);
-  const linkedOrders = await batchQueryByIds(
-    `SELECT id, invoice_no, customer_name, customer_phone, tracking_no, status, require_install, merged_invoices FROM orders WHERE invoice_no IN`,
-    slipNos
-  );
+  const [linkedOrders, tariffRow] = await Promise.all([
+    batchQueryByIds(
+      `SELECT id, invoice_no, customer_name, customer_phone, tracking_no, status, require_install, merged_invoices, distance_km, region FROM orders WHERE invoice_no IN`,
+      slipNos
+    ),
+    dbGet(`SELECT config_json FROM shipping_tariffs WHERE id = 'default'`),
+  ]);
   const orderBySlip = new Map();
   for (const lo of linkedOrders) {
     if (!orderBySlip.has(lo.invoice_no) || lo.status !== 'Cancelled') orderBySlip.set(lo.invoice_no, lo);
   }
+
+  // Build standard 3PL benchmark lookup from shipping_tariffs + carrier baselines (Variance > 15% alert)
+  let tariffCfg = null;
+  if (tariffRow?.config_json) {
+    try { tariffCfg = JSON.parse(tariffRow.config_json); } catch { tariffCfg = null; }
+  }
+  const DEFAULT_CARRIER_CURVES = {
+    'ahamove': { baseKm: 2, baseFee: 110000, perKm: 13000, label: 'Ahamove Van/Tải 500kg' },
+    'xanh sm': { baseKm: 2, baseFee: 95000, perKm: 12500, label: 'Xanh SM Van' },
+    'lalamove': { baseKm: 2, baseFee: 105000, perKm: 13000, label: 'Lalamove Van 500kg' },
+    'toàn nhất': { baseKm: 0, baseFee: 350000, perKm: 0, label: 'Toàn Nhất chuyến chuẩn' },
+    'sagawa': { baseKm: 0, baseFee: 280000, perKm: 0, label: 'Sagawa chuẩn' },
+    '247 express': { baseKm: 0, baseFee: 180000, perKm: 0, label: '247 Express chuẩn' },
+    'nhất tín': { baseKm: 0, baseFee: 220000, perKm: 0, label: 'Nhất Tín chuẩn' },
+  };
+  if (tariffCfg && Array.isArray(tariffCfg.vehicles)) {
+    for (const v of tariffCfg.vehicles) {
+      const ck = String(v.carrier || '').toLowerCase();
+      if (!ck) continue;
+      if (num(v.baseFee) > 0 && !DEFAULT_CARRIER_CURVES[`cfg:${ck}`]) {
+        DEFAULT_CARRIER_CURVES[`cfg:${ck}`] = {
+          baseKm: num(v.baseKm) || 2,
+          baseFee: num(v.baseFee),
+          perKm: num(v.extraPerKm || v.perKm) || 12000,
+          label: `${v.carrier} (${v.name || 'Biểu cước'})`,
+        };
+      }
+    }
+  }
+  // Carrier median fee across current window as fallback when distance_km is absent
+  const carrierFeesMap = new Map();
+  for (const r of consolidatedRows) {
+    const f = num(r.fee_3pl);
+    const ck = String(r.carrier_3pl || '').trim().toLowerCase();
+    if (f > 0 && ck) {
+      const arr = carrierFeesMap.get(ck) || [];
+      arr.push(f);
+      carrierFeesMap.set(ck, arr);
+    }
+  }
+  const carrierMedianMap = new Map();
+  for (const [ck, arr] of carrierFeesMap) {
+    const s = [...arr].sort((a, b) => a - b);
+    const mid = Math.floor(s.length / 2);
+    carrierMedianMap.set(ck, s.length % 2 ? s[mid] : Math.round((s[mid - 1] + s[mid]) / 2));
+  }
+
+  let tariffFlaggedCount = 0;
+  let tariffOverrunTotal = 0;
+
   const enrichedRows = consolidatedRows.map(r => {
     const lo = orderBySlip.get(r.slip_no);
+    const actualFee = num(r.fee_3pl);
+    const carrierLower = String(r.carrier_3pl || '').trim().toLowerCase();
+    const distKm = num(lo?.distance_km);
+
+    let expectedFee = 0;
+    let tariffBasis = '';
+    const curveKey = Object.keys(DEFAULT_CARRIER_CURVES).find(k => k.startsWith('cfg:') && carrierLower.includes(k.slice(4)))
+      || Object.keys(DEFAULT_CARRIER_CURVES).find(k => !k.startsWith('cfg:') && carrierLower.includes(k));
+    const curve = curveKey ? DEFAULT_CARRIER_CURVES[curveKey] : null;
+
+    if (actualFee > 0 && carrierLower && !carrierLower.includes('khách') && !carrierLower.includes('benom')) {
+      if (curve && distKm > 0 && curve.perKm > 0) {
+        expectedFee = Math.round(curve.baseFee + Math.max(0, distKm - curve.baseKm) * curve.perKm);
+        tariffBasis = `${curve.label} (${distKm} km)`;
+      } else if (carrierMedianMap.has(carrierLower) && (carrierFeesMap.get(carrierLower)?.length || 0) >= 3) {
+        expectedFee = carrierMedianMap.get(carrierLower);
+        tariffBasis = `Trung vị cước ${r.carrier_3pl}`;
+      } else if (curve && curve.baseFee > 0) {
+        expectedFee = Math.round(curve.baseFee + (curve.perKm > 0 ? 6 * curve.perKm : 0));
+        tariffBasis = `${curve.label} (ước tính ~8 km)`;
+      }
+    }
+
+    const varianceVnd = expectedFee > 0 ? Math.round(actualFee - expectedFee) : 0;
+    const variancePct = expectedFee > 0 ? Number(((varianceVnd / expectedFee) * 100).toFixed(1)) : 0;
+    let tariffFlag = 'none';
+    if (expectedFee > 0) {
+      if (variancePct > 15 && varianceVnd >= 25000) {
+        tariffFlag = 'over_15';
+        tariffFlaggedCount += 1;
+        tariffOverrunTotal += varianceVnd;
+      } else if (variancePct < -15 && Math.abs(varianceVnd) >= 25000) {
+        tariffFlag = 'under_15';
+      } else {
+        tariffFlag = 'ok';
+      }
+    }
+
     return {
       ...r,
       linked_order_id: lo?.id || null,
@@ -177,6 +269,12 @@ async function buildDeliveryReport(monthFilter) {
       linked_require_install: lo?.require_install || 0,
       linked_customer_name: lo?.customer_name || '',
       linked_tracking_no: lo?.tracking_no || '',
+      linked_distance_km: distKm,
+      expected_fee_3pl: expectedFee,
+      tariff_variance_vnd: varianceVnd,
+      tariff_variance_pct: variancePct,
+      tariff_flag: tariffFlag,
+      tariff_basis: tariffBasis,
     };
   });
 
@@ -232,6 +330,11 @@ async function buildDeliveryReport(monthFilter) {
     selected_months: [...selected_months].sort(),
     pivot,
     grand_total,
+    tariff_alerts_summary: {
+      threshold_pct: 15,
+      flagged_count: tariffFlaggedCount,
+      total_overrun_vnd: Math.round(tariffOverrunTotal),
+    },
     rows: enrichedRows,
     merge_suggestions,
   };
@@ -325,9 +428,9 @@ delivery3plRouter.get('/api/delivery-tracking', requirePerm('delivery3pl', 'view
   const cached = getServerCache(cacheKey);
   if (cached) return res.json(cached);
   const report = await buildDeliveryReport(month);
-  setServerCache(cacheKey, report, 45000);
+  setServerCache(cacheKey, report, 300000);
   if (month === 'LATEST' && report?.month) {
-    setServerCache(`delivery:${report.month}`, report, 45000);
+    setServerCache(`delivery:${report.month}`, report, 300000);
   }
   res.json(report);
 }));
@@ -433,6 +536,7 @@ delivery3plRouter.post('/api/delivery-tracking/merge', requirePerm('delivery3pl'
     }
   }
 
+  clearServerCache();
   await logAudit(req, 'MERGE_3PL_SLIPS', '3PL', masterSlip, `Gộp ${childSlips.length} bill (${childSlips.join(', ')}) vào No Slip. chính ${masterSlip}`);
   res.json({ ok: true, master_slip_no: masterSlip, merged_count: childSlips.length, orders_merged: ordersMerged });
 }));
@@ -466,6 +570,7 @@ delivery3plRouter.post('/api/delivery-tracking/unmerge', requirePerm('delivery3p
     await dbRun(`UPDATE delivery_tracking SET merged_into = '', updated_at = datetime('now', '+7 hours') WHERE merged_into = ?`, [masterSlip]);
   }
 
+  clearServerCache();
   await logAudit(req, 'UNMERGE_3PL_SLIPS', '3PL', masterSlip || childSlip, `Tách bill ${unmergedSlips.join(', ')} khỏi đơn gộp`);
   res.json({ ok: true, unmerged: unmergedSlips });
 }));
@@ -528,32 +633,17 @@ delivery3plRouter.get('/api/delivery-tracking/:slipNo/detail', requireAnyPerm(['
   }
 
   // Build structured line_items (barcode, product_name, qty, unit_price, discount, total_after_discount)
-  const [rcpt, prods, erpNames] = await Promise.all([
+  const [rcpt, lookup] = await Promise.all([
     dbGet(`SELECT net_sales_incl, disc_on_total, disc_pct FROM pos_receipts WHERE slip_no = ? LIMIT 1`, [slipNo]),
-    dbAll(`SELECT barcode, name_vn, name_en, retail_price FROM products`),
-    dbAll(`SELECT barcode, product_name FROM erp_snapshots WHERE COALESCE(product_name,'') != '' GROUP BY barcode, product_name`),
+    loadProductNameLookup(),
   ]);
+  const { pByBc, nameToBc, normCompact } = lookup;
 
-  const VAT = 1.08;
-  const billDiscExcl = Math.round(Math.abs(num(rcpt?.disc_on_total)) / VAT);
+  const billDiscExcl = Math.round(Math.abs(num(rcpt?.disc_on_total)) / DEFAULT_VAT_RATE);
   const netBillExcl = pos?.net_sales_excl_tax
     ? Math.round(num(pos.net_sales_excl_tax))
-    : Math.round(num(rcpt?.net_sales_incl) / VAT);
+    : Math.round(num(rcpt?.net_sales_incl) / DEFAULT_VAT_RATE);
 
-  const normCompact = (s) =>
-    String(s || '').toLowerCase().normalize('NFC').replace(/[%.,\-_/()#+&:\s]+/g, '').trim();
-  const pByBc = new Map(prods.map(p => [String(p.barcode || '').trim(), p]));
-  const nameToBc = new Map();
-  for (const e of erpNames) {
-    const k = normCompact(e.product_name);
-    if (k && !nameToBc.has(k)) nameToBc.set(k, String(e.barcode || '').trim());
-  }
-  for (const p of prods) {
-    for (const nm of [p.name_vn, p.name_en]) {
-      const k = normCompact(nm);
-      if (k && !nameToBc.has(k)) nameToBc.set(k, String(p.barcode || '').trim());
-    }
-  }
   const matchProductByName = (rawName) => {
     const k = normCompact(rawName);
     if (!k) return null;
@@ -796,6 +886,7 @@ delivery3plRouter.post('/api/delivery-tracking/:slipNo/push-to-order', requireAn
     ]);
   }
 
+  clearServerCache();
   res.json({
     ok: true,
     existed: false,
@@ -838,6 +929,7 @@ delivery3plRouter.post('/api/delivery-tracking', requirePerm('delivery3pl', 'cre
     b.note || '',
     pos?.items_summary || b.items_summary || '',
   ]);
+  clearServerCache();
   res.json({ ok: true, matched_pos: Boolean(pos) });
 }));
 
@@ -886,6 +978,7 @@ delivery3plRouter.put('/api/delivery-tracking/:slipNo', requirePerm('delivery3pl
         region = CASE WHEN ? != '' THEN ? ELSE region END
     WHERE invoice_no = ?
   `, [b.carrier_3pl ?? '', b.carrier_3pl ?? '', syncFee, num(b.fee_3pl), syncCust, consolidatedCustFee, b.area ?? '', b.area ?? '', slipNo]);
+  clearServerCache();
   await logAudit(req, 'UPDATE_3PL_FEE', 'DELIVERY_3PL', slipNo, `Sửa 3PL ${slipNo}: ${b.carrier_3pl || '—'} (${num(b.fee_3pl).toLocaleString('vi-VN')}đ)`, before, {
     carrier_3pl: b.carrier_3pl ?? '', fee_3pl: num(b.fee_3pl), area: b.area ?? 'HCM'
   });
@@ -895,6 +988,7 @@ delivery3plRouter.put('/api/delivery-tracking/:slipNo', requirePerm('delivery3pl
 delivery3plRouter.delete('/api/delivery-tracking/:slipNo', requirePerm('delivery3pl', 'delete'), wrap(async (req, res) => {
   const before = await dbGet('SELECT slip_no, carrier_3pl, fee_3pl, net_sales_excl_tax FROM delivery_tracking WHERE slip_no = ?', [req.params.slipNo]);
   await dbRun(`DELETE FROM delivery_tracking WHERE slip_no = ?`, [req.params.slipNo]);
+  clearServerCache();
   await logAudit(req, 'DELETE_3PL_ROW', 'DELIVERY_3PL', req.params.slipNo, `Xóa hóa đơn ${req.params.slipNo} khỏi báo cáo 3PL`, before, null);
   res.json({ ok: true });
 }));

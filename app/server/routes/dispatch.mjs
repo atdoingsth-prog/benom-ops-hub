@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { dbAll, dbBatch, dbGet, dbRun } from '../db.mjs';
 import { requireAnyPerm, requirePerm } from '../auth.mjs';
+import { getServerCache, setServerCache } from '../lib/cache.mjs';
+import { calcNetSalesExcl, loadPosReceiptsLean, loadPosSlipNetExclMap } from '../lib/posCache.mjs';
 import {
   batchQueryByIds,
   clearServerCache,
@@ -211,6 +213,120 @@ dispatchRouter.get('/api/orders', requirePerm('orders', 'view'), wrap(async (req
 }));
 
 // Static paths MUST stay before /:id (CS-005)
+dispatchRouter.get('/api/orders/otif-summary', requirePerm('orders', 'view'), wrap(async (_req, res) => {
+  const cached = getServerCache('orders:otif_summary');
+  if (cached) return res.json(cached);
+
+  const today = getVnIsoDate();
+  const currentMonth = today.slice(0, 7);
+  const next7Date = new Date(new Date(`${today}T00:00:00Z`).getTime() + 7 * 86400000).toISOString().slice(0, 10);
+  const tomorrow = new Date(new Date(`${today}T00:00:00Z`).getTime() + 86400000).toISOString().slice(0, 10);
+
+  const [rows, activeStaff] = await Promise.all([
+    dbAll(`
+      SELECT id, invoice_no, customer_name, order_date, delivery_date, promised_date, completed_at,
+             status, require_install, carrier, ktv1_name, ktv1_code, ktv2_name, ktv2_code, ktvs_json
+      FROM orders
+      WHERE status NOT IN ('Cancelled', 'Merged') AND merged_into_order_id IS NULL
+      ORDER BY COALESCE(NULLIF(promised_date,''), NULLIF(delivery_date,''), order_date) DESC
+      LIMIT 1500
+    `),
+    dbAll(`SELECT emp_code, full_name FROM staff WHERE active = 1 ORDER BY full_name ASC`),
+  ]);
+
+  let evalTotal = 0;
+  let onTimeCount = 0;
+  let lateCount = 0;
+  let monthEval = 0;
+  let monthOnTime = 0;
+  const overdueOrders = [];
+  const dueSoonOrders = [];
+  const ktvLoadMap = new Map();
+  for (const s of activeStaff) {
+    ktvLoadMap.set(s.full_name, { code: s.emp_code || '', name: s.full_name, today_jobs: 0, next7_jobs: 0, overdue_jobs: 0 });
+  }
+
+  for (const o of rows) {
+    const promised = String(o.promised_date || o.delivery_date || '').trim();
+    const completed = String(o.completed_at || (o.status === 'Done' ? (o.delivery_date || o.order_date) : '')).trim().slice(0, 10);
+    const isDone = o.status === 'Done';
+    const ktvs = parseKtvs(o);
+
+    if (isDone && promised && completed) {
+      evalTotal += 1;
+      const isOnTime = completed <= promised;
+      if (isOnTime) onTimeCount += 1;
+      else lateCount += 1;
+      if (promised.slice(0, 7) === currentMonth || completed.slice(0, 7) === currentMonth) {
+        monthEval += 1;
+        if (isOnTime) monthOnTime += 1;
+      }
+    } else if (!isDone && promised) {
+      if (promised < today) {
+        overdueOrders.push({
+          id: o.id,
+          invoice_no: o.invoice_no,
+          customer_name: o.customer_name,
+          promised_date: promised,
+          status: o.status,
+          carrier: o.carrier,
+          ktvs: ktvs.map(k => k.name).filter(Boolean),
+          days_late: Math.round((new Date(`${today}T00:00:00Z`).getTime() - new Date(`${promised}T00:00:00Z`).getTime()) / 86400000),
+        });
+      } else if (promised <= tomorrow) {
+        dueSoonOrders.push({
+          id: o.id,
+          invoice_no: o.invoice_no,
+          customer_name: o.customer_name,
+          promised_date: promised,
+          status: o.status,
+          carrier: o.carrier,
+          ktvs: ktvs.map(k => k.name).filter(Boolean),
+          is_today: promised === today,
+        });
+      }
+      // KTV workload balancing (upcoming 7 days + overdue active install jobs)
+      if (o.require_install && ktvs.length > 0 && promised <= next7Date) {
+        for (const k of ktvs) {
+          const name = k.name || k.code;
+          if (!name) continue;
+          const entry = ktvLoadMap.get(name) || { code: k.code || '', name, today_jobs: 0, next7_jobs: 0, overdue_jobs: 0 };
+          if (promised < today) entry.overdue_jobs += 1;
+          else if (promised === today) {
+            entry.today_jobs += 1;
+            entry.next7_jobs += 1;
+          } else {
+            entry.next7_jobs += 1;
+          }
+          ktvLoadMap.set(name, entry);
+        }
+      }
+    }
+  }
+
+  const ktv_workload = Array.from(ktvLoadMap.values())
+    .filter(k => k.next7_jobs > 0 || k.overdue_jobs > 0 || activeStaff.length <= 12)
+    .sort((a, b) => (b.overdue_jobs + b.next7_jobs) - (a.overdue_jobs + a.next7_jobs) || a.name.localeCompare(b.name));
+
+  const payload = {
+    today_vn: today,
+    current_month: currentMonth,
+    otif_pct: evalTotal > 0 ? Number(((onTimeCount / evalTotal) * 100).toFixed(1)) : 100,
+    month_otif_pct: monthEval > 0 ? Number(((monthOnTime / monthEval) * 100).toFixed(1)) : 100,
+    evaluated_total: evalTotal,
+    on_time_count: onTimeCount,
+    late_count: lateCount,
+    month_evaluated: monthEval,
+    month_on_time: monthOnTime,
+    overdue_count: overdueOrders.length,
+    due_soon_count: dueSoonOrders.length,
+    overdue_orders: overdueOrders.slice(0, 20),
+    due_soon_orders: dueSoonOrders.slice(0, 20),
+    ktv_workload,
+  };
+  res.json(setServerCache('orders:otif_summary', payload, 60000));
+}));
+
 dispatchRouter.get('/api/orders/by-invoice/:invoiceNo', requirePerm('orders', 'view'), wrap(async (req, res) => {
   const inv = String(req.params.invoiceNo || '').trim();
   if (!inv) return res.status(400).json({ error: 'Thiếu mã hóa đơn' });
@@ -249,41 +365,61 @@ dispatchRouter.get('/api/orders/all-transactions', requireAnyPerm(['orders', 'vi
   const limit = Math.min(200, Math.max(20, Number(req.query.limit) || 60));
   const offset = Math.max(0, Number(req.query.offset) || 0);
 
-  const [monthsRows, channelRows, staffRows, posStaffRows, dtRows, ordRows, metaRows] = await Promise.all([
-    dbAll(`SELECT DISTINCT sales_month FROM pos_receipts ORDER BY sales_month DESC`),
-    dbAll(`SELECT name FROM sales_channels ORDER BY sort_order ASC, name ASC`),
-    dbAll(`SELECT emp_code, full_name FROM staff WHERE active = 1 ORDER BY full_name ASC`),
-    dbAll(`SELECT DISTINCT sales_staff FROM pos_receipts WHERE COALESCE(sales_staff,'') != '' ORDER BY sales_staff ASC`),
-    dbAll(`SELECT slip_no, carrier_3pl, fee_3pl, delivery_cust_pay, install_cust_pay, net_sales_excl_tax FROM delivery_tracking`),
-    dbAll(`SELECT id, invoice_no, customer_name, status, delivery_date, carrier FROM orders WHERE COALESCE(invoice_no,'') != ''`),
-    dbAll(`SELECT slip_no, channel, online_platform, sales_care_staff, order_type_override, note FROM order_meta_overrides`),
-  ]);
+  const resCacheKey = !q
+    ? `orders:all_tx:${orderKind}:${channelFilter}:${platformFilter}:${storeFilter}:${reqMonth || 'LATEST'}:${limit}:${offset}`
+    : '';
+  if (resCacheKey) {
+    const hit = getServerCache(resCacheKey);
+    if (hit) return res.json(hit);
+  }
 
-  const availableMonths = monthsRows.map(r => r.sales_month).filter(Boolean);
+  let baseLookups = getServerCache('orders:all_tx:base_lookups');
+  if (!baseLookups) {
+    const [allReceipts, channelRows, staffRows, dtRows, ordRows, metaRows] = await Promise.all([
+      loadPosReceiptsLean(),
+      dbAll(`SELECT name FROM sales_channels ORDER BY sort_order ASC, name ASC`),
+      dbAll(`SELECT emp_code, full_name FROM staff WHERE active = 1 ORDER BY full_name ASC`),
+      dbAll(`SELECT slip_no, carrier_3pl, fee_3pl, delivery_cust_pay, install_cust_pay, net_sales_excl_tax FROM delivery_tracking`),
+      dbAll(`SELECT id, invoice_no, customer_name, status, delivery_date, carrier FROM orders WHERE COALESCE(invoice_no,'') != ''`),
+      dbAll(`SELECT slip_no, channel, online_platform, sales_care_staff, order_type_override, note FROM order_meta_overrides`),
+    ]);
+    const monthSet = new Set();
+    const posStaffSet = new Set();
+    for (const r of allReceipts) {
+      if (r.sales_month) monthSet.add(r.sales_month);
+      if (r.sales_staff) posStaffSet.add(r.sales_staff);
+    }
+    const availableMonths = Array.from(monthSet).sort().reverse();
+    const staffOptions = Array.from(new Set([
+      ...staffRows.map(s => s.full_name).filter(Boolean),
+      ...posStaffSet,
+    ])).sort((a, b) => a.localeCompare(b));
+    baseLookups = setServerCache('orders:all_tx:base_lookups', {
+      availableMonths,
+      onlinePlatforms: channelRows.map(c => c.name),
+      staffOptions,
+      dtMap: new Map(dtRows.map(d => [String(d.slip_no).trim(), d])),
+      ordMap: new Map(ordRows.map(o => [String(o.invoice_no).trim(), o])),
+      metaMap: new Map(metaRows.map(m => [String(m.slip_no).trim(), m])),
+    }, 120000);
+  }
+
+  const [allReceipts, slipExclMap] = await Promise.all([
+    loadPosReceiptsLean(),
+    loadPosSlipNetExclMap(),
+  ]);
+  const { availableMonths, onlinePlatforms, staffOptions, dtMap, ordMap, metaMap } = baseLookups;
   const activeMonth = reqMonth === 'ALL' ? 'ALL' : (availableMonths.includes(reqMonth) ? reqMonth : (availableMonths[0] || ''));
 
-  const clauses = [`div_type IN ('Sales', 'Return')`];
-  const args = [];
-  if (activeMonth && activeMonth !== 'ALL') {
-    clauses.push('sales_month = ?');
-    args.push(activeMonth);
+  const receipts = [];
+  for (let i = allReceipts.length - 1; i >= 0; i--) {
+    const r = allReceipts[i];
+    if (r.div_type !== 'Sales' && r.div_type !== 'Return') continue;
+    if (activeMonth && activeMonth !== 'ALL' && r.sales_month !== activeMonth) continue;
+    if (storeFilter !== 'ALL' && String(r.store_code || '3001') !== storeFilter) continue;
+    receipts.push(r);
   }
-  if (storeFilter === '1001') clauses.push(`pos_terminal IN ('20', '020')`);
-  else if (storeFilter === '3001') clauses.push(`COALESCE(pos_terminal, '') NOT IN ('20', '020')`);
 
-  const receipts = await dbAll(`
-    SELECT slip_no, store_code, pos_terminal, sales_date, sales_month, hour,
-           div_type, items, net_sales_incl, disc_on_total, sales_staff
-    FROM pos_receipts
-    WHERE ${clauses.join(' AND ')}
-    ORDER BY sales_date DESC, slip_no DESC
-  `, args);
-
-  const dtMap = new Map(dtRows.map(d => [String(d.slip_no).trim(), d]));
-  const ordMap = new Map(ordRows.map(o => [String(o.invoice_no).trim(), o]));
-  const metaMap = new Map(metaRows.map(m => [String(m.slip_no).trim(), m]));
-
-  const VAT = 1.08;
   let deliveryCount = 0;
   let nonDeliveryCount = 0;
   let onlineCount = 0;
@@ -301,12 +437,12 @@ dispatchRouter.get('/api/orders/all-transactions', requireAnyPerm(['orders', 'vi
     const isDelivery = orderTypeOverride === 'DELIVERY' ? true : orderTypeOverride === 'NON_DELIVERY' ? false : autoIsDelivery;
     const netExcl = dt && Number(dt.net_sales_excl_tax) > 0
       ? Math.round(Number(dt.net_sales_excl_tax))
-      : Math.round((Number(r.net_sales_incl) || 0) / VAT);
+      : calcNetSalesExcl(slipNo, r.net_sales_incl, slipExclMap);
     const channel = meta?.channel || 'Offline';
     const onlinePlatform = channel === 'Online' ? (meta?.online_platform || '') : '';
     const salesCareStaff = meta?.sales_care_staff || r.sales_staff || '';
     const term = String(r.pos_terminal || '').trim();
-    const storeCode = (term === '20' || term === '020') ? '1001' : (r.store_code || '3001');
+    const storeCode = String(r.store_code || '3001');
 
     if (isDelivery) deliveryCount += 1;
     else nonDeliveryCount += 1;
@@ -353,15 +489,10 @@ dispatchRouter.get('/api/orders/all-transactions', requireAnyPerm(['orders', 'vi
     return true;
   });
 
-  const staffOptions = Array.from(new Set([
-    ...staffRows.map(s => s.full_name).filter(Boolean),
-    ...posStaffRows.map(p => p.sales_staff).filter(Boolean),
-  ])).sort((a, b) => a.localeCompare(b));
-
-  res.json({
+  const payload = {
     month: activeMonth,
     available_months: availableMonths,
-    online_platforms: channelRows.map(c => c.name),
+    online_platforms: onlinePlatforms,
     staff_options: staffOptions,
     summary: {
       total: merged.length,
@@ -375,7 +506,9 @@ dispatchRouter.get('/api/orders/all-transactions', requireAnyPerm(['orders', 'vi
     },
     rows: filtered.slice(offset, offset + limit),
     total_filtered: filtered.length,
-  });
+  };
+  if (resCacheKey) setServerCache(resCacheKey, payload, 120000);
+  res.json(payload);
 }));
 
 dispatchRouter.put('/api/orders/meta/:slipNo', requireAnyPerm(['orders', 'update'], ['sales', 'update']), wrap(async (req, res) => {
@@ -426,6 +559,7 @@ dispatchRouter.post('/api/orders/channels', requireAnyPerm(['orders', 'update'],
     `INSERT OR IGNORE INTO sales_channels (name, sort_order, created_by) VALUES (?, 50, ?)`,
     [name, req.user.full_name || req.user.email]
   );
+  clearServerCache();
   const channels = await dbAll(`SELECT name FROM sales_channels ORDER BY sort_order ASC, name ASC`);
   await logAudit(req, 'ADD_ONLINE_CHANNEL', 'ORDER_CHANNEL', name, `Thêm kênh bán Online mới: ${name}`);
   res.json({ ok: true, name, online_platforms: channels.map(c => c.name) });
@@ -479,22 +613,25 @@ dispatchRouter.post('/api/orders', requirePerm('orders', 'create'), wrap(async (
   const distinctWhs = Array.from(new Set(items.map(it => (it.source_warehouse || defaultWh).trim()).filter(Boolean)));
   const summaryWh = distinctWhs.length > 0 ? distinctWhs.join(' + ') : defaultWh;
 
+  const nextStatusCreate = b.status || 'New';
+  const promisedDateCreate = String(b.promised_date || b.delivery_date || '').trim();
+  const completedAtCreate = String(b.completed_at || (nextStatusCreate === 'Done' ? getVnIsoDate() : '')).trim();
   const r = await dbRun(`
     INSERT INTO orders (
-      invoice_no, order_date, delivery_date, customer_name, customer_phone, address, region,
+      invoice_no, order_date, delivery_date, promised_date, completed_at, customer_name, customer_phone, address, region,
       distance_km, carrier, tracking_no, source_warehouse, moving_no, pic_sales, channel,
       shipping_fee_3pl, customer_paid_fee, is_promo_free_ship, require_install, is_stairs,
       ktv1_name, ktv1_code, ktv2_name, ktv2_code, ktvs_json, status, install_status, notes
-    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
   `, [
-    invoiceNo, b.order_date || getVnIsoDate(), b.delivery_date || '',
+    invoiceNo, b.order_date || getVnIsoDate(), b.delivery_date || '', promisedDateCreate, completedAtCreate,
     b.customer_name || '', String(b.customer_phone || '').trim(), b.address || '', b.region || 'HCM',
     num(b.distance_km), b.carrier || 'Ahamove', b.tracking_no || '', summaryWh,
     b.moving_no || '', b.pic_sales || '', b.channel || '',
     num(b.shipping_fee_3pl), num(b.customer_paid_fee), b.is_promo_free_ship ? 1 : 0,
     reqInstall, b.is_stairs ? 1 : 0,
     ktvNorm.ktv1_name, ktvNorm.ktv1_code, ktvNorm.ktv2_name, ktvNorm.ktv2_code, ktvNorm.json,
-    b.status || 'New', reqInstall ? 'Chờ lắp đặt' : 'Không yêu cầu', b.notes || ''
+    nextStatusCreate, reqInstall ? 'Chờ lắp đặt' : 'Không yêu cầu', b.notes || ''
   ]);
   const oid = r.lastInsertRowid;
 
@@ -592,13 +729,18 @@ dispatchRouter.put('/api/orders/:id', requirePerm('orders', 'update'), wrap(asyn
     ? 'Không yêu cầu'
     : (b.install_status ?? existing.install_status);
 
+  const nextPromisedDate = b.promised_date !== undefined ? String(b.promised_date || '').trim() : (existing.promised_date || '');
+  const nextCompletedAt = b.completed_at !== undefined
+    ? String(b.completed_at || '').trim()
+    : (nextStatus === 'Done' && !existing.completed_at ? getVnIsoDate() : (existing.completed_at || ''));
+
   await dbRun(`
     UPDATE orders SET
       invoice_no=?, customer_name=?, customer_phone=?, address=?, region=?, source_warehouse=?,
       status=?, carrier=?, tracking_no=?, distance_km=?, shipping_fee_3pl=?,
       customer_paid_fee=?, is_promo_free_ship=?, is_stairs=?, require_install=?,
       ktv1_name=?, ktv1_code=?, ktv2_name=?, ktv2_code=?, ktvs_json=?,
-      install_status=?, delivery_date=?, notes=?
+      install_status=?, delivery_date=?, promised_date=?, completed_at=?, notes=?
     WHERE id=?
   `, [
     b.invoice_no !== undefined ? String(b.invoice_no).trim() : existing.invoice_no,
@@ -619,6 +761,8 @@ dispatchRouter.put('/api/orders/:id', requirePerm('orders', 'update'), wrap(asyn
     ktvNorm.ktv1_name, ktvNorm.ktv1_code, ktvNorm.ktv2_name, ktvNorm.ktv2_code, ktvNorm.json,
     nextInstallStatus,
     b.delivery_date ?? existing.delivery_date,
+    nextPromisedDate,
+    nextCompletedAt,
     b.notes ?? existing.notes,
     id
   ]);
@@ -949,8 +1093,8 @@ dispatchRouter.put('/api/handovers/:id', requirePerm('orders', 'update'), wrap(a
     if (newStatus === 'Completed') {
       if (h.doc_type === 'BM-01') {
         await dbRun(
-          `UPDATE orders SET status='Done', install_status=?, delivery_date=COALESCE(NULLIF(?,''), NULLIF(delivery_date,''), ?) WHERE id=?`,
-          [isSelfInstall ? 'Không yêu cầu' : 'Đã lắp & Nghiệm thu', newDate, getVnIsoDate(), targetOrderId]
+          `UPDATE orders SET status='Done', install_status=?, delivery_date=COALESCE(NULLIF(?,''), NULLIF(delivery_date,''), ?), completed_at=COALESCE(NULLIF(completed_at,''), COALESCE(NULLIF(?,''), ?)) WHERE id=?`,
+          [isSelfInstall ? 'Không yêu cầu' : 'Đã lắp & Nghiệm thu', newDate, getVnIsoDate(), newDate, getVnIsoDate(), targetOrderId]
         );
       } else if (h.doc_type === 'BM-05') {
         if (newInstallMode === 'Hẹn kỹ thuật Benom lắp sau') {
@@ -964,8 +1108,8 @@ dispatchRouter.put('/api/handovers/:id', requirePerm('orders', 'update'), wrap(a
           }
         } else {
           await dbRun(
-            `UPDATE orders SET status='Done', delivery_date=COALESCE(NULLIF(?,''), NULLIF(delivery_date,''), ?) WHERE id=?`,
-            [newDate, getVnIsoDate(), targetOrderId]
+            `UPDATE orders SET status='Done', delivery_date=COALESCE(NULLIF(?,''), NULLIF(delivery_date,''), ?), completed_at=COALESCE(NULLIF(completed_at,''), COALESCE(NULLIF(?,''), ?)) WHERE id=?`,
+            [newDate, getVnIsoDate(), newDate, getVnIsoDate(), targetOrderId]
           );
         }
       }

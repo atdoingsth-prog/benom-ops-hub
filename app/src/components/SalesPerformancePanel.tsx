@@ -152,7 +152,7 @@ export default function SalesPerformancePanel({
       product_type: productTypeFilter,
     });
     if (period) qs.set('period', period);
-    apiGet(`/api/sales/performance?${qs.toString()}`, { cacheMs: 30000 })
+    apiGet(`/api/sales/performance?${qs.toString()}`, { cacheMs: 120000 })
       .then((res: any) => {
         if (!active) return;
         setData(res);

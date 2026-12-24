@@ -30,6 +30,7 @@ const WarehouseErpView = lazy(() => import('./views/WarehouseErpView'));
 const WarrantyQcView = lazy(() => import('./views/WarrantyQcView'));
 const MasterDataView = lazy(() => import('./views/MasterDataView'));
 const SalesView = lazy(() => import('./views/SalesView'));
+const PaymentOpexView = lazy(() => import('./views/PaymentOpexView'));
 const ShippingQuotePanel = lazy(() => import('./components/ShippingQuotePanel'));
 
 const PrintModal = lazy(() => import('./components/PrintModal'));
@@ -59,6 +60,7 @@ const MODULE_META: Record<string, { labelVi: string; labelEn: string; dept: stri
   merchandise: { labelVi: 'Đặt hàng & NCC (PO)', labelEn: 'Merchandise & PO', dept: 'dept_product', permKey: 'merchandise' },
   master: { labelVi: 'Master & HDLR', labelEn: 'Master & Guides', dept: 'dept_product', permKey: 'master' },
   warranty: { labelVi: 'Bảo hành & QC', labelEn: 'Warranty & QC', dept: 'home', permKey: 'warranty' },
+  opex: { labelVi: 'Brand Admin & OPEX', labelEn: 'Brand Admin & OPEX', dept: 'home', permKey: 'opex' },
 };
 
 const VALID_TABS = new Set(['home', 'dept_ops', 'dept_product', ...Object.keys(MODULE_META)]);
@@ -416,6 +418,17 @@ export default function App() {
         gradient: 'bg-gradient-to-br from-[#B83B35] to-[#7D201B]',
       });
     }
+    if (canDo(user, 'opex', 'view')) {
+      boxes.push({
+        id: 'opex',
+        labelVi: 'Brand Admin & OPEX',
+        labelEn: 'Brand Admin & OPEX',
+        subtitleVi: 'Đề nghị TT • Dự chi OPEX • RACI #6',
+        subtitleEn: 'Payment Requests • OPEX • RACI #6',
+        icon: Wallet,
+        gradient: 'bg-gradient-to-br from-[#224B85] to-[#142D52]',
+      });
+    }
     return boxes;
   }, [user, opsTiles.length, productTiles.length]);
 
@@ -769,6 +782,12 @@ export default function App() {
                   onNavigate={navigateTo}
                   navIntent={tab === 'master' ? navIntent : null}
                   onConsumeIntent={() => setNavIntent(null)}
+                />
+              )}
+              {tab === 'opex' && canDo(user, 'opex', 'view') && (
+                <PaymentOpexView
+                  user={user}
+                  onToast={showToast}
                 />
               )}
             </Suspense>

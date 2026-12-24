@@ -17,6 +17,7 @@ import { delivery3plRouter } from './routes/delivery3pl.mjs';
 import { merchandiseRouter } from './routes/merchandise.mjs';
 import { warrantyQcRouter } from './routes/warrantyQc.mjs';
 import { salesRouter } from './routes/sales.mjs';
+import { opexRouter } from './routes/opex.mjs';
 import { adminSystemRouter } from './routes/adminSystem.mjs';
 
 setAuthUserLoader(id =>
@@ -92,6 +93,7 @@ app.use(delivery3plRouter);
 app.use(merchandiseRouter);
 app.use(warrantyQcRouter);
 app.use(salesRouter);
+app.use(opexRouter);
 app.use(adminSystemRouter);
 
 // Global API error handler

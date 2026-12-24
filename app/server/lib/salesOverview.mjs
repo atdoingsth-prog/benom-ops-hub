@@ -1,13 +1,14 @@
 import { dbAll } from '../db.mjs';
 import { getServerCache, setServerCache } from './cache.mjs';
 import { batchQueryByIds } from './helpers.mjs';
+import { DEFAULT_VAT_RATE, loadLayer1Monthly3001, loadPosReceiptsLean } from './posCache.mjs';
 
 const num = (v) => {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
 };
 
-const VAT_RATE = 1.08;
+const VAT_RATE = DEFAULT_VAT_RATE;
 const exclTax = (v) => Math.round(num(v) / VAT_RATE);
 
 const pct = (part, total, digits = 1) =>
@@ -212,9 +213,7 @@ function normalizeStoreFilter(raw) {
 
 function receiptMatchesStore(r, storeFilter) {
   if (storeFilter === 'ALL') return true;
-  const term = String(r.pos_terminal || '').trim();
-  const is1001 = term === '20' || term === '020';
-  return storeFilter === '1001' ? is1001 : !is1001;
+  return String(r.store_code || '3001') === storeFilter;
 }
 
 export async function computeSalesOverview(params = {}) {
@@ -230,10 +229,10 @@ export async function computeSalesOverview(params = {}) {
   if (cached) return cached;
 
   const [rawReceipts, allLayer1] = await Promise.all([
-    dbAll(`SELECT * FROM pos_receipts ORDER BY trading_dt ASC, slip_no ASC`),
+    loadPosReceiptsLean(),
     storeFilter === '1001'
       ? Promise.resolve([])
-      : dbAll(`SELECT * FROM layer1_monthly_sales WHERE store_code = '3001' ORDER BY sales_month ASC`),
+      : loadLayer1Monthly3001(),
   ]);
   const allReceipts = storeFilter === 'ALL'
     ? rawReceipts
@@ -709,7 +708,7 @@ export async function computeSalesOverview(params = {}) {
     insights,
   };
 
-  return setServerCache(cacheKey, payload, 45000);
+  return setServerCache(cacheKey, payload, 300000);
 }
 
 /**
@@ -869,21 +868,15 @@ export async function getSlipContextForPerformance(granularity, periodKey, perio
   if (cached) return cached;
 
   let rows = [];
+  const allLean = await loadPosReceiptsLean();
   if (granularity === 'week') {
-    const all = await dbAll(`SELECT sales_date, div_type, items, net_sales_incl, cash, credit, bank, momo, vnpay, receivable FROM pos_receipts`);
-    rows = all.filter(r => isoToWeekKey(r.sales_date) === periodKey);
+    rows = allLean.filter(r => isoToWeekKey(r.sales_date) === periodKey);
   } else if (periodMonths.length) {
-    const normMonths = periodMonths.map(m => (m.length === 6 ? `${m.slice(0, 4)}-${m.slice(4, 6)}` : m));
-    const ph = normMonths.map(() => '?').join(',');
-    rows = await dbAll(
-      `SELECT sales_date, div_type, items, net_sales_incl, cash, credit, bank, momo, vnpay, receivable FROM pos_receipts WHERE sales_month IN (${ph})`,
-      normMonths
-    );
+    const normSet = new Set(periodMonths.map(m => (m.length === 6 ? `${m.slice(0, 4)}-${m.slice(4, 6)}` : m)));
+    rows = allLean.filter(r => normSet.has(r.sales_month));
   } else if (granularity === 'year' && /^\d{4}$/.test(periodKey)) {
-    rows = await dbAll(
-      `SELECT sales_date, div_type, items, net_sales_incl, cash, credit, bank, momo, vnpay, receivable FROM pos_receipts WHERE sales_month LIKE ?`,
-      [`${periodKey}-%`]
-    );
+    const prefix = `${periodKey}-`;
+    rows = allLean.filter(r => String(r.sales_month || '').startsWith(prefix));
   }
 
   if (!rows.length) return null;
@@ -918,5 +911,5 @@ export async function getSlipContextForPerformance(granularity, periodKey, perio
     overview_granularity: overviewGranularity,
     overview_period: overviewPeriod,
   };
-  return setServerCache(cacheKey, ctx, 45000);
+  return setServerCache(cacheKey, ctx, 300000);
 }

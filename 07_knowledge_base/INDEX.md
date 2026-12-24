@@ -1,7 +1,7 @@
 ---
 id: KB-INDEX
 category: router
-date: 2026-11-29
+date: 2026-12-24
 status: active
 ---
 # benom Operations Hub — Atomic Knowledge Base (`07_knowledge_base`)
@@ -31,6 +31,7 @@ status: active
 | `CS-011` | KPI Tổng Quan lệch Báo cáo 3PL POS do đọc từ bảng `orders` thay vì `delivery_tracking` & lỗi sync `fee = 0` | Medium | `app/server/index.mjs`, `DashboardView.tsx`, `DeliveryTrackingView.tsx` | [CS-011-dashboard-vs-3pl-report-kpi-drift.md](./incidents/CS-011-dashboard-vs-3pl-report-kpi-drift.md) |
 | `CS-012` | Double-fetch mount ở Aging/3PL, trùng mã `SUP-*` khi import NCC & tải dư payload FIFO | High | `app/server/index.mjs`, `AgingStockPanel.tsx`, `SupplierDirectoryPanel.tsx`, `DeliveryTrackingView.tsx` | [CS-012-aging-double-fetch-and-supplier-import-collision.md](./incidents/CS-012-aging-double-fetch-and-supplier-import-collision.md) |
 | `CS-013` | Upload CSV 9005/3001/POS chậm > 60s, thiếu `clearServerCache()` ở 3PL, double-fetch ở `SalesView`/`SalesPerformancePanel` | High | `db.mjs`, `warehouse.mjs`, `delivery3pl.mjs`, `sales.mjs`, `csvPrecompact.ts`, `SalesView.tsx` | [CS-013-csv-upload-bulk-and-sales-perf-audit.md](./incidents/CS-013-csv-upload-bulk-and-sales-perf-audit.md) |
+| `CS-014` | Chuyển tháng/kỳ ở Sales & Operations mất 5–10s (full-table scan `pos_receipts`, 3 double-fetch mới, thiếu `clearServerCache()` ở 3PL/channels) | High | `posCache.mjs`, `salesOverview.mjs`, `salesPerformance.mjs`, `sales.mjs`, `dispatch.mjs`, `delivery3pl.mjs`, `StaffPerformancePanel.tsx`, `SalesBonusPanel.tsx`, `AllTransactionsOrdersPanel.tsx` | [CS-014-month-switch-latency-and-cache-parity.md](./incidents/CS-014-month-switch-latency-and-cache-parity.md) |
 
 ---
 
@@ -56,7 +57,9 @@ status: active
 | `Phase 16` | 2026-12-14 | Tổng quan Khách hàng, Đơn hàng (Slips), Doanh thu, Thanh toán, Khung giờ/Ngày, Ngành hàng Layer 1 & Hiệu suất Thu ngân (Tuần/Tháng/Quý/Năm) kèm biểu đồ quạt/bánh đổ bóng rê chuột nổi + Nạp `transaction_*.csv` (POS Header) & đối soát 15 tháng | Current Sprint | [PHASE-16-SALES-CUSTOMER-PAYMENT-OVERVIEW.md](./evolution/PHASE-16-SALES-CUSTOMER-PAYMENT-OVERVIEW.md) |
 | `Phase 17` | 2026-12-16 | Tái cấu trúc UX/UI **benom hub**: Bỏ hẳn sidebar, màn hình Home dạng iPhone App Launcher chia theo phòng ban, điều hướng phân tầng (Level 1 → Level 2 → Level 3) cho toàn bộ 9 module & tinh gọn bộ lọc sang Dropdown | `892694a` | [PHASE-17-BENOM-HUB-APP-LAUNCHER-UX.md](./evolution/PHASE-17-BENOM-HUB-APP-LAUNCHER-UX.md) |
 | `Phase 18` | 2026-12-16 | **benom hub 2.1**: Sửa double-fetch Sales Overview, blank `erp` deep-link, sticky header Performance, KTV fast-entry 1 chạm, nâng cấp BA metrics (BCG Median, Annualized GMROI, Weeks of Cover, `merch_aov`, 3PL Cost Recovery, Open Allowance BM-01, Stock Alerts & Safety Reorder) | `b93cac4` | [PHASE-18-V21-PM-BA-REFINEMENTS.md](./evolution/PHASE-18-V21-PM-BA-REFINEMENTS.md) |
-| `Phase 19` | 2026-12-16 | **benom hub 2.2 (Tuần 1 — Product Develop):** Công nợ NCC (AP Aging) & Hợp đồng/NDA, Quy trình Clearance/Markdown (RACI #5) nối 1 chạm từ Aging > 6M & BCG Slow-Moving, NPD Pipeline 6 cổng (RACI #1) tạo SKU/PO & QC Kiểm hàng Lô (AQL & CAPA) | Current Sprint | [PHASE-19-V22-PRODUCT-DEVELOP-COMPLETE.md](./evolution/PHASE-19-V22-PRODUCT-DEVELOP-COMPLETE.md) |
+| `Phase 19` | 2026-12-16 | **benom hub 2.2 (Tuần 1 — Product Develop):** Công nợ NCC (AP Aging) & Hợp đồng/NDA, Quy trình Clearance/Markdown (RACI #5) nối 1 chạm từ Aging > 6M & BCG Slow-Moving, NPD Pipeline 6 cổng (RACI #1) tạo SKU/PO & QC Kiểm hàng Lô (AQL & CAPA) | `fe521bb` | [PHASE-19-V22-PRODUCT-DEVELOP-COMPLETE.md](./evolution/PHASE-19-V22-PRODUCT-DEVELOP-COMPLETE.md) |
+| `Phase 20` | 2026-12-24 | **benom hub 2.3:** Quick CSV Dock, Store 1001 Pop-up, Staff KPI & All Transactions, Quy chế Thưởng NV (`BEN-SAL-Bonus-v1.0`), Product 7-tile phẳng, Hợp nhất Orders+3PL, Tối ưu độ trễ `< 50ms` (`posCache`) & 7 hạng mục PM Audit (`P1`–`P7`) | `d9eca8c`–`3d603f8`+ | [PHASE-20-STORE1001-BONUS-UNIFIED-OPS.md](./evolution/PHASE-20-STORE1001-BONUS-UNIFIED-OPS.md) |
+| `Phase 21` | 2026-12-24 | **benom hub 2.4:** Nâng cấp Operations (OTIF + Cân tải KTV, Cycle Count Store 3001, Cảnh báo lệch cước 3PL >15%, Nhắc chốt công mùng 02 & thiếu BM-01) & Module **Brand Admin / OPEX (RACI #6)** | Current Sprint | [PHASE-21-OPS-UPGRADE-AND-OPEX-RACI6.md](./evolution/PHASE-21-OPS-UPGRADE-AND-OPEX-RACI6.md) |
 
 ---
 
@@ -65,6 +68,6 @@ status: active
 | Chủ đề | Mục đích tra cứu | Tài liệu chi tiết |
 |---|---|---|
 | Quy trình & Sơ đồ Tối ưu Đọc Dữ liệu | Sơ đồ 4 tầng Cache, Progressive Disclosure (ẩn dữ liệu tới khi truy xuất), ngân sách Wire KB & Checklist | [DATA-RETRIEVAL-PIPELINE.md](./architecture/DATA-RETRIEVAL-PIPELINE.md) |
-| Ma trận SOD ↔ Module | Đối chiếu 13 vị trí `01_org_sod/` với 8 phân hệ UI, luồng liên kết cross-module & lộ trình mở rộng (Merchandise, Consignment, Store) | [SOD-MODULE-MATRIX.md](./architecture/SOD-MODULE-MATRIX.md) |
-| Lộ trình tách Backend Router *(Hoàn tất Phase 13)* | Kế hoạch chia nhỏ `app/server/index.mjs` thành 10 Express routers theo miền nghiệp vụ không làm gãy API | [BACKEND-MODULARIZATION-ROADMAP.md](./architecture/BACKEND-MODULARIZATION-ROADMAP.md) |
+| Ma trận SOD ↔ Module *(v2.3)* | Đối chiếu 13 vị trí `01_org_sod/` với App Launcher (Product 7-tile phẳng, Store 1001, Sales Bonus, Unified Orders+3PL), 6 roles + 32 submodules & luồng `NavIntent` | [SOD-MODULE-MATRIX.md](./architecture/SOD-MODULE-MATRIX.md) |
+| Lộ trình tách Backend Router *(Archived)* | Tài liệu lịch sử kế hoạch chia nhỏ `app/server/index.mjs` (đã hoàn tất Phase 13 + Phase 20 P3; xem `AGENTS.md` cho bản đồ hiện tại) | [BACKEND-MODULARIZATION-ROADMAP.md](./architecture/BACKEND-MODULARIZATION-ROADMAP.md) |
 | Sơ đồ Truy xuất Web App & Định tuyến Agent | Sơ đồ 4 tầng Cache + Granular RBAC, cắt trùng lặp và bản đồ định tuyến Agent tiết kiệm token | [WEBAPP-AND-AGENT-TOPOLOGY.md](./architecture/WEBAPP-AND-AGENT-TOPOLOGY.md) |

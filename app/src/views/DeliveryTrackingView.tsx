@@ -107,6 +107,7 @@ export default function DeliveryTrackingView({
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [searchQ, setSearchQ] = useState('');
+  const [onlyTariffAlerts, setOnlyTariffAlerts] = useState(false);
   const [showPivotSummary, setShowPivotSummary] = useState(!embedded);
   const [visibleLimit, setVisibleLimit] = useState(50);
   const [edits, setEdits] = useState<Record<string, any>>({});
@@ -141,7 +142,7 @@ export default function DeliveryTrackingView({
     const silent = Boolean(opts?.silent);
     if (!silent) setLoading(true);
     try {
-      const res = await apiGet(`/api/delivery-tracking?month=${encodeURIComponent(m)}`, { cacheMs: 25000, force });
+      const res = await apiGet(`/api/delivery-tracking?month=${encodeURIComponent(m)}`, { cacheMs: 120000, force });
       setData(res);
       if (!silent) setVisibleLimit(50);
       // If requested LATEST (or resolved month differs from 'LATEST'), sync dropdown without triggering a duplicate 2nd fetch
@@ -395,6 +396,7 @@ export default function DeliveryTrackingView({
   };
 
   const filteredRows = useMemo(() => (data?.rows || []).filter((r: any) => {
+    if (onlyTariffAlerts && r.tariff_flag !== 'over_15') return false;
     if (!effectiveSearchQ.trim()) return true;
     const q = effectiveSearchQ.trim().toLowerCase();
     return (
@@ -406,7 +408,7 @@ export default function DeliveryTrackingView({
       String(r.linked_customer_name || '').toLowerCase().includes(q) ||
       (r.merged_slips || []).some((m: any) => String(m.slip_no).toLowerCase().includes(q))
     );
-  }), [data?.rows, effectiveSearchQ]);
+  }), [data?.rows, effectiveSearchQ, onlyTariffAlerts]);
 
   // Auto-expand to ALL months when typing an invoice number not found in the active month
   useEffect(() => {
@@ -724,6 +726,23 @@ export default function DeliveryTrackingView({
                       : t(`Lưu tất cả thay đổi (${dirtySlipNos.length})`, `Save all changes (${dirtySlipNos.length})`)}
                   </button>
                 )}
+                {Number(data?.tariff_alerts_summary?.flagged_count || 0) > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setOnlyTariffAlerts(v => !v)}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                      onlyTariffAlerts
+                        ? 'bg-[#9A2B26] text-white border-[#9A2B26]'
+                        : 'bg-red-50 text-[#9A2B26] border-red-300 hover:bg-red-100'
+                    }`}
+                    title={t(
+                      `Cờ cảnh báo cước 3PL vượt >15% biểu cước chuẩn (Tổng vượt: ${fmtVnd(data?.tariff_alerts_summary?.total_overrun_vnd || 0)})`,
+                      `3PL fees exceeding standard tariff by >15% (Total overrun: ${fmtVnd(data?.tariff_alerts_summary?.total_overrun_vnd || 0)})`
+                    )}
+                  >
+                    ⚠ {t('Lệch cước >15%', 'Fee >15% Alert')} ({data.tariff_alerts_summary.flagged_count})
+                  </button>
+                )}
                 {!embedded && (
                   <div className="relative w-64">
                     <Search className="w-3.5 h-3.5 text-[#6e5543] absolute left-3 top-2.5" />
@@ -831,10 +850,18 @@ export default function DeliveryTrackingView({
                               value={ed.fee_3pl}
                               onChange={v => setField(r.slip_no, 'fee_3pl', v)}
                               onKeyDown={e => e.key === 'Enter' && saveRow(r.slip_no)}
-                              className="w-28 px-2 py-1 rounded border border-[#D6BCA5] bg-white text-right font-semibold text-[#9A2B26]"
+                              className={`w-28 px-2 py-1 rounded border bg-white text-right font-semibold text-[#9A2B26] ${r.tariff_flag === 'over_15' ? 'border-[#9A2B26] bg-red-50/60' : 'border-[#D6BCA5]'}`}
                             />
                           ) : (
                             <span className="font-semibold text-[#9A2B26]">{fmtVnd(r.fee_3pl)}</span>
+                          )}
+                          {r.tariff_flag === 'over_15' && (
+                            <div
+                              className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-100 text-[#9A2B26] text-[10px] font-bold"
+                              title={`${r.tariff_basis}: chuẩn ${fmtVnd(r.expected_fee_3pl)} → lệch +${fmtVnd(r.tariff_variance_vnd)} (+${r.tariff_variance_pct}%)`}
+                            >
+                              ⚠ +{r.tariff_variance_pct}% {t('vs chuẩn', 'vs std')} ({fmtVnd(r.expected_fee_3pl)})
+                            </div>
                           )}
                         </td>
                         <td className="py-2 px-2">

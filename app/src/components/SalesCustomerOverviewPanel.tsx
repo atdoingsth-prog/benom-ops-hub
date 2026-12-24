@@ -172,7 +172,7 @@ export default function SalesCustomerOverviewPanel({
     try {
       const qs = new URLSearchParams({ granularity: g, compare: c, store: st });
       if (p) qs.set('period', p);
-      const res = await apiGet(`/api/sales/overview?${qs.toString()}`, { cacheMs: 30000, force: opts?.force });
+      const res = await apiGet(`/api/sales/overview?${qs.toString()}`, { cacheMs: 120000, force: opts?.force });
       setData(res);
       if (res?.period) {
         onTimeframeChange?.(g, res.period);

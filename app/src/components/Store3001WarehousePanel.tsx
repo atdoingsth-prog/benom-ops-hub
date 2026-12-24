@@ -7,13 +7,14 @@ import { useI18n } from '../i18n';
 
 const Store3001DrilldownPanel = lazy(() => import('./Store3001DrilldownPanel'));
 const WarehouseSlipsPanel = lazy(() => import('./WarehouseSlipsPanel'));
+const Store3001CycleCountPanel = lazy(() => import('./Store3001CycleCountPanel'));
 
 interface Props {
   user: AuthUser;
   onToast: (msg: string, tone?: 'ok' | 'err') => void;
   onPrint: (doc: PrintDoc) => void;
   onNavigate?: (tab: string, intent?: NavIntent) => void;
-  initialSubMode?: 'slips' | 'stock' | 'alerts';
+  initialSubMode?: 'slips' | 'stock' | 'alerts' | 'cycle_count';
   initialSupplier?: string;
   onOpenAging3001: () => void;
   onOpenTransferSlips: (slipId?: number) => void;
@@ -33,7 +34,8 @@ export default function Store3001WarehousePanel({
   const canEdit = canDo(user, 'warehouse', 'create');
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [subMode, setSubMode] = useState<'slips' | 'stock' | 'alerts'>(initialSubMode || 'slips');
+  const [subMode, setSubMode] = useState<'slips' | 'stock' | 'alerts' | 'cycle_count'>(initialSubMode || 'slips');
+  const [autoCreateNegCycle, setAutoCreateNegCycle] = useState(false);
   const [selectedSupplier, setSelectedSupplier] = useState(initialSupplier || 'ALL');
 
   useEffect(() => {
@@ -156,6 +158,13 @@ export default function Store3001WarehousePanel({
           >
             {t('Cảnh báo Tồn Âm & Châm Hàng', 'Negative Stock & Replenish')} ({negativeStock.length + replenishAlerts.length})
           </button>
+          <button
+            type="button"
+            onClick={() => setSubMode('cycle_count')}
+            className={`px-3 py-1.5 rounded-md font-semibold cursor-pointer inline-flex items-center gap-1 ${subMode === 'cycle_count' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
+          >
+            <ClipboardCheck className="w-3.5 h-3.5" /> {t('Kiểm kê nhanh (Cycle Count)', 'Quick Cycle Count')}
+          </button>
         </div>
         {onNavigate && (
           <button
@@ -189,19 +198,43 @@ export default function Store3001WarehousePanel({
             onToast={onToast}
           />
         </Suspense>
+      ) : subMode === 'cycle_count' ? (
+        <Suspense fallback={<div className="bg-white rounded-xl p-6 border border-[#E6DDD1] text-center text-xs text-[#6e5543]">{t('Đang tải công cụ Kiểm kê nhanh Store 3001...', 'Loading Store 3001 Cycle Count...')}</div>}>
+          <Store3001CycleCountPanel
+            user={user}
+            storeCode="3001"
+            onToast={onToast}
+            autoCreateNegative={autoCreateNegCycle}
+            onConsumedAutoCreate={() => setAutoCreateNegCycle(false)}
+          />
+        </Suspense>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div className="bg-white rounded-xl p-5 border border-[#E6DDD1]">
-            <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center justify-between gap-2 mb-3">
               <div className="flex items-center gap-2">
                 <ShieldAlert className="w-5 h-5 text-[#9A2B26]" />
                 <h3 className="font-bold text-[#3B281A] text-sm">
                   {t('Cảnh Báo Tồn Kho Âm Store 3001', 'Negative Stock Alerts (Store 3001)')} ({negativeStock.length} SKU)
                 </h3>
               </div>
-              <span className="text-[11px] px-2 py-0.5 rounded-full bg-red-50 text-[#9A2B26] font-semibold">
-                {t('Cần điều chỉnh ERP', 'Needs ERP Adj')}
-              </span>
+              <div className="flex items-center gap-1.5">
+                {canEdit && negativeStock.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAutoCreateNegCycle(true);
+                      setSubMode('cycle_count');
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-[#9A2B26] text-white text-[11px] font-semibold hover:bg-[#7d221e] cursor-pointer"
+                  >
+                    {t('Lập phiếu Kiểm kê', 'Create Cycle Count')}
+                  </button>
+                )}
+                <span className="text-[11px] px-2 py-0.5 rounded-full bg-red-50 text-[#9A2B26] font-semibold">
+                  {t('Cần điều chỉnh ERP', 'Needs ERP Adj')}
+                </span>
+              </div>
             </div>
             {negativeStock.length === 0 ? (
               <div className="text-xs text-[#234E36] flex items-center gap-1.5 py-4">

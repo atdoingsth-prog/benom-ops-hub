@@ -52,9 +52,8 @@ export default function StaffPerformancePanel({ user, onToast }: Props) {
     try {
       const qs = new URLSearchParams({ store: st });
       if (m) qs.set('month', m);
-      const res = await apiGet(`/api/sales/staff-performance?${qs.toString()}`, { cacheMs: 20000, force });
+      const res = await apiGet(`/api/sales/staff-performance?${qs.toString()}`, { cacheMs: 120000, force });
       setData(res);
-      if (!m && res?.month) setMonth(res.month);
     } catch (err: any) {
       onToast(err.message, 'err');
     } finally {

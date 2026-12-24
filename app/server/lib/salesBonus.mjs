@@ -1,8 +1,8 @@
 import { dbAll, dbBatch, dbGet, dbRun } from '../db.mjs';
 import { getVnDateTime, getVnYearMonth } from './helpers.mjs';
+import { calcNetSalesExcl, DEFAULT_VAT_RATE, loadPosReceiptsLean, loadPosSlipNetExclMap } from './posCache.mjs';
 
-const VAT_RATE = 1.08;
-const exclTax = (v) => Math.round((Number(v) || 0) / VAT_RATE);
+const exclTax = (v) => Math.round((Number(v) || 0) / DEFAULT_VAT_RATE);
 
 export const DEFAULT_REVENUE_CAP_EXCL = 1_000_000_000;
 export const DEFAULT_STORE_GROWTH_MIN_PCT = 110;
@@ -215,10 +215,13 @@ export async function syncMissingStaffForMonth(salesMonth, updatedBy = 'System')
 }
 
 export async function computeMonthlySalesBonus(requestedMonth) {
-  const monthsRows = await dbAll(
-    `SELECT DISTINCT sales_month FROM pos_receipts WHERE sales_month IS NOT NULL AND sales_month != '' ORDER BY sales_month DESC`
-  );
-  const availableMonths = monthsRows.map(r => r.sales_month);
+  const [allReceipts, slipExclMap] = await Promise.all([
+    loadPosReceiptsLean(),
+    loadPosSlipNetExclMap(),
+  ]);
+  const monthSet = new Set();
+  for (const r of allReceipts) if (r.sales_month) monthSet.add(r.sales_month);
+  const availableMonths = Array.from(monthSet).sort().reverse();
   const fallbackMonth = availableMonths[0] || getVnYearMonth();
   const salesMonth = /^\d{4}-\d{2}$/.test(String(requestedMonth || ''))
     ? String(requestedMonth)
@@ -231,26 +234,11 @@ export async function computeMonthlySalesBonus(requestedMonth) {
 
   const [
     { period, staffRows },
-    revRows,
     l1RevRows,
     qualifyingRaw,
-    returnRaw,
     transparencyRecords,
   ] = await Promise.all([
     ensureMonthBonusRecords(salesMonth),
-    dbAll(
-      `SELECT
-         sales_month,
-         SUM(CASE WHEN div_type IN ('Sales', 'Return') THEN net_sales_incl ELSE 0 END) AS net_incl_total,
-         SUM(CASE WHEN div_type = 'Sales' THEN net_sales_incl ELSE 0 END) AS gross_sales_incl,
-         SUM(CASE WHEN div_type = 'Return' THEN ABS(net_sales_incl) ELSE 0 END) AS return_abs_incl,
-         SUM(CASE WHEN div_type = 'Sales' THEN 1 ELSE 0 END) AS sales_slips,
-         SUM(CASE WHEN div_type = 'Return' THEN 1 ELSE 0 END) AS return_slips
-       FROM pos_receipts
-       WHERE sales_month IN (?, ?)
-       GROUP BY sales_month`,
-      [salesMonth, prevMonth]
-    ),
     dbAll(
       `SELECT sales_month, SUM(net_excl) AS net_excl_total, SUM(net_incl) AS net_incl_total
        FROM layer1_monthly_sales
@@ -271,24 +259,40 @@ export async function computeMonthlySalesBonus(requestedMonth) {
       [salesMonth]
     ),
     dbAll(
-      `SELECT slip_no, sales_date, net_sales_incl, sales_staff
-       FROM pos_receipts
-       WHERE sales_month = ? AND div_type = 'Return'`,
-      [salesMonth]
-    ),
-    dbAll(
       `SELECT * FROM sales_bonus_transparency WHERE sales_month = ? ORDER BY id DESC`,
       [salesMonth]
     ),
   ]);
 
-  const revByMonth = new Map(revRows.map(r => [r.sales_month, r]));
+  // Aggregate current & previous month exact tax-excluded sales + return slips from in-RAM posCache
+  const revByMonth = new Map();
+  const returnRaw = [];
+  for (const r of allReceipts) {
+    if (r.sales_month !== salesMonth && r.sales_month !== prevMonth) continue;
+    if (r.sales_month === salesMonth && r.div_type === 'Return') returnRaw.push(r);
+    if (r.div_type !== 'Sales' && r.div_type !== 'Return') continue;
+    const agg = revByMonth.get(r.sales_month) || {
+      net_incl_total: 0, net_excl_total: 0, gross_sales_incl: 0, return_abs_incl: 0, sales_slips: 0, return_slips: 0,
+    };
+    const incl = Number(r.net_sales_incl) || 0;
+    const excl = calcNetSalesExcl(r.slip_no, incl, slipExclMap);
+    agg.net_incl_total += incl;
+    agg.net_excl_total += excl;
+    if (r.div_type === 'Sales') {
+      agg.gross_sales_incl += incl;
+      agg.sales_slips += 1;
+    } else {
+      agg.return_abs_incl += Math.abs(incl);
+      agg.return_slips += 1;
+    }
+    revByMonth.set(r.sales_month, agg);
+  }
   const l1ByMonth = new Map(l1RevRows.map(r => [r.sales_month, r]));
 
   const curPos = revByMonth.get(salesMonth) || {};
   const prevPos = revByMonth.get(prevMonth) || {};
-  const autoBenomRevThisExcl = exclTax(curPos.net_incl_total);
-  const autoBenomRevLastExcl = exclTax(prevPos.net_incl_total);
+  const autoBenomRevThisExcl = Math.round(Number(curPos.net_excl_total) || 0);
+  const autoBenomRevLastExcl = Math.round(Number(prevPos.net_excl_total) || 0);
   const layer1ThisExcl = Math.round(Number(l1ByMonth.get(salesMonth)?.net_excl_total) || 0);
   const layer1LastExcl = Math.round(Number(l1ByMonth.get(prevMonth)?.net_excl_total) || 0);
 
@@ -400,7 +404,7 @@ export async function computeMonthlySalesBonus(requestedMonth) {
       sales_hour: r.sales_hour,
       items: Number(r.items) || 0,
       net_sales_incl: netIncl,
-      net_sales_excl: exclTax(netIncl),
+      net_sales_excl: calcNetSalesExcl(slipNo, netIncl, slipExclMap),
       disc_on_total: Math.round(Math.abs(Number(r.disc_on_total) || 0)),
       disc_pct: Number(r.disc_pct) || 0,
       sales_staff_raw: r.sales_staff || '',
