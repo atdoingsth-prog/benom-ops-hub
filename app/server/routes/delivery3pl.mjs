@@ -579,6 +579,7 @@ delivery3plRouter.post('/api/delivery-tracking/upload-pos', requirePerm('deliver
   if (!req.file) return res.status(400).json({ error: 'Chưa chọn file transaction_detail CSV' });
   const filePath = req.file.path;
   try {
+    const replaceMonth = req.query.replace_month === '1' || req.query.replace_month === 'true';
     const slips = await parseTransactionDetailCsvStream(filePath);
     const monthsFound = new Set();
     const posCols = ['slip_no', 'sales_month', 'sales_day', 'store_code', 'delivery_cust_pay', 'install_cust_pay', 'net_sales_excl_tax', 'gross_sales_incl_tax', 'has_furniture', 'items_summary'];
@@ -599,14 +600,67 @@ delivery3plRouter.post('/api/delivery-tracking/upload-pos', requirePerm('deliver
       }
     );
 
-    clearServerCache();
     const sortedMonths = Array.from(monthsFound).sort();
-    await logAudit(req, 'UPLOAD_POS_CSV', '3PL', sortedMonths.join(',') || 'POS', `Nạp POS CSV: ${slips.length} hóa đơn (${deliverySlips.length} đơn có giao/lắp)`);
+    let removedStalePos = 0;
+    let removedStaleTrack = 0;
+    if (replaceMonth && sortedMonths.length > 0) {
+      const incomingByMonth = new Map();
+      for (const s of slips) {
+        if (!s.sales_month) continue;
+        if (!incomingByMonth.has(s.sales_month)) incomingByMonth.set(s.sales_month, new Set());
+        incomingByMonth.get(s.sales_month).add(s.slip_no);
+      }
+      const placeholders = sortedMonths.map(() => '?').join(',');
+      const [existingPos, existingTrack] = await Promise.all([
+        dbAll(`SELECT slip_no, sales_month FROM pos_slips WHERE sales_month IN (${placeholders})`, sortedMonths),
+        dbAll(
+          `SELECT slip_no, sales_month FROM delivery_tracking
+           WHERE sales_month IN (${placeholders})
+             AND COALESCE(fee_3pl, 0) = 0
+             AND COALESCE(TRIM(carrier_3pl), '') = ''
+             AND COALESCE(TRIM(note), '') = ''
+             AND COALESCE(TRIM(merged_into), '') = ''
+             AND COALESCE(source, 'pos') != 'manual'`,
+          sortedMonths
+        ),
+      ]);
+      const stalePos = existingPos
+        .filter(ex => !(incomingByMonth.get(ex.sales_month)?.has(ex.slip_no)))
+        .map(ex => ex.slip_no);
+      const staleTrack = existingTrack
+        .filter(ex => !(incomingByMonth.get(ex.sales_month)?.has(ex.slip_no)))
+        .map(ex => ex.slip_no);
+
+      const stmts = [];
+      for (let i = 0; i < stalePos.length; i += 200) {
+        const chunk = stalePos.slice(i, i + 200);
+        stmts.push({ sql: `DELETE FROM pos_slips WHERE slip_no IN (${chunk.map(() => '?').join(',')})`, args: chunk });
+      }
+      for (let i = 0; i < staleTrack.length; i += 200) {
+        const chunk = staleTrack.slice(i, i + 200);
+        stmts.push({ sql: `DELETE FROM delivery_tracking WHERE slip_no IN (${chunk.map(() => '?').join(',')})`, args: chunk });
+      }
+      if (stmts.length > 0) await dbBatch(stmts);
+      removedStalePos = stalePos.length;
+      removedStaleTrack = staleTrack.length;
+    }
+
+    clearServerCache();
+    await logAudit(
+      req,
+      'UPLOAD_POS_CSV',
+      '3PL',
+      sortedMonths.join(',') || 'POS',
+      `Nạp POS CSV: ${slips.length} hóa đơn (${deliverySlips.length} đơn có giao/lắp)${replaceMonth ? ` • Thay thế trọn tháng (dọn ${removedStalePos} POS cũ, ${removedStaleTrack} 3PL trống)` : ''}`
+    );
     res.json({
       ok: true,
       months: sortedMonths,
       total_pos_slips: slips.length,
       auto_tracked_delivery_slips: deliverySlips.length,
+      replace_month: replaceMonth,
+      removed_stale_slips: removedStalePos,
+      removed_stale_tracking: removedStaleTrack,
     });
   } finally {
     fs.promises.unlink(filePath).catch(() => {});

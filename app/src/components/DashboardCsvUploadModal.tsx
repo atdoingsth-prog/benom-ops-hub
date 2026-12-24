@@ -20,6 +20,7 @@ export default function DashboardCsvUploadModal({ user, initialType, onClose, on
   const canErp = canDo(user, 'warehouse', 'approve');
 
   const [csvType, setCsvType] = useState<DashboardCsvType>(initialType);
+  const [replaceMonth, setReplaceMonth] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [result, setResult] = useState<{ type: DashboardCsvType; data: any } | null>(null);
@@ -75,23 +76,31 @@ export default function DashboardCsvUploadModal({ user, initialType, onClose, on
     setResult(null);
     try {
       if (csvType === 'transaction') {
-        const res = await apiUpload('/api/sales/import-transactions', file);
+        const url = replaceMonth ? '/api/sales/import-transactions?replace_month=1' : '/api/sales/import-transactions';
+        const res = await apiUpload(url, file);
         setResult({ type: 'transaction', data: res });
+        const removedNote = res.removed_stale_slips > 0
+          ? t(` • Đã dọn ${fmtNum(res.removed_stale_slips)} phiếu cũ thừa`, ` • Removed ${fmtNum(res.removed_stale_slips)} stale slips`)
+          : '';
         onToast(
           t(
-            `Đã nạp ${fmtNum(res.total_slips)} phiếu transaction (${(res.months || []).join(', ')})!`,
-            `Imported ${fmtNum(res.total_slips)} POS transaction slips (${(res.months || []).join(', ')})!`
+            `Đã nạp ${fmtNum(res.total_slips)} phiếu transaction (${(res.months || []).join(', ')})${removedNote}!`,
+            `Imported ${fmtNum(res.total_slips)} POS transaction slips (${(res.months || []).join(', ')})${removedNote}!`
           )
         );
       } else if (csvType === 'transaction_detail') {
         const { precompactPosTransactionCsv } = await import('../lib/csvPrecompact');
         const prep = await precompactPosTransactionCsv(file);
-        const res = await apiUpload('/api/delivery-tracking/upload-pos', prep.file);
+        const url = replaceMonth ? '/api/delivery-tracking/upload-pos?replace_month=1' : '/api/delivery-tracking/upload-pos';
+        const res = await apiUpload(url, prep.file);
         setResult({ type: 'transaction_detail', data: res });
+        const removedNote = res.removed_stale_slips > 0
+          ? t(` • Dọn ${fmtNum(res.removed_stale_slips)} POS cũ`, ` • Removed ${fmtNum(res.removed_stale_slips)} stale slips`)
+          : '';
         onToast(
           t(
-            `Đã nạp ${fmtNum(res.total_pos_slips)} hóa đơn POS • Tự tách ${fmtNum(res.auto_tracked_delivery_slips)} đơn có giao/lắp!`,
-            `Imported ${fmtNum(res.total_pos_slips)} POS slips • Auto-tracked ${fmtNum(res.auto_tracked_delivery_slips)} delivery slips!`
+            `Đã nạp ${fmtNum(res.total_pos_slips)} hóa đơn POS • Tự tách ${fmtNum(res.auto_tracked_delivery_slips)} đơn có giao/lắp${removedNote}!`,
+            `Imported ${fmtNum(res.total_pos_slips)} POS slips • Auto-tracked ${fmtNum(res.auto_tracked_delivery_slips)} delivery slips${removedNote}!`
           )
         );
       } else {
@@ -184,6 +193,28 @@ export default function DashboardCsvUploadModal({ user, initialType, onClose, on
             {lang === 'en' ? active.descEn : active.descVi}
           </p>
 
+          {(csvType === 'transaction' || csvType === 'transaction_detail') && active.allowed && (
+            <label className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50/70 border border-amber-200 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={replaceMonth}
+                onChange={e => setReplaceMonth(e.target.checked)}
+                className="mt-0.5 rounded border-amber-400 text-[#3B281A] focus:ring-[#3B281A] cursor-pointer"
+              />
+              <div className="text-[11px] leading-snug">
+                <div className="font-bold text-[#3B281A]">
+                  {t('Thay thế trọn tháng (Replace Month — dọn dữ liệu cũ thừa cùng tháng)', 'Replace Full Month (prune stale slips in the same month)')}
+                </div>
+                <div className="text-[#6e5543] mt-0.5">
+                  {t(
+                    'Chỉ tick khi file CSV xuất lũy kế từ đầu tháng đến hôm nay: tự động xóa các mã hóa đơn cũ không còn trong file mới (vẫn bảo toàn cước 3PL & ghi chú nhập tay). Nếu chỉ nạp riêng 1 ngày, hãy bỏ tick.',
+                    'Enable only when uploading a full month-to-date CSV: removes stale slips not present in the new file while preserving manually entered 3PL fees & notes. Leave unchecked for single-day partial uploads.'
+                  )}
+                </div>
+              </div>
+            </label>
+          )}
+
           {active.allowed ? (
             <label
               onDragEnter={(e) => { e.preventDefault(); e.stopPropagation(); if (!uploading) setDragActive(true); }}
@@ -241,13 +272,19 @@ export default function DashboardCsvUploadModal({ user, initialType, onClose, on
                 {result.type === 'transaction' && (
                   <div>
                     {t('Đã đồng bộ', 'Synced')} <strong>{fmtNum(result.data.total_slips)}</strong> {t('phiếu POS Header', 'POS Header slips')} •{' '}
-                    {t('Các tháng:', 'Months:')} <strong>{(result.data.months || []).join(', ')}</strong>.
+                    {t('Các tháng:', 'Months:')} <strong>{(result.data.months || []).join(', ')}</strong>
+                    {result.data.removed_stale_slips > 0 && (
+                      <> • {t('Đã dọn', 'Pruned')} <strong>{fmtNum(result.data.removed_stale_slips)}</strong> {t('phiếu cũ thừa', 'stale slips')}</>
+                    )}.
                   </div>
                 )}
                 {result.type === 'transaction_detail' && (
                   <div>
                     {t('Đã nạp', 'Imported')} <strong>{fmtNum(result.data.total_pos_slips)}</strong> {t('hóa đơn POS', 'POS slips')} •{' '}
-                    {t('Tự tách', 'Auto-tracked')} <strong>{fmtNum(result.data.auto_tracked_delivery_slips)}</strong> {t('đơn có phí giao/lắp', 'delivery/install slips')}.
+                    {t('Tự tách', 'Auto-tracked')} <strong>{fmtNum(result.data.auto_tracked_delivery_slips)}</strong> {t('đơn có phí giao/lắp', 'delivery/install slips')}
+                    {result.data.removed_stale_slips > 0 && (
+                      <> • {t('Đã dọn', 'Pruned')} <strong>{fmtNum(result.data.removed_stale_slips)}</strong> {t('hóa đơn POS cũ', 'stale POS slips')}</>
+                    )}.
                   </div>
                 )}
                 {result.type === 'erp' && (

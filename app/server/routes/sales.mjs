@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import * as XLSX from 'xlsx';
-import { dbAll, dbBulkWrite, dbRun } from '../db.mjs';
+import { dbAll, dbBatch, dbBulkWrite, dbRun } from '../db.mjs';
 import { requirePerm } from '../auth.mjs';
 import { getServerCache, setServerCache } from '../lib/cache.mjs';
 import {
@@ -347,6 +347,7 @@ salesRouter.post('/api/sales/import-transactions', requirePerm('sales', 'export'
   const rows = [...parsedMap.values()];
   if (!rows.length) return res.status(400).json({ error: 'Không tìm thấy dòng hóa đơn hợp lệ trong file CSV transaction.' });
 
+  const replaceMonth = req.query.replace_month === '1' || req.query.replace_month === 'true';
   const cols = [
     'slip_no', 'store_code', 'pos_terminal', 'trading_dt', 'sales_date', 'sales_month', 'hour',
     'slip_div', 'div_type', 'items', 'net_sales_incl', 'disc_on_total', 'disc_pct',
@@ -358,20 +359,51 @@ salesRouter.post('/api/sales/import-transactions', requirePerm('sales', 'export'
     conflictSuffix: `ON CONFLICT(slip_no) DO UPDATE SET ${cols.slice(1).map(c => `${c}=excluded.${c}`).join(', ')}, updated_at=datetime('now', '+7 hours')`,
   });
 
-  clearServerCache();
   const sortedMonths = [...months].sort();
+  let removedStale = 0;
+  if (replaceMonth && sortedMonths.length > 0) {
+    const incomingByMonth = new Map();
+    for (const r of rows) {
+      const ym = r[5];
+      if (!incomingByMonth.has(ym)) incomingByMonth.set(ym, new Set());
+      incomingByMonth.get(ym).add(r[0]);
+    }
+    const existingRows = await dbAll(
+      `SELECT slip_no, sales_month FROM pos_receipts WHERE sales_month IN (${sortedMonths.map(() => '?').join(',')})`,
+      sortedMonths
+    );
+    const staleSlips = existingRows
+      .filter(ex => !(incomingByMonth.get(ex.sales_month)?.has(ex.slip_no)))
+      .map(ex => ex.slip_no);
+    if (staleSlips.length > 0) {
+      const stmts = [];
+      for (let i = 0; i < staleSlips.length; i += 200) {
+        const chunk = staleSlips.slice(i, i + 200);
+        stmts.push({
+          sql: `DELETE FROM pos_receipts WHERE slip_no IN (${chunk.map(() => '?').join(',')})`,
+          args: chunk,
+        });
+      }
+      await dbBatch(stmts);
+      removedStale = staleSlips.length;
+    }
+  }
+
+  clearServerCache();
   await logAudit(
     req,
     'IMPORT_POS_TRANSACTIONS',
     'POS_TRANSACTION',
     sortedMonths.join(',') || 'CSV',
-    `Nạp transaction CSV (POS Header): ${rows.length} phiếu (${sortedMonths.join(', ')})`
+    `Nạp transaction CSV (POS Header): ${rows.length} phiếu (${sortedMonths.join(', ')})${replaceMonth ? ` • Thay thế trọn tháng (đã dọn ${removedStale} phiếu cũ)` : ''}`
   );
   res.json({
     ok: true,
     total_slips: rows.length,
     months: sortedMonths,
     latest_month: sortedMonths[sortedMonths.length - 1] || '',
+    replace_month: replaceMonth,
+    removed_stale_slips: removedStale,
   });
 }));
 

@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Activity, Check, Clock, Copy, Database, Download, HardDrive, ShieldCheck, X
+  Activity, Check, Clock, Copy, Database, Download, HardDrive, ShieldCheck, Sparkles, X
 } from 'lucide-react';
-import { apiDownload, apiGet, fmtNum } from '../api';
+import { apiDownload, apiGet, apiSend, fmtNum } from '../api';
 import { useI18n } from '../i18n';
 
 interface Props {
@@ -24,6 +24,8 @@ export default function BackupHealthModal({ onClose, onToast }: Props) {
   const [status, setStatus] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [downloading, setDownloading] = useState<'full' | 'lite' | null>(null);
+  const [optimizing, setOptimizing] = useState(false);
+  const [optResult, setOptResult] = useState<any>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
 
   const healthUrl = `${window.location.origin}/api/health`;
@@ -56,6 +58,26 @@ export default function BackupHealthModal({ onClose, onToast }: Props) {
       onToast(e.message, 'err');
     } finally {
       setDownloading(null);
+    }
+  };
+
+  const handleOptimizeDb = async () => {
+    setOptimizing(true);
+    setOptResult(null);
+    try {
+      const res = await apiSend('/api/admin/optimize-db', 'POST', { keep_days: 90 });
+      setOptResult(res);
+      onToast(
+        t(
+          `Đã tối ưu DB: dọn ${fmtNum(res.pruned_audit_logs || 0)} nhật ký cũ (>90 ngày)${res.vacuumed ? ' + thu hồi dung lượng VACUUM' : ''}!`,
+          `Optimized DB: pruned ${fmtNum(res.pruned_audit_logs || 0)} old audit logs (>90d)${res.vacuumed ? ' + VACUUM reclaimed space' : ''}!`
+        )
+      );
+      loadStatus();
+    } catch (e: any) {
+      onToast(e.message, 'err');
+    } finally {
+      setOptimizing(false);
     }
   };
 
@@ -179,6 +201,40 @@ export default function BackupHealthModal({ onClose, onToast }: Props) {
                     {downloading === 'lite' ? t('Đang đóng gói...', 'Packaging...') : t('Tải Backup Nhanh (không ảnh Base64)', 'Download Lite Backup (no Base64 media)')}
                   </button>
                 </div>
+              </div>
+
+              {/* Optimize & Compact DB Storage */}
+              <div className="p-4 rounded-xl bg-blue-50/50 border border-blue-200 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-sm text-[#224B85] flex items-center gap-1.5">
+                      <Sparkles className="w-4 h-4" />
+                      {t('Dọn Rác & Tối Ưu Không Gian Lưu Trữ (Optimize / Compact DB)', 'Storage Cleanup & DB Compact (Optimize / VACUUM)')}
+                    </div>
+                    <div className="text-[11px] text-[#4a392d] mt-0.5">
+                      {t(
+                        'Tự động dọn nhật ký Audit quá 90 ngày (luôn giữ tối thiểu 200 log gần nhất), chạy PRAGMA optimize & VACUUM thu hồi dung lượng trống, xóa bộ nhớ đệm RAM.',
+                        'Prunes audit logs older than 90 days (keeps at least 200 recent entries), runs PRAGMA optimize & VACUUM to reclaim space, and clears RAM caches.'
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={optimizing}
+                    onClick={handleOptimizeDb}
+                    className="px-3.5 py-2 rounded-lg bg-[#224B85] text-white font-semibold flex items-center gap-1.5 hover:bg-[#193966] cursor-pointer disabled:opacity-60 shrink-0"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    {optimizing ? t('Đang tối ưu...', 'Optimizing...') : t('Tối ưu DB ngay', 'Optimize DB Now')}
+                  </button>
+                </div>
+                {optResult && (
+                  <div className="text-[11px] text-[#224B85] bg-white/90 px-3 py-1.5 rounded-lg border border-blue-200">
+                    ✓ {t('Hoàn tất:', 'Done:')} {t('đã dọn', 'pruned')} <strong>{fmtNum(optResult.pruned_audit_logs || 0)}</strong> {t('nhật ký cũ', 'old logs')}
+                    {optResult.optimized ? ' • PRAGMA optimize OK' : ''}
+                    {optResult.vacuumed ? ' • VACUUM OK' : ''}
+                  </div>
+                )}
               </div>
 
               {/* Free Cold-Start Keep-Alive Setup Box */}

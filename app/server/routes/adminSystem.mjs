@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import zlib from 'node:zlib';
-import { dbAll, dbGet, isCloudDb } from '../db.mjs';
+import { dbAll, dbGet, dbRun, isCloudDb } from '../db.mjs';
 import { requirePerm } from '../auth.mjs';
-import { getVnDateTime, getVnIsoDate, logAudit, wrap } from '../lib/helpers.mjs';
+import { clearServerCache, getVnDateTime, getVnIsoDate, logAudit, wrap } from '../lib/helpers.mjs';
 
 export const adminSystemRouter = Router();
 
@@ -206,4 +206,50 @@ adminSystemRouter.get('/api/admin/backup', requirePerm('system', 'export'), wrap
   }
   res.setHeader('Content-Length', String(rawBuf.length));
   res.end(rawBuf);
+}));
+
+adminSystemRouter.post('/api/admin/optimize-db', requirePerm('system', 'update'), wrap(async (req, res) => {
+  const keepDays = Math.min(365, Math.max(30, Number(req.body?.keep_days) || 90));
+  const cutoffRow = await dbGet(
+    `SELECT id FROM audit_logs ORDER BY id DESC LIMIT 1 OFFSET 200`
+  );
+  let prunedAuditLogs = 0;
+  if (cutoffRow?.id) {
+    const delRes = await dbRun(
+      `DELETE FROM audit_logs WHERE id < ? AND created_at < datetime('now', '+7 hours', ?)`,
+      [cutoffRow.id, `-${keepDays} days`]
+    );
+    prunedAuditLogs = Number(delRes?.changes || 0);
+  }
+
+  let vacuumed = false;
+  let optimized = false;
+  try {
+    await dbRun('PRAGMA optimize');
+    optimized = true;
+  } catch { /* ignore on remote drivers if unsupported */ }
+
+  if (!isCloudDb()) {
+    try {
+      await dbRun('VACUUM');
+      vacuumed = true;
+    } catch { /* ignore if busy */ }
+  }
+
+  clearServerCache();
+  await logAudit(
+    req,
+    'OPTIMIZE_DB',
+    'SYSTEM',
+    isCloudDb() ? 'turso-cloud' : 'local-sqlite',
+    `Tối ưu & dọn rác DB: đã dọn ${prunedAuditLogs} nhật ký cũ (>${keepDays} ngày)${vacuumed ? ' + VACUUM thu hồi dung lượng' : ''}`
+  );
+  res.json({
+    ok: true,
+    mode: isCloudDb() ? 'turso-cloud' : 'local-sqlite',
+    keep_days: keepDays,
+    pruned_audit_logs: prunedAuditLogs,
+    optimized,
+    vacuumed,
+  });
 }));
