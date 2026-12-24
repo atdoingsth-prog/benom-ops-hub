@@ -15,6 +15,11 @@ import {
   normSupKey,
   SEASON_PROFILES,
 } from '../lib/erpAnalytics.mjs';
+import {
+  calcNetSalesExcl,
+  loadPosReceiptsLean,
+  loadPosSlipNetExclMap,
+} from '../lib/posCache.mjs';
 
 export const dashboardRouter = Router();
 
@@ -105,8 +110,8 @@ dashboardRouter.get('/api/dashboard/hub-summary', requirePerm('dashboard', 'view
   const lockedYm = allowanceLockRow?.month_ym || '';
 
   const [
-    salesMonthAgg,
-    salesAllAgg,
+    allReceipts,
+    slipExclMap,
     wh9005Agg,
     st3001Agg,
     recent3001Months,
@@ -117,26 +122,9 @@ dashboardRouter.get('/api/dashboard/hub-summary', requirePerm('dashboard', 'view
     openAllowanceStats,
     wh9005Footprint,
     purchaseDataset,
-    recentSalesMonths,
   ] = await Promise.all([
-    latestSalesMonth
-      ? dbGet(`
-          SELECT
-            SUM(CASE WHEN div_type = 'Sales' THEN 1 ELSE 0 END) as slips,
-            ROUND(SUM(CASE WHEN div_type IN ('Sales','Return') THEN net_sales_incl ELSE 0 END)) as net_sales_incl,
-            ROUND(SUM(CASE WHEN div_type IN ('Sales','Return') THEN items ELSE 0 END)) as items,
-            ROUND(SUM(CASE WHEN div_type IN ('Sales','Return') THEN (credit + bank + momo + vnpay + receivable) ELSE 0 END)) as cashless,
-            ROUND(SUM(CASE WHEN div_type IN ('Sales','Return') THEN (cash + credit + bank + momo + vnpay + receivable) ELSE 0 END)) as pay_total
-          FROM pos_receipts WHERE sales_month = ?
-        `, [latestSalesMonth])
-      : Promise.resolve(null),
-    dbGet(`
-      SELECT
-        COUNT(DISTINCT sales_month) as months,
-        SUM(CASE WHEN div_type = 'Sales' THEN 1 ELSE 0 END) as slips,
-        ROUND(SUM(CASE WHEN div_type IN ('Sales','Return') THEN net_sales_incl ELSE 0 END)) as net_sales_incl
-      FROM pos_receipts
-    `),
+    loadPosReceiptsLean(),
+    loadPosSlipNetExclMap(),
     m9005
       ? dbGet(`SELECT COUNT(*) as skus, ROUND(SUM(close_qty)) as qty, ROUND(SUM(close_cst)) as cost FROM erp_snapshots WHERE store_code = '9005' AND target_month = ? AND close_qty > 0`, [m9005])
       : Promise.resolve(null),
@@ -195,26 +183,66 @@ dashboardRouter.get('/api/dashboard/hub-summary', requirePerm('dashboard', 'view
     `, [lockedYm]),
     calcWarehouse9005Footprint(false).catch(() => null),
     computePurchaseDataset('NORMAL').catch(() => null),
-    dbAll(`
-      SELECT sales_month,
-             SUM(CASE WHEN div_type = 'Sales' THEN 1 ELSE 0 END) as slips,
-             ROUND(SUM(CASE WHEN div_type IN ('Sales','Return') THEN net_sales_incl ELSE 0 END)) as net_sales_incl
-      FROM pos_receipts
-      GROUP BY sales_month
-      ORDER BY sales_month DESC
-      LIMIT 6
-    `),
   ]);
 
   const storeAlerts = m3001
     ? await getStore3001Alerts(erpMap, recent3001Months.map(r => r.target_month)).catch(() => null)
     : null;
 
-  const sSlips = num(salesMonthAgg?.slips);
-  const sRev = num(salesMonthAgg?.net_sales_incl);
-  const sItems = num(salesMonthAgg?.items);
-  const sPayTotal = num(salesMonthAgg?.pay_total);
-  const sCashless = num(salesMonthAgg?.cashless);
+  // Compute exact Net Sale (excl. Tax) & AOV (excl. Tax) from shared POS RAM caches (100% parity with Sales & Insight)
+  const monthBuckets = new Map();
+  let totalSlipsAll = 0;
+  let totalRevExclAll = 0;
+  let sSlips = 0;
+  let sRevIncl = 0;
+  let sRevExcl = 0;
+  let sItems = 0;
+  let sPayTotal = 0;
+  let sCashless = 0;
+
+  for (const r of allReceipts) {
+    const ym = r.sales_month || '';
+    if (!ym) continue;
+    let b = monthBuckets.get(ym);
+    if (!b) {
+      b = { sales_month: ym, slips: 0, net_sales_incl: 0, net_sales_excl: 0 };
+      monthBuckets.set(ym, b);
+    }
+    const isSales = r.div_type === 'Sales';
+    const isSalesOrReturn = isSales || r.div_type === 'Return';
+    if (isSales) {
+      b.slips += 1;
+      totalSlipsAll += 1;
+    }
+    if (isSalesOrReturn) {
+      const revIncl = num(r.net_sales_incl);
+      const revExcl = calcNetSalesExcl(r.slip_no, revIncl, slipExclMap);
+      b.net_sales_incl += revIncl;
+      b.net_sales_excl += revExcl;
+      totalRevExclAll += revExcl;
+      if (ym === latestSalesMonth) {
+        if (isSales) sSlips += 1;
+        sRevIncl += revIncl;
+        sRevExcl += revExcl;
+        sItems += num(r.items);
+        const cl = num(r.credit) + num(r.bank) + num(r.momo) + num(r.vnpay) + num(r.receivable);
+        sCashless += cl;
+        sPayTotal += num(r.cash) + cl;
+      }
+    }
+  }
+  sRevIncl = Math.round(sRevIncl);
+  sRevExcl = Math.round(sRevExcl);
+  totalRevExclAll = Math.round(totalRevExclAll);
+  const recentSalesMonths = Array.from(monthBuckets.values())
+    .sort((a, b) => a.sales_month.localeCompare(b.sales_month))
+    .slice(-6)
+    .map(b => ({
+      sales_month: b.sales_month,
+      slips: b.slips,
+      net_sales_incl: Math.round(b.net_sales_incl),
+      net_sales_excl: Math.round(b.net_sales_excl),
+    }));
 
   const lFee = num(logMonthAgg?.fee_3pl);
   const lCustPaid = num(logMonthAgg?.cust_paid);
@@ -227,16 +255,17 @@ dashboardRouter.get('/api/dashboard/hub-summary', requirePerm('dashboard', 'view
     sales: {
       latest_month: latestSalesMonth,
       slips: sSlips,
-      net_sales_incl: sRev,
-      aov: sSlips > 0 ? Math.round(sRev / sSlips) : 0,
+      net_sales_incl: sRevIncl,
+      net_sales_excl: sRevExcl,
+      aov: sSlips > 0 ? Math.round(sRevExcl / sSlips) : 0,
       upt: sSlips > 0 ? Number((sItems / sSlips).toFixed(2)) : 0,
       cashless_pct: sPayTotal > 0 ? Number(((sCashless / sPayTotal) * 100).toFixed(1)) : 0,
-      total_months: num(salesAllAgg?.months),
-      total_slips_all: num(salesAllAgg?.slips),
-      total_rev_all: num(salesAllAgg?.net_sales_incl),
+      total_months: monthBuckets.size,
+      total_slips_all: totalSlipsAll,
+      total_rev_all: totalRevExclAll,
       ci_total: num(ciStats?.total),
       ci_filled: num(ciStats?.filled),
-      recent_months: [...recentSalesMonths].reverse(),
+      recent_months: recentSalesMonths,
     },
     operations: {
       total_orders: num(orderStats?.total),

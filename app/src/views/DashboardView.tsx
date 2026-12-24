@@ -74,7 +74,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
   const p = data?.products || {};
 
   const recentMonths = s.recent_months || [];
-  const maxMonthRev = Math.max(1, ...recentMonths.map((m: any) => Number(m.net_sales_incl || 0)));
+  const maxMonthRev = Math.max(1, ...recentMonths.map((m: any) => Number(m.net_sales_excl ?? m.net_sales_incl ?? 0)));
   const agingOver6mPct = w.aging_total_val > 0 ? Number(((w.aging_over_6m_val / w.aging_total_val) * 100).toFixed(1)) : 0;
   const whUtilPct = w.capacity_m2 > 0 ? Math.min(100, Math.round((w.footprint_m2 / w.capacity_m2) * 100)) : 0;
 
@@ -120,12 +120,12 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
 
             <div className="grid grid-cols-2 gap-2.5">
               <div className="bg-[#FBF7F0] rounded-xl p-3 border border-[#EFE6D8]">
-                <div className="text-[10px] font-semibold text-[#7A6656]">{t('Doanh thu kỳ mới', 'Latest Revenue')}</div>
-                <div className="text-lg font-extrabold text-[#234E36] mt-0.5">{fmtShortVnd(s.net_sales_incl || 0)}</div>
+                <div className="text-[10px] font-semibold text-[#7A6656]">{t('Doanh thu kỳ mới (-VAT)', 'Latest Net Sale (-VAT)')}</div>
+                <div className="text-lg font-extrabold text-[#234E36] mt-0.5">{fmtShortVnd(s.net_sales_excl ?? s.net_sales_incl ?? 0)}</div>
                 <div className="text-[10px] text-[#7A6656]">{fmtNum(s.slips || 0)} {t('bill bán', 'slips')}</div>
               </div>
               <div className="bg-[#FBF7F0] rounded-xl p-3 border border-[#EFE6D8]">
-                <div className="text-[10px] font-semibold text-[#7A6656]">AOV • UPT</div>
+                <div className="text-[10px] font-semibold text-[#7A6656]">AOV (-VAT) • UPT</div>
                 <div className="text-lg font-extrabold text-[#224B85] mt-0.5">{fmtShortVnd(s.aov || 0)}</div>
                 <div className="text-[10px] text-[#7A6656]">UPT {s.upt || 0} • <CreditCard className="w-2.5 h-2.5 inline" /> {s.cashless_pct || 0}%</div>
               </div>
@@ -135,16 +135,17 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
             {recentMonths.length > 0 && (
               <div className="pt-1">
                 <div className="flex items-center justify-between text-[10px] text-[#7A6656] mb-1">
-                  <span>{t('Xu hướng 6 tháng gần nhất', 'Last 6 Months Revenue')}</span>
+                  <span>{t('Xu hướng 6 tháng gần nhất (-VAT)', 'Last 6 Months Net Sale (-VAT)')}</span>
                   <span className="font-mono font-semibold text-[#3B281A]">
                     {t('Lũy kế:', 'Total:')} {fmtShortVnd(s.total_rev_all || 0)}
                   </span>
                 </div>
                 <div className="grid grid-cols-6 gap-1.5 items-end h-[46px]">
                   {recentMonths.map((m: any) => {
-                    const h = Math.max(14, Math.round((Number(m.net_sales_incl || 0) / maxMonthRev) * 100));
+                    const revExcl = Number(m.net_sales_excl ?? m.net_sales_incl ?? 0);
+                    const h = Math.max(14, Math.round((revExcl / maxMonthRev) * 100));
                     return (
-                      <div key={m.sales_month} className="flex flex-col items-center gap-0.5 h-full justify-end" title={`${m.sales_month}: ${fmtVnd(m.net_sales_incl)} (${m.slips} slips)`}>
+                      <div key={m.sales_month} className="flex flex-col items-center gap-0.5 h-full justify-end" title={`${m.sales_month}: ${fmtVnd(revExcl)} (-VAT, ${m.slips} slips)`}>
                         <div className="w-full rounded-t bg-[#224B85]/80 hover:bg-[#224B85]" style={{ height: `${h}%` }} />
                         <span className="text-[9px] font-mono text-[#7A6656]">{String(m.sales_month).slice(5)}</span>
                       </div>

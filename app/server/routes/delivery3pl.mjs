@@ -619,8 +619,7 @@ delivery3plRouter.post('/api/delivery-tracking/upload-pos', requirePerm('deliver
              AND COALESCE(fee_3pl, 0) = 0
              AND COALESCE(TRIM(carrier_3pl), '') = ''
              AND COALESCE(TRIM(note), '') = ''
-             AND COALESCE(TRIM(merged_into), '') = ''
-             AND COALESCE(source, 'pos') != 'manual'`,
+             AND COALESCE(TRIM(merged_into), '') = ''`,
           sortedMonths
         ),
       ]);
