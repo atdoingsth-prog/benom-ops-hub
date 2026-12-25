@@ -899,6 +899,10 @@ const SCHEMA_STATEMENTS = [
     status TEXT DEFAULT 'Active',
     payment_terms TEXT DEFAULT '',
     drive_url TEXT DEFAULT '',
+    product_category TEXT DEFAULT '',
+    compliance_docs TEXT DEFAULT '',
+    compliance_status TEXT DEFAULT 'Pending',
+    po_gate_required INTEGER DEFAULT 0,
     notes TEXT DEFAULT '',
     created_by TEXT DEFAULT '',
     created_at TEXT DEFAULT (datetime('now', '+7 hours')),
@@ -1185,7 +1189,7 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_opex_b_month ON opex_budgets(opex_month, dept)`,
 ];
 
-const SCHEMA_VERSION = '2026-12-24-v30';
+const SCHEMA_VERSION = '2026-12-25-v31';
 
 // Shared Unicode-safe predicate for upholstered sofa line (Sofa + Ghế Bành) — max 2 stacking layers
 export function isSofaProduct(name) {
@@ -1238,6 +1242,10 @@ export async function initDb() {
     `ALTER TABLE partners ADD COLUMN annual_sales TEXT DEFAULT ''`,
     `ALTER TABLE partners ADD COLUMN net_income TEXT DEFAULT ''`,
     `ALTER TABLE partners ADD COLUMN main_product_line TEXT DEFAULT ''`,
+    `ALTER TABLE partner_contracts ADD COLUMN product_category TEXT DEFAULT ''`,
+    `ALTER TABLE partner_contracts ADD COLUMN compliance_docs TEXT DEFAULT ''`,
+    `ALTER TABLE partner_contracts ADD COLUMN compliance_status TEXT DEFAULT 'Pending'`,
+    `ALTER TABLE partner_contracts ADD COLUMN po_gate_required INTEGER DEFAULT 0`,
     `ALTER TABLE partners ADD COLUMN main_bank TEXT DEFAULT ''`,
     `ALTER TABLE partners ADD COLUMN ipo_info TEXT DEFAULT ''`,
     `ALTER TABLE partners ADD COLUMN sales_postal_code TEXT DEFAULT ''`,

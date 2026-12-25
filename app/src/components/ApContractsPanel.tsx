@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle, CheckCircle2, Download, ExternalLink, FileCheck2,
-  FileText, Plus, Search, Trash2, Wallet, X,
+  FileText, Plus, Search, ShieldCheck, Trash2, Wallet, X,
 } from 'lucide-react';
 import { apiDownload, apiGet, apiSend, AuthUser, canDo, fmtNum, fmtVnd } from '../api';
 import { useI18n } from '../i18n';
@@ -10,16 +10,24 @@ import NumberInput from './NumberInput';
 interface Props {
   user: AuthUser;
   onToast: (msg: string, tone?: 'ok' | 'err') => void;
+  mode?: 'both' | 'ap' | 'contracts';
 }
 
-export default function ApContractsPanel({ user, onToast }: Props) {
+export default function ApContractsPanel({ user, onToast, mode = 'both' }: Props) {
   const { t } = useI18n();
-  const canCreate = canDo(user, 'merchandise.ap', 'create');
-  const canUpdate = canDo(user, 'merchandise.ap', 'update');
-  const canDelete = canDo(user, 'merchandise.ap', 'delete');
-  const canExport = canDo(user, 'merchandise.ap', 'export');
+  const canCreate = mode === 'contracts'
+    ? (canDo(user, 'merchandise.suppliers', 'create') || canDo(user, 'merchandise.ap', 'create'))
+    : canDo(user, 'merchandise.ap', 'create');
+  const canUpdate = mode === 'contracts'
+    ? (canDo(user, 'merchandise.suppliers', 'update') || canDo(user, 'merchandise.ap', 'update'))
+    : canDo(user, 'merchandise.ap', 'update');
+  const canDelete = mode === 'contracts'
+    ? (canDo(user, 'merchandise.suppliers', 'delete') || canDo(user, 'merchandise.ap', 'delete'))
+    : canDo(user, 'merchandise.ap', 'delete');
+  const canExport = canDo(user, 'merchandise.ap', 'export') || canDo(user, 'merchandise.suppliers', 'export');
 
-  const [tab, setTab] = useState<'payments' | 'contracts'>('payments');
+  const [tab, setTab] = useState<'payments' | 'contracts'>(mode === 'contracts' ? 'contracts' : 'payments');
+  const activeTab: 'payments' | 'contracts' = mode === 'ap' ? 'payments' : mode === 'contracts' ? 'contracts' : tab;
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<any>(null);
   const [q, setQ] = useState('');
@@ -56,6 +64,10 @@ export default function ApContractsPanel({ user, onToast }: Props) {
     status: 'Active',
     payment_terms: '',
     drive_url: '',
+    product_category: '',
+    compliance_docs: '',
+    compliance_status: 'Pending',
+    po_gate_required: false,
     notes: '',
   });
 
@@ -94,9 +106,11 @@ export default function ApContractsPanel({ user, onToast }: Props) {
     const list: any[] = data?.contracts || [];
     const lq = q.trim().toLowerCase();
     return list.filter(c => {
-      if (statusFilter !== 'ALL' && c.effective_status !== statusFilter) return false;
+      if (statusFilter === 'COMP_VERIFIED' && c.compliance_status !== 'Verified') return false;
+      else if (statusFilter === 'COMP_MISSING' && !(c.po_gate_required && c.compliance_status !== 'Verified')) return false;
+      else if (statusFilter !== 'ALL' && statusFilter !== 'COMP_VERIFIED' && statusFilter !== 'COMP_MISSING' && c.effective_status !== statusFilter) return false;
       if (lq) {
-        const hay = `${c.partner_code} ${c.partner_name} ${c.contract_no} ${c.contract_type} ${c.notes}`.toLowerCase();
+        const hay = `${c.partner_code} ${c.partner_name} ${c.contract_no} ${c.contract_type} ${c.product_category || ''} ${c.compliance_docs || ''} ${c.notes}`.toLowerCase();
         if (!hay.includes(lq)) return false;
       }
       return true;
@@ -205,7 +219,9 @@ export default function ApContractsPanel({ user, onToast }: Props) {
     setConForm({
       partner_code: '', partner_name: '', contract_no: '',
       contract_type: 'Hợp đồng mua bán', signed_date: '', effective_date: '', expiry_date: '',
-      status: 'Active', payment_terms: '', drive_url: '', notes: '',
+      status: 'Active', payment_terms: '', drive_url: '',
+      product_category: '', compliance_docs: '', compliance_status: 'Pending', po_gate_required: false,
+      notes: '',
     });
     setShowConForm(true);
   };
@@ -223,6 +239,10 @@ export default function ApContractsPanel({ user, onToast }: Props) {
       status: c.status || 'Active',
       payment_terms: c.payment_terms || '',
       drive_url: c.drive_url || '',
+      product_category: c.product_category || '',
+      compliance_docs: c.compliance_docs || '',
+      compliance_status: c.compliance_status || 'Pending',
+      po_gate_required: Boolean(c.po_gate_required),
       notes: c.notes || '',
     });
     setShowConForm(true);
@@ -279,75 +299,154 @@ export default function ApContractsPanel({ user, onToast }: Props) {
     return 'bg-stone-100 text-stone-600 border-stone-200';
   };
 
+  const compBadge = (st: string, gateRequired: boolean) => {
+    if (st === 'Verified') return { cls: 'bg-emerald-50 text-[#234E36] border-emerald-200', label: t('✓ Đủ pháp lý mở PO', '✓ PO Ready') };
+    if (st === 'NotRequired') return { cls: 'bg-stone-100 text-stone-600 border-stone-200', label: t('Không bắt buộc', 'Not Required') };
+    if (gateRequired || st === 'Missing') return { cls: 'bg-rose-50 text-rose-800 border-rose-200', label: t('Chặn PO — Thiếu CN', 'PO Gate Blocked') };
+    return { cls: 'bg-amber-50 text-amber-900 border-amber-200', label: t('Đang bổ sung', 'Pending Docs') };
+  };
+
   return (
     <div className="space-y-4">
+      {/* Pre-PO Legal Compliance Gate Banner (shown in Contracts mode) */}
+      {mode === 'contracts' && (
+        <div className="bg-[#FFF9F0] border border-[#E5C9A8] rounded-xl p-3.5 flex items-start gap-2.5 text-xs text-[#4E3828]">
+          <ShieldCheck className="w-4 h-4 text-[#B55D3C] shrink-0 mt-0.5" />
+          <div>
+            <div className="font-bold text-[#2B1D13]">
+              {t('Cổng Kiểm soát Pháp lý & Chứng nhận Sản phẩm trước khi ký Hợp đồng / mở PO', 'Pre-Contract & Pre-PO Legal Compliance Gate')}
+            </div>
+            <p className="mt-0.5 text-[11.5px] leading-relaxed">
+              {t(
+                'Quản lý Hợp đồng nguyên tắc, NDA và Hồ sơ pháp lý sản phẩm (Tự công bố ATTP, Phiếu kiểm nghiệm, CO/CQ, MSDS...) gắn liền với từng Nhà cung cấp — đặc biệt bắt buộc đối với hàng tiêu dùng ăn uống (Cà phê, Chocolate, Mật ong, Trà...) và hàng tiếp xúc trực tiếp với da/người trước khi tạo PO nhập kho & lên kệ.',
+                'Manage Framework Contracts, NDAs, and Product Legal Certifications (Food Safety Self-Declaration, Lab Test, CO/CQ, MSDS) per Supplier — mandatory for F&B (Coffee, Chocolate, Honey) and skin/body-contact items before issuing official POs.'
+              )}
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-3.5 shadow-sm">
-          <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
-            <span>{t('Tổng công nợ chưa trả', 'Total Unpaid AP')}</span>
-            <Wallet className="w-3.5 h-3.5 text-[#224B85]" />
+      {mode === 'contracts' ? (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-3.5 shadow-sm">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
+              <span>{t('Hợp đồng & Hồ sơ hiệu lực', 'Active Contracts & Docs')}</span>
+              <FileText className="w-3.5 h-3.5 text-[#4E2C61]" />
+            </div>
+            <div className="text-lg font-extrabold text-[#3B281A] font-mono mt-1">
+              {fmtNum(summary.active_contracts || 0)} <span className="text-xs font-normal text-[#7A6656]">/ {summary.total_contracts || 0}</span>
+            </div>
           </div>
-          <div className="text-lg font-extrabold text-[#224B85] font-mono mt-1">{fmtVnd(summary.total_unpaid_vnd || 0)}</div>
-          <div className="text-[10px] text-[#7A6656] mt-0.5">
-            {t('Đến hạn 7 ngày:', 'Due ≤7d:')} <b className="text-amber-800">{summary.due_7d_count || 0}</b>
+          <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-3.5 shadow-sm">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
+              <span>{t('Đủ hồ sơ pháp lý mở PO', 'PO-Ready (Verified)')}</span>
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
+            </div>
+            <div className="text-lg font-extrabold text-emerald-700 font-mono mt-1">{fmtNum(summary.compliance_verified_count || 0)}</div>
+          </div>
+          <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-3.5 shadow-sm">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
+              <span>{t('Thiếu Chứng nhận (Chặn PO)', 'Missing Certs (PO Gate)')}</span>
+              <AlertTriangle className="w-3.5 h-3.5 text-rose-700" />
+            </div>
+            <div className={`text-lg font-extrabold font-mono mt-1 ${(summary.compliance_missing_count || 0) > 0 ? 'text-rose-700' : 'text-[#234E36]'}`}>
+              {fmtNum(summary.compliance_missing_count || 0)}
+            </div>
+          </div>
+          <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-3.5 shadow-sm">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
+              <span>{t('HĐ sắp hết hạn / Đã hết hạn', 'Expiring ≤30d / Expired')}</span>
+              <FileCheck2 className="w-3.5 h-3.5 text-amber-700" />
+            </div>
+            <div className="text-lg font-extrabold text-[#3B281A] font-mono mt-1">
+              <span className="text-amber-700">{summary.expiring_30d_count || 0}</span>
+              <span className="text-xs font-normal text-[#7A6656]"> / </span>
+              <span className="text-rose-700">{summary.expired_contracts_count || 0}</span>
+            </div>
           </div>
         </div>
+      ) : (
+        <div className={`grid grid-cols-2 ${mode === 'ap' ? 'lg:grid-cols-3' : 'lg:grid-cols-4'} gap-3`}>
+          <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-3.5 shadow-sm">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
+              <span>{t('Tổng công nợ chưa trả', 'Total Unpaid AP')}</span>
+              <Wallet className="w-3.5 h-3.5 text-[#224B85]" />
+            </div>
+            <div className="text-lg font-extrabold text-[#224B85] font-mono mt-1">{fmtVnd(summary.total_unpaid_vnd || 0)}</div>
+            <div className="text-[10px] text-[#7A6656] mt-0.5">
+              {t('Đến hạn 7 ngày:', 'Due ≤7d:')} <b className="text-amber-800">{summary.due_7d_count || 0}</b>
+            </div>
+          </div>
 
-        <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-3.5 shadow-sm">
-          <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
-            <span>{t('Quá hạn thanh toán', 'Overdue AP')}</span>
-            <AlertTriangle className="w-3.5 h-3.5 text-rose-700" />
+          <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-3.5 shadow-sm">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
+              <span>{t('Quá hạn thanh toán', 'Overdue AP')}</span>
+              <AlertTriangle className="w-3.5 h-3.5 text-rose-700" />
+            </div>
+            <div className={`text-lg font-extrabold font-mono mt-1 ${summary.overdue_count > 0 ? 'text-rose-700' : 'text-[#234E36]'}`}>
+              {fmtNum(summary.overdue_count || 0)} {t('khoản', 'items')}
+            </div>
+            <div className="text-[10px] text-[#7A6656] mt-0.5">{fmtVnd(summary.overdue_vnd || 0)}</div>
           </div>
-          <div className={`text-lg font-extrabold font-mono mt-1 ${summary.overdue_count > 0 ? 'text-rose-700' : 'text-[#234E36]'}`}>
-            {fmtNum(summary.overdue_count || 0)} {t('khoản', 'items')}
-          </div>
-          <div className="text-[10px] text-[#7A6656] mt-0.5">{fmtVnd(summary.overdue_vnd || 0)}</div>
-        </div>
 
-        <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-3.5 shadow-sm">
-          <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
-            <span>{t('Thiếu chứng từ thanh toán', 'Missing AP Docs')}</span>
-            <FileCheck2 className="w-3.5 h-3.5 text-amber-700" />
+          <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-3.5 shadow-sm">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
+              <span>{t('Thiếu chứng từ thanh toán', 'Missing AP Docs')}</span>
+              <FileCheck2 className="w-3.5 h-3.5 text-amber-700" />
+            </div>
+            <div className={`text-lg font-extrabold font-mono mt-1 ${summary.docs_missing_count > 0 ? 'text-amber-800' : 'text-[#234E36]'}`}>
+              {fmtNum(summary.docs_missing_count || 0)}
+            </div>
+            <div className="text-[10px] text-[#7A6656] mt-0.5">{t('Cần đủ HĐ/PO/NK trước chuyển ACC', 'Required before ACC payout')}</div>
           </div>
-          <div className={`text-lg font-extrabold font-mono mt-1 ${summary.docs_missing_count > 0 ? 'text-amber-800' : 'text-[#234E36]'}`}>
-            {fmtNum(summary.docs_missing_count || 0)}
-          </div>
-          <div className="text-[10px] text-[#7A6656] mt-0.5">{t('Cần đủ HĐ/PO/NK trước chuyển ACC', 'Required before ACC payout')}</div>
-        </div>
 
-        <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-3.5 shadow-sm">
-          <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
-            <span>{t('Hợp đồng & NDA NCC', 'Supplier Contracts')}</span>
-            <FileText className="w-3.5 h-3.5 text-[#4E2C61]" />
-          </div>
-          <div className="text-lg font-extrabold text-[#3B281A] font-mono mt-1">
-            {fmtNum(summary.active_contracts || 0)} <span className="text-xs font-normal text-[#7A6656]">/ {summary.total_contracts || 0}</span>
-          </div>
-          <div className="text-[10px] text-[#7A6656] mt-0.5">
-            {t('Sắp hết hạn ≤30N:', 'Expiring ≤30d:')} <b className="text-amber-800">{summary.expiring_30d_count || 0}</b> • {t('Hết hạn:', 'Expired:')} <b className="text-rose-700">{summary.expired_contracts_count || 0}</b>
-          </div>
+          {mode === 'both' && (
+            <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-xl p-3.5 shadow-sm">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A6656]">
+                <span>{t('Hợp đồng & NDA NCC', 'Supplier Contracts')}</span>
+                <FileText className="w-3.5 h-3.5 text-[#4E2C61]" />
+              </div>
+              <div className="text-lg font-extrabold text-[#3B281A] font-mono mt-1">
+                {fmtNum(summary.active_contracts || 0)} <span className="text-xs font-normal text-[#7A6656]">/ {summary.total_contracts || 0}</span>
+              </div>
+              <div className="text-[10px] text-[#7A6656] mt-0.5">
+                {t('Sắp hết hạn ≤30N:', 'Expiring ≤30d:')} <b className="text-amber-800">{summary.expiring_30d_count || 0}</b> • {t('Hết hạn:', 'Expired:')} <b className="text-rose-700">{summary.expired_contracts_count || 0}</b>
+              </div>
+            </div>
+          )}
         </div>
-      </div>
+      )}
 
       {/* Toolbar */}
       <div className="bg-white border border-[#E6DDD1] rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => { setTab('payments'); setStatusFilter('ALL'); }}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${tab === 'payments' ? 'bg-[#3B281A] text-white' : 'bg-[#F4ECE0] text-[#3B281A] hover:bg-[#E8DBC8]'}`}
-          >
-            {t(`Công nợ & Lịch TT (${summary.total_payments || 0})`, `AP Payments (${summary.total_payments || 0})`)}
-          </button>
-          <button
-            type="button"
-            onClick={() => { setTab('contracts'); setStatusFilter('ALL'); }}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${tab === 'contracts' ? 'bg-[#3B281A] text-white' : 'bg-[#F4ECE0] text-[#3B281A] hover:bg-[#E8DBC8]'}`}
-          >
-            {t(`Hợp đồng & NDA (${summary.total_contracts || 0})`, `Contracts & NDA (${summary.total_contracts || 0})`)}
-          </button>
-        </div>
+        {mode === 'both' ? (
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => { setTab('payments'); setStatusFilter('ALL'); }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${activeTab === 'payments' ? 'bg-[#3B281A] text-white' : 'bg-[#F4ECE0] text-[#3B281A] hover:bg-[#E8DBC8]'}`}
+            >
+              {t(`Công nợ & Lịch TT (${summary.total_payments || 0})`, `AP Payments (${summary.total_payments || 0})`)}
+            </button>
+            <button
+              type="button"
+              onClick={() => { setTab('contracts'); setStatusFilter('ALL'); }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${activeTab === 'contracts' ? 'bg-[#3B281A] text-white' : 'bg-[#F4ECE0] text-[#3B281A] hover:bg-[#E8DBC8]'}`}
+            >
+              {t(`Hợp đồng & NDA (${summary.total_contracts || 0})`, `Contracts & NDA (${summary.total_contracts || 0})`)}
+            </button>
+          </div>
+        ) : (
+          <div className="text-xs font-bold text-[#3B281A] flex items-center gap-1.5">
+            {mode === 'ap' ? <Wallet className="w-4 h-4 text-[#224B85]" /> : <ShieldCheck className="w-4 h-4 text-[#4E2C61]" />}
+            <span>
+              {mode === 'ap'
+                ? t(`Công nợ & Lịch thanh toán PO (${summary.total_payments || 0})`, `Supplier AP & PO Payments (${summary.total_payments || 0})`)
+                : t(`Hợp đồng, NDA & Chứng nhận Pháp lý SP (${summary.total_contracts || 0})`, `Supplier Contracts, NDA & Product Compliance (${summary.total_contracts || 0})`)}
+            </span>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
@@ -355,8 +454,8 @@ export default function ApContractsPanel({ user, onToast }: Props) {
             <input
               value={q}
               onChange={e => setQ(e.target.value)}
-              placeholder={t('Tìm PO, NCC, HĐ...', 'Search PO, supplier, contract...')}
-              className="pl-8 pr-2.5 py-1.5 rounded-lg border border-[#D6BCA5] text-xs w-48"
+              placeholder={activeTab === 'payments' ? t('Tìm PO, NCC, hóa đơn...', 'Search PO, supplier, invoice...') : t('Tìm NCC, HĐ, danh mục SP, ATTP...', 'Search supplier, contract, cert...')}
+              className="pl-8 pr-2.5 py-1.5 rounded-lg border border-[#D6BCA5] text-xs w-52"
             />
           </div>
           <select
@@ -365,7 +464,7 @@ export default function ApContractsPanel({ user, onToast }: Props) {
             className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] text-xs bg-white"
           >
             <option value="ALL">{t('Tất cả trạng thái', 'All Status')}</option>
-            {tab === 'payments' ? (
+            {activeTab === 'payments' ? (
               <>
                 <option value="Overdue">{t('Quá hạn', 'Overdue')}</option>
                 <option value="Pending">{t('Chờ thanh toán', 'Pending')}</option>
@@ -374,10 +473,11 @@ export default function ApContractsPanel({ user, onToast }: Props) {
               </>
             ) : (
               <>
-                <option value="Active">{t('Còn hiệu lực', 'Active')}</option>
+                <option value="Active">{t('HĐ còn hiệu lực', 'Active')}</option>
                 <option value="Expiring Soon">{t('Sắp hết hạn (≤30N)', 'Expiring ≤30d')}</option>
                 <option value="Expired">{t('Đã hết hạn', 'Expired')}</option>
-                <option value="Terminated">{t('Đã thanh lý', 'Terminated')}</option>
+                <option value="COMP_VERIFIED">{t('✓ Đủ pháp lý mở PO', '✓ PO Ready (Verified)')}</option>
+                <option value="COMP_MISSING">{t('⚠ Thiếu CN — Chặn PO', '⚠ PO Gate Blocked')}</option>
               </>
             )}
           </select>
@@ -393,11 +493,11 @@ export default function ApContractsPanel({ user, onToast }: Props) {
           {canCreate && (
             <button
               type="button"
-              onClick={() => tab === 'payments' ? openNewPayment() : openNewContract()}
+              onClick={() => activeTab === 'payments' ? openNewPayment() : openNewContract()}
               className="px-3 py-1.5 rounded-lg bg-[#224B85] text-white text-xs font-bold hover:bg-[#1a3a68] inline-flex items-center gap-1 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
-              {tab === 'payments' ? t('Thêm đợt thanh toán', 'Add Payment') : t('Thêm Hợp đồng / NDA', 'Add Contract')}
+              {activeTab === 'payments' ? t('Thêm đợt thanh toán', 'Add Payment') : t('Thêm HĐ / Chứng nhận SP', 'Add Contract / Cert')}
             </button>
           )}
         </div>
@@ -406,7 +506,7 @@ export default function ApContractsPanel({ user, onToast }: Props) {
       {/* Table */}
       <div className="bg-white border border-[#E6DDD1] rounded-xl overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
-          {tab === 'payments' ? (
+          {activeTab === 'payments' ? (
             <table className="w-full text-xs">
               <thead className="bg-[#F6EFE4] text-[#6e5543] border-b border-[#E6DDD1]">
                 <tr>
@@ -487,59 +587,75 @@ export default function ApContractsPanel({ user, onToast }: Props) {
               <thead className="bg-[#F6EFE4] text-[#6e5543] border-b border-[#E6DDD1]">
                 <tr>
                   <th className="py-2.5 px-3 text-left">{t('Nhà cung cấp', 'Supplier')}</th>
-                  <th className="py-2.5 px-3 text-left">{t('Số HĐ / Loại', 'Contract No / Type')}</th>
+                  <th className="py-2.5 px-3 text-left">{t('Số HĐ / Loại hồ sơ', 'Contract No / Doc Type')}</th>
+                  <th className="py-2.5 px-3 text-left">{t('Danh mục SP & Chứng nhận pháp lý', 'Product Category & Legal Certs')}</th>
                   <th className="py-2.5 px-3 text-left">{t('Ngày ký / Hết hạn', 'Signed / Expiry')}</th>
-                  <th className="py-2.5 px-3 text-left">{t('Điều khoản thanh toán', 'Payment Terms')}</th>
-                  <th className="py-2.5 px-3 text-center">{t('Hiệu lực', 'Status')}</th>
+                  <th className="py-2.5 px-3 text-center">{t('Cổng mở PO', 'PO Legal Gate')}</th>
+                  <th className="py-2.5 px-3 text-center">{t('Hiệu lực HĐ', 'Status')}</th>
                   <th className="py-2.5 px-3 text-right">{t('Thao tác', 'Actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EFE7DC]">
                 {loading ? (
-                  <tr><td colSpan={6} className="py-8 text-center text-[#6e5543]">{t('Đang tải hợp đồng...', 'Loading contracts...')}</td></tr>
+                  <tr><td colSpan={7} className="py-8 text-center text-[#6e5543]">{t('Đang tải hợp đồng & hồ sơ pháp lý...', 'Loading contracts & compliance docs...')}</td></tr>
                 ) : filteredContracts.length === 0 ? (
-                  <tr><td colSpan={6} className="py-8 text-center text-[#6e5543]">{t('Chưa có hợp đồng / NDA nào được lưu.', 'No supplier contracts recorded yet.')}</td></tr>
-                ) : filteredContracts.map(c => (
-                  <tr key={c.id} className="hover:bg-[#FAF7F2]">
-                    <td className="py-2.5 px-3">
-                      <div className="font-bold text-[#3B281A]">{c.partner_name}</div>
-                      {c.partner_code && <div className="text-[10px] font-mono text-[#6e5543]">{c.partner_code}</div>}
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <div className="font-mono font-bold text-[#224B85]">{c.contract_no || '—'}</div>
-                      <div className="text-[11px] text-[#6e5543]">{c.contract_type}</div>
-                    </td>
-                    <td className="py-2.5 px-3 font-mono text-[11px]">
-                      <div>{t('Ký:', 'Sign:')} {c.signed_date || '—'}</div>
-                      <div className={c.is_expired ? 'text-rose-700 font-bold' : c.is_expiring_30d ? 'text-amber-800 font-bold' : 'text-[#234E36]'}>
-                        {t('Hạn:', 'Exp:')} {c.expiry_date || t('Vô thời hạn', 'Open')}
-                      </div>
-                    </td>
-                    <td className="py-2.5 px-3 text-[11px] text-[#3B281A] max-w-[220px] truncate" title={c.payment_terms}>{c.payment_terms || '—'}</td>
-                    <td className="py-2.5 px-3 text-center">
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${conBadge(c.effective_status)}`}>
-                        {c.effective_status}
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-3 text-right whitespace-nowrap space-x-1">
-                      {c.drive_url && (
-                        <a href={c.drive_url} target="_blank" rel="noreferrer" className="inline-flex items-center px-2 py-1 rounded border border-[#D6BCA5] text-[#224B85] text-[10px] font-semibold hover:bg-blue-50">
-                          <ExternalLink className="w-3 h-3 mr-0.5" />Drive
-                        </a>
-                      )}
-                      {canUpdate && (
-                        <button type="button" onClick={() => openEditContract(c)} className="px-2 py-1 rounded border border-[#D6BCA5] text-[#3B281A] text-[10px] font-semibold hover:bg-[#F4ECE0] cursor-pointer">
-                          {t('Sửa', 'Edit')}
-                        </button>
-                      )}
-                      {canDelete && (
-                        <button type="button" onClick={() => deleteContract(c.id)} className="p-1 rounded text-rose-700 hover:bg-rose-50 cursor-pointer">
-                          <Trash2 className="w-3.5 h-3.5 inline" />
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                  <tr><td colSpan={7} className="py-8 text-center text-[#6e5543]">{t('Chưa có hợp đồng / hồ sơ chứng nhận SP nào được lưu.', 'No supplier contracts or compliance docs recorded yet.')}</td></tr>
+                ) : filteredContracts.map(c => {
+                  const cb = compBadge(c.compliance_status, Boolean(c.po_gate_required));
+                  return (
+                    <tr key={c.id} className="hover:bg-[#FAF7F2]">
+                      <td className="py-2.5 px-3">
+                        <div className="font-bold text-[#3B281A]">{c.partner_name}</div>
+                        {c.partner_code && <div className="text-[10px] font-mono text-[#6e5543]">{c.partner_code}</div>}
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <div className="font-mono font-bold text-[#224B85]">{c.contract_no || '—'}</div>
+                        <div className="text-[11px] text-[#6e5543]">{c.contract_type}</div>
+                      </td>
+                      <td className="py-2.5 px-3 text-[11px] text-[#3B281A] max-w-[230px]">
+                        <div className="font-semibold truncate">{c.product_category || '—'}</div>
+                        {c.compliance_docs && (
+                          <div className="text-[10px] text-[#6e5543] truncate" title={c.compliance_docs}>
+                            {c.compliance_docs}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono text-[11px]">
+                        <div>{t('Ký:', 'Sign:')} {c.signed_date || '—'}</div>
+                        <div className={c.is_expired ? 'text-rose-700 font-bold' : c.is_expiring_30d ? 'text-amber-800 font-bold' : 'text-[#234E36]'}>
+                          {t('Hạn:', 'Exp:')} {c.expiry_date || t('Vô thời hạn', 'Open')}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 text-center">
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap ${cb.cls}`}>
+                          {cb.label}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 text-center">
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${conBadge(c.effective_status)}`}>
+                          {c.effective_status}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap space-x-1">
+                        {c.drive_url && (
+                          <a href={c.drive_url} target="_blank" rel="noreferrer" className="inline-flex items-center px-2 py-1 rounded border border-[#D6BCA5] text-[#224B85] text-[10px] font-semibold hover:bg-blue-50">
+                            <ExternalLink className="w-3 h-3 mr-0.5" />Drive
+                          </a>
+                        )}
+                        {canUpdate && (
+                          <button type="button" onClick={() => openEditContract(c)} className="px-2 py-1 rounded border border-[#D6BCA5] text-[#3B281A] text-[10px] font-semibold hover:bg-[#F4ECE0] cursor-pointer">
+                            {t('Sửa', 'Edit')}
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button type="button" onClick={() => deleteContract(c.id)} className="p-1 rounded text-rose-700 hover:bg-rose-50 cursor-pointer">
+                            <Trash2 className="w-3.5 h-3.5 inline" />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           )}
@@ -660,9 +776,39 @@ export default function ApContractsPanel({ user, onToast }: Props) {
                   <option value="Hợp đồng mua bán">Hợp đồng mua bán / Nguyên tắc</option>
                   <option value="NDA">Thỏa thuận bảo mật (NDA)</option>
                   <option value="HĐ Ký gửi">Hợp đồng Ký gửi (Consignment)</option>
+                  <option value="Công bố ATTP / Kiểm nghiệm">Tự công bố ATTP / Kiểm nghiệm SP</option>
+                  <option value="Chứng nhận CO/CQ / MSDS">Chứng nhận SP (CO/CQ, MSDS, Hợp quy)</option>
                   <option value="Phụ lục giá">Phụ lục báo giá</option>
                   <option value="Hồ sơ pháp lý">Hồ sơ pháp lý (ĐKKD/Thuế)</option>
                 </select>
+              </label>
+              <label className="block">
+                <span className="font-semibold text-[#6e5543]">{t('Danh mục sản phẩm áp dụng', 'Product Category Scope')}</span>
+                <select value={conForm.product_category} onChange={e => setConForm(f => ({ ...f, product_category: e.target.value, po_gate_required: /F&B|Tiếp xúc/i.test(e.target.value) ? true : f.po_gate_required }))} className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5]">
+                  <option value="">{t('-- Chọn danh mục hàng --', '-- Select category --')}</option>
+                  <option value="F&B (Cà phê / Chocolate / Mật ong / Trà)">F&amp;B (Cà phê / Chocolate / Mật ong / Trà)</option>
+                  <option value="Tiếp xúc da / Hương thơm (Nến / Tinh dầu / Care)">Tiếp xúc da / Hương thơm (Nến / Tinh dầu / Care)</option>
+                  <option value="Tiếp xúc thực phẩm (Gốm / Ly / Chén / Bát)">Tiếp xúc thực phẩm (Gốm / Ly / Chén / Bát)</option>
+                  <option value="Nội thất & Dệt may">Nội thất &amp; Dệt may</option>
+                  <option value="Đồ trang trí / Quà tặng / Khác">Đồ trang trí / Quà tặng / Khác</option>
+                </select>
+              </label>
+              <label className="block">
+                <span className="font-semibold text-[#6e5543]">{t('Trạng thái pháp lý SP (PO Gate)', 'Product Compliance Status')}</span>
+                <select value={conForm.compliance_status} onChange={e => setConForm(f => ({ ...f, compliance_status: e.target.value }))} className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5]">
+                  <option value="Verified">{t('✓ Đã thẩm định — Đủ điều kiện mở PO', '✓ Verified — PO Ready')}</option>
+                  <option value="Pending">{t('Đang bổ sung hồ sơ', 'Pending Docs')}</option>
+                  <option value="Missing">{t('Thiếu chứng nhận — Chặn mở PO', 'Missing — Block PO')}</option>
+                  <option value="NotRequired">{t('Không bắt buộc chứng nhận riêng', 'Not Required')}</option>
+                </select>
+              </label>
+              <label className="block sm:col-span-2">
+                <span className="font-semibold text-[#6e5543]">{t('Chi tiết giấy tờ pháp lý (Công bố ATTP, Kiểm nghiệm, CO/CQ, MSDS...)', 'Legal Certs Checklist (Food Safety, Lab Test, CO/CQ, MSDS...)')}</span>
+                <input value={conForm.compliance_docs} onChange={e => setConForm(f => ({ ...f, compliance_docs: e.target.value }))} placeholder="VD: Bản tự công bố ATTP số 01/2026, Phiếu kiểm nghiệm Eurofins, GPKD, Hóa đơn VAT..." className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5]" />
+              </label>
+              <label className="sm:col-span-2 inline-flex items-center gap-2 font-semibold text-[#3B281A]">
+                <input type="checkbox" checked={conForm.po_gate_required} onChange={e => setConForm(f => ({ ...f, po_gate_required: e.target.checked }))} />
+                {t('Bắt buộc hoàn tất hồ sơ pháp lý / công bố SP trước khi ký HĐ & tạo PO nhập kho (F&B, tiếp xúc da/người)', 'Require verified legal certification before signing contract & creating PO')}
               </label>
               <label className="block">
                 <span className="font-semibold text-[#6e5543]">{t('Số hợp đồng', 'Contract No.')}</span>

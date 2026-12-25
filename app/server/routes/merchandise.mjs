@@ -3,6 +3,7 @@ import * as XLSX from 'xlsx';
 import { dbAll, dbBatch, dbGet, dbRun } from '../db.mjs';
 import { requireAnyPerm, requirePerm } from '../auth.mjs';
 import { getServerCache, setServerCache } from '../lib/cache.mjs';
+import { computeProductPortfolio } from '../lib/productPortfolio.mjs';
 import {
   clearServerCache,
   getVnDateTime,
@@ -61,9 +62,147 @@ async function fetchPoWithItems(id) {
   return { ...po, items };
 }
 
-// Static /next-no MUST stay before /:id (CS-005)
+// Static /next-no and /calendar MUST stay before /:id (CS-005)
 merchandiseRouter.get('/api/purchase-orders/next-no', requirePerm('merchandise', 'view'), wrap(async (_req, res) => {
   res.json({ po_no: await nextPoNo() });
+}));
+
+function extractIsoDateFromText(val) {
+  const s = String(val || '').trim();
+  if (!s) return '';
+  const iso = s.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (iso) return `${iso[1]}-${iso[2].padStart(2, '0')}-${iso[3].padStart(2, '0')}`;
+  const dmy = s.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+  if (dmy) return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+  return '';
+}
+
+merchandiseRouter.get('/api/purchase-orders/calendar', requireAnyPerm(['merchandise.orders', 'view'], ['merchandise', 'view']), wrap(async (req, res) => {
+  const month = String(req.query.month || '').trim(); // YYYY-MM or empty for current VN month
+  const today = getVnIsoDate();
+  const targetMonth = /^\d{4}-\d{2}$/.test(month) ? month : today.slice(0, 7);
+  const cacheKey = `po:calendar:${targetMonth}`;
+  const cached = getServerCache(cacheKey);
+  if (cached) return res.json(cached);
+
+  const pos = await dbAll(`
+    SELECT id, po_no, revision_no, po_date, po_category, supplier_code, supplier_name,
+           ship_to_warehouse, delivery_schedule, final_inspection_date,
+           total_after_vat, deposit_paid, balance_paid, status, notes
+    FROM purchase_orders
+    WHERE status != 'Cancelled'
+    ORDER BY po_date DESC, id DESC
+    LIMIT 300
+  `);
+
+  const events = [];
+  let deliveringThisMonth = 0;
+  let inspectingThisMonth = 0;
+  let overdueCount = 0;
+  let unscheduledCount = 0;
+
+  const enrichedPos = pos.map(po => {
+    const deliveryDate = extractIsoDateFromText(po.delivery_schedule);
+    const inspectionDate = extractIsoDateFromText(po.final_inspection_date);
+    const poDate = extractIsoDateFromText(po.po_date);
+    const isDone = ['Delivered', 'Completed'].includes(po.status);
+    const isOverdue = !isDone && Boolean(deliveryDate) && deliveryDate < today;
+    if (isOverdue) overdueCount++;
+    if (!isDone && !deliveryDate) unscheduledCount++;
+
+    if (deliveryDate) {
+      if (deliveryDate.startsWith(targetMonth)) deliveringThisMonth++;
+      events.push({
+        event_id: `del-${po.id}`,
+        po_id: po.id,
+        po_no: po.po_no,
+        event_type: 'delivery',
+        date: deliveryDate,
+        supplier_name: po.supplier_name,
+        po_category: po.po_category,
+        ship_to_warehouse: po.ship_to_warehouse,
+        total_after_vat: po.total_after_vat,
+        status: po.status,
+        is_overdue: isOverdue,
+        label: po.delivery_schedule,
+      });
+    }
+    if (inspectionDate) {
+      if (inspectionDate.startsWith(targetMonth)) inspectingThisMonth++;
+      events.push({
+        event_id: `qc-${po.id}`,
+        po_id: po.id,
+        po_no: po.po_no,
+        event_type: 'inspection',
+        date: inspectionDate,
+        supplier_name: po.supplier_name,
+        po_category: po.po_category,
+        ship_to_warehouse: po.ship_to_warehouse,
+        total_after_vat: po.total_after_vat,
+        status: po.status,
+        is_overdue: !isDone && inspectionDate < today,
+        label: 'QC Final Inspection',
+      });
+    }
+    if (!deliveryDate && !inspectionDate && poDate) {
+      events.push({
+        event_id: `po-${po.id}`,
+        po_id: po.id,
+        po_no: po.po_no,
+        event_type: 'po_created',
+        date: poDate,
+        supplier_name: po.supplier_name,
+        po_category: po.po_category,
+        ship_to_warehouse: po.ship_to_warehouse,
+        total_after_vat: po.total_after_vat,
+        status: po.status,
+        is_overdue: false,
+        label: 'Chưa hẹn ngày giao',
+      });
+    }
+
+    return {
+      ...po,
+      parsed_delivery_date: deliveryDate,
+      parsed_inspection_date: inspectionDate,
+      is_overdue: isOverdue,
+    };
+  });
+
+  const monthEvents = events
+    .filter(ev => ev.date.startsWith(targetMonth))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.po_no.localeCompare(b.po_no));
+
+  const payload = {
+    today,
+    month: targetMonth,
+    summary: {
+      total_active_pos: enrichedPos.filter(p => !['Completed'].includes(p.status)).length,
+      delivering_this_month: deliveringThisMonth,
+      inspecting_this_month: inspectingThisMonth,
+      overdue_count: overdueCount,
+      unscheduled_count: unscheduledCount,
+    },
+    month_events: monthEvents,
+    all_pos: enrichedPos,
+  };
+  res.json(setServerCache(cacheKey, payload, 30000));
+}));
+
+merchandiseRouter.put('/api/purchase-orders/:id/schedule', requireAnyPerm(['merchandise.orders', 'update'], ['merchandise', 'update']), wrap(async (req, res) => {
+  const ex = await dbGet(`SELECT id, po_no, delivery_schedule, final_inspection_date, ship_to_warehouse FROM purchase_orders WHERE id = ?`, [req.params.id]);
+  if (!ex) return res.status(404).json({ error: 'Không tìm thấy đơn PO' });
+  const b = req.body || {};
+  const nextDel = b.delivery_schedule !== undefined ? String(b.delivery_schedule).trim() : ex.delivery_schedule;
+  const nextInsp = b.final_inspection_date !== undefined ? String(b.final_inspection_date).trim() : ex.final_inspection_date;
+  const nextWh = b.ship_to_warehouse !== undefined ? String(b.ship_to_warehouse).trim() : ex.ship_to_warehouse;
+  await dbRun(
+    `UPDATE purchase_orders SET delivery_schedule = ?, final_inspection_date = ?, ship_to_warehouse = ?, updated_at = ? WHERE id = ?`,
+    [nextDel, nextInsp, nextWh, getVnDateTime(), req.params.id]
+  );
+  clearServerCache();
+  await logAudit(req, 'UPDATE_PO_SCHEDULE', 'PURCHASE_ORDER', ex.po_no, `Cập nhật lịch giao ${ex.po_no}: giao=${nextDel || '—'}, QC=${nextInsp || '—'}, kho=${nextWh || '—'}`);
+  res.json({ ok: true });
 }));
 
 merchandiseRouter.get('/api/purchase-orders', requirePerm('merchandise', 'view'), wrap(async (req, res) => {
@@ -752,8 +891,8 @@ function addDaysIso(isoDate, days) {
   return d.toISOString().slice(0, 10);
 }
 
-// ─── 1. SUPPLIER AP AGING & CONTRACTS / NDA ───
-merchandiseRouter.get('/api/merchandise/ap-overview', requirePerm('merchandise.ap', 'view'), wrap(async (_req, res) => {
+// ─── 1. SUPPLIER AP AGING & CONTRACTS / NDA / COMPLIANCE DOCS ───
+merchandiseRouter.get('/api/merchandise/ap-overview', requireAnyPerm(['merchandise.ap', 'view'], ['merchandise.suppliers', 'view'], ['merchandise', 'view']), wrap(async (_req, res) => {
   const cached = getServerCache('merch:ap-overview');
   if (cached) return res.json(cached);
 
@@ -791,6 +930,8 @@ merchandiseRouter.get('/api/merchandise/ap-overview', requirePerm('merchandise.a
   let activeContracts = 0;
   let expiring30dCount = 0;
   let expiredContractsCount = 0;
+  let complianceVerifiedCount = 0;
+  let complianceMissingCount = 0;
 
   const contracts = contractsRaw.map(c => {
     const isTerm = c.status === 'Terminated';
@@ -800,7 +941,21 @@ merchandiseRouter.get('/api/merchandise/ap-overview', requirePerm('merchandise.a
     if (effectiveStatus === 'Active') activeContracts++;
     else if (effectiveStatus === 'Expiring Soon') expiring30dCount++;
     else if (effectiveStatus === 'Expired') expiredContractsCount++;
-    return { ...c, effective_status: effectiveStatus, is_expiring_30d: isExpiring, is_expired: isExpired };
+
+    const compStatus = String(c.compliance_status || 'Pending').trim();
+    if (compStatus === 'Verified') complianceVerifiedCount++;
+    else if (Number(c.po_gate_required) && (compStatus === 'Missing' || compStatus === 'Pending')) complianceMissingCount++;
+
+    return {
+      ...c,
+      product_category: c.product_category || '',
+      compliance_docs: c.compliance_docs || '',
+      compliance_status: compStatus,
+      po_gate_required: Number(c.po_gate_required) ? 1 : 0,
+      effective_status: effectiveStatus,
+      is_expiring_30d: isExpiring,
+      is_expired: isExpired,
+    };
   });
 
   const payload = {
@@ -816,6 +971,8 @@ merchandiseRouter.get('/api/merchandise/ap-overview', requirePerm('merchandise.a
       active_contracts: activeContracts,
       expiring_30d_count: expiring30dCount,
       expired_contracts_count: expiredContractsCount,
+      compliance_verified_count: complianceVerifiedCount,
+      compliance_missing_count: complianceMissingCount,
     },
     payments,
     contracts,
@@ -897,15 +1054,17 @@ merchandiseRouter.delete('/api/merchandise/ap-payments/:id', requirePerm('mercha
   res.json({ ok: true });
 }));
 
-merchandiseRouter.post('/api/merchandise/contracts', requirePerm('merchandise.ap', 'create'), wrap(async (req, res) => {
+merchandiseRouter.post('/api/merchandise/contracts', requireAnyPerm(['merchandise.suppliers', 'create'], ['merchandise.ap', 'create'], ['merchandise', 'create']), wrap(async (req, res) => {
   const b = req.body || {};
   const partnerName = String(b.partner_name || '').trim();
   if (!partnerName) return res.status(400).json({ error: 'Vui lòng chọn Nhà cung cấp / Đối tác' });
   const r = await dbRun(`
     INSERT INTO partner_contracts (
       partner_code, partner_name, contract_no, contract_type, signed_date,
-      effective_date, expiry_date, status, payment_terms, drive_url, notes, created_by
-    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+      effective_date, expiry_date, status, payment_terms, drive_url,
+      product_category, compliance_docs, compliance_status, po_gate_required,
+      notes, created_by
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
   `, [
     String(b.partner_code || '').trim(),
     partnerName,
@@ -917,22 +1076,28 @@ merchandiseRouter.post('/api/merchandise/contracts', requirePerm('merchandise.ap
     String(b.status || 'Active').trim(),
     String(b.payment_terms || '').trim(),
     String(b.drive_url || '').trim(),
+    String(b.product_category || '').trim(),
+    String(b.compliance_docs || '').trim(),
+    String(b.compliance_status || 'Pending').trim(),
+    b.po_gate_required ? 1 : 0,
     String(b.notes || '').trim(),
     req.user.full_name || req.user.email,
   ]);
   clearServerCache();
-  await logAudit(req, 'CREATE_CONTRACT', 'PARTNER_CONTRACT', String(r.lastInsertRowid), `Thêm ${b.contract_type || 'Hợp đồng'} ${b.contract_no || ''} — ${partnerName} (HH: ${b.expiry_date || 'Không hạn'})`);
+  await logAudit(req, 'CREATE_CONTRACT', 'PARTNER_CONTRACT', String(r.lastInsertRowid), `Thêm ${b.contract_type || 'Hợp đồng'} ${b.contract_no || ''} — ${partnerName} (Pháp lý SP: ${b.compliance_status || 'Pending'})`);
   res.json({ id: r.lastInsertRowid, ok: true });
 }));
 
-merchandiseRouter.put('/api/merchandise/contracts/:id', requirePerm('merchandise.ap', 'update'), wrap(async (req, res) => {
+merchandiseRouter.put('/api/merchandise/contracts/:id', requireAnyPerm(['merchandise.suppliers', 'update'], ['merchandise.ap', 'update'], ['merchandise', 'update']), wrap(async (req, res) => {
   const ex = await dbGet(`SELECT * FROM partner_contracts WHERE id = ?`, [req.params.id]);
   if (!ex) return res.status(404).json({ error: 'Không tìm thấy hợp đồng' });
   const b = req.body || {};
   await dbRun(`
     UPDATE partner_contracts SET
       partner_code=?, partner_name=?, contract_no=?, contract_type=?, signed_date=?,
-      effective_date=?, expiry_date=?, status=?, payment_terms=?, drive_url=?, notes=?, updated_at=?
+      effective_date=?, expiry_date=?, status=?, payment_terms=?, drive_url=?,
+      product_category=?, compliance_docs=?, compliance_status=?, po_gate_required=?,
+      notes=?, updated_at=?
     WHERE id = ?
   `, [
     b.partner_code !== undefined ? String(b.partner_code).trim() : ex.partner_code,
@@ -945,6 +1110,10 @@ merchandiseRouter.put('/api/merchandise/contracts/:id', requirePerm('merchandise
     b.status !== undefined ? String(b.status).trim() : ex.status,
     b.payment_terms !== undefined ? String(b.payment_terms).trim() : ex.payment_terms,
     b.drive_url !== undefined ? String(b.drive_url).trim() : ex.drive_url,
+    b.product_category !== undefined ? String(b.product_category).trim() : (ex.product_category || ''),
+    b.compliance_docs !== undefined ? String(b.compliance_docs).trim() : (ex.compliance_docs || ''),
+    b.compliance_status !== undefined ? String(b.compliance_status).trim() : (ex.compliance_status || 'Pending'),
+    b.po_gate_required !== undefined ? (b.po_gate_required ? 1 : 0) : (Number(ex.po_gate_required) ? 1 : 0),
     b.notes !== undefined ? String(b.notes).trim() : ex.notes,
     getVnDateTime(),
     req.params.id,
@@ -954,7 +1123,7 @@ merchandiseRouter.put('/api/merchandise/contracts/:id', requirePerm('merchandise
   res.json({ ok: true });
 }));
 
-merchandiseRouter.delete('/api/merchandise/contracts/:id', requirePerm('merchandise.ap', 'delete'), wrap(async (req, res) => {
+merchandiseRouter.delete('/api/merchandise/contracts/:id', requireAnyPerm(['merchandise.suppliers', 'delete'], ['merchandise.ap', 'delete'], ['merchandise', 'delete']), wrap(async (req, res) => {
   const ex = await dbGet(`SELECT * FROM partner_contracts WHERE id = ?`, [req.params.id]);
   if (!ex) return res.status(404).json({ error: 'Không tìm thấy hợp đồng' });
   await dbRun(`DELETE FROM partner_contracts WHERE id = ?`, [req.params.id]);
@@ -1352,3 +1521,101 @@ merchandiseRouter.delete('/api/merchandise/npd/:id', requirePerm('merchandise.np
   await logAudit(req, 'DELETE_NPD', 'NPD', ex.project_code, `Xóa dự án NPD ${ex.project_code}`);
   res.json({ ok: true });
 }));
+
+// ── Product Portfolio Bubble Matrix (BA + PM + Finance) ─────────────────────
+merchandiseRouter.get(
+  '/api/merchandise/portfolio-matrix',
+  requireAnyPerm(['merchandise.portfolio', 'view'], ['merchandise', 'view']),
+  wrap(async (req, res) => {
+    const data = await computeProductPortfolio(req.query);
+    res.json(data);
+  })
+);
+
+merchandiseRouter.get(
+  '/api/merchandise/portfolio-matrix/export',
+  requireAnyPerm(['merchandise.portfolio', 'export'], ['merchandise.portfolio', 'view'], ['merchandise', 'view']),
+  wrap(async (req, res) => {
+    const data = await computeProductPortfolio(req.query);
+    const wb = XLSX.utils.book_new();
+
+    const bubbleRows = data.bubbles.map(b => ({
+      'Nhóm / Dòng SP': b.label,
+      'Phân loại': b.business_model,
+      'Ngành hàng': b.category,
+      'NCC': b.supplier,
+      'Số SKU': b.sku_count,
+      'Tháng lên kệ': b.months_on_shelf,
+      'SL bán / tháng': b.units_per_month,
+      'Doanh thu / tháng (-VAT)': b.rev_per_month,
+      'Lợi nhuận / tháng': b.profit_per_month,
+      'Margin (%)': b.margin_pct,
+      'Tổng tồn (3001+9005)': b.stock_qty_total,
+      'Tồn 3001': b.stock_qty_3001,
+      'Tồn 9005': b.stock_qty_9005,
+      'Vốn tồn kho (VND)': b.cash_in_stock,
+      'Sell-through (%)': b.sell_through_pct,
+      'Stock Cover (Tháng)': b.stock_cover_months >= 99 ? '99+' : b.stock_cover_months,
+      'GMROI (x)': b.gmroi,
+      'Góc phần tư': b.quadrant,
+      'Khuyến nghị hành động': b.action_code,
+      'Lý do': b.action_reason,
+    }));
+    const ws1 = XLSX.utils.json_to_sheet(bubbleRows);
+    XLSX.utils.book_append_sheet(wb, ws1, 'Bubble Matrix');
+
+    const roleRows = data.category_roles.map(c => ({
+      'Mô hình': c.bm,
+      'Ngành hàng': c.category,
+      'Số SKU': c.sku_count,
+      '% Doanh thu': c.rev_share_pct,
+      '% Số lượng': c.unit_share_pct,
+      'Gross Margin (%)': c.margin_pct,
+      'Doanh thu (-VAT)': c.revenue,
+      'Vốn tồn kho (VND)': c.cash_in_stock,
+      'Vai trò (Role)': c.role,
+    }));
+    const ws2 = XLSX.utils.json_to_sheet(roleRows);
+    XLSX.utils.book_append_sheet(wb, ws2, 'Category Roles');
+
+    const skuRows = [];
+    for (const b of data.bubbles) {
+      for (const c of b.children) {
+        skuRows.push({
+          'Nhóm': b.label,
+          'Barcode': c.barcode,
+          'SKU': c.sku,
+          'Tên sản phẩm': c.name_vn,
+          'Dòng SP': c.design_line,
+          'Ngành hàng': c.category,
+          'Family': c.family,
+          'Sub Family': c.sub_family,
+          'NCC': c.supplier_name,
+          'Màu sắc': c.color_group,
+          'Chất liệu': c.material_group,
+          'Tháng lên kệ': c.months_on_shelf,
+          'SL bán': c.units_sold,
+          'SL/tháng': c.units_per_month,
+          'Doanh thu (-VAT)': c.revenue,
+          'DT/tháng': c.rev_per_month,
+          'Lợi nhuận': c.profit,
+          'Margin (%)': c.margin_pct,
+          'Tồn 3001': c.stock_qty_3001,
+          'Tồn 9005': c.stock_qty_9005,
+          'Vốn tồn kho': c.cash_in_stock,
+          'Sell-through (%)': c.sell_through_pct,
+          'Stock Cover (T)': c.stock_cover_months >= 99 ? '99+' : c.stock_cover_months,
+          'GMROI (x)': c.gmroi,
+        });
+      }
+    }
+    const ws3 = XLSX.utils.json_to_sheet(skuRows);
+    XLSX.utils.book_append_sheet(wb, ws3, 'SKU Detail');
+
+    const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+    const fname = `Benom_Product_Portfolio_${data.meta.preset}_${data.meta.group_by}_${getVnIsoDate()}.xlsx`;
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${fname}"`);
+    res.send(buf);
+  })
+);

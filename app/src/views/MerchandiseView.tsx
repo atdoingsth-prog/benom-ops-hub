@@ -1,6 +1,7 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import {
-  ArrowUpRight, BookOpen, Building2, Layers, PackagePlus, ShoppingBag, Tag, Wallet, Warehouse,
+  ArrowUpRight, BookOpen, Building2, Calendar, Layers, PackagePlus,
+  ShieldCheck, ShoppingBag, Sparkles, Tag, Wallet, Warehouse,
 } from 'lucide-react';
 import { AuthUser, canDo, NavIntent, PrintDoc } from '../api';
 import { useI18n } from '../i18n';
@@ -8,8 +9,10 @@ import SubModuleLauncher, { SubModuleHeaderBar } from '../components/SubModuleLa
 import type { PoPrefillPayload } from '../components/PurchaseOrderFormModal';
 import type { PurchaseSeason } from '../components/SupplierOrderModal';
 
+const ProductPortfolioPanel = lazy(() => import('../components/ProductPortfolioPanel'));
 const PurchaseOrderPanel = lazy(() => import('../components/PurchaseOrderPanel'));
 const PurchaseOrdersPanel = lazy(() => import('../components/PurchaseOrdersPanel'));
+const PoDeliveryCalendarPanel = lazy(() => import('../components/PoDeliveryCalendarPanel'));
 const SupplierDirectoryPanel = lazy(() => import('../components/SupplierDirectoryPanel'));
 const SupplierOrderModal = lazy(() => import('../components/SupplierOrderModal'));
 const ApContractsPanel = lazy(() => import('../components/ApContractsPanel'));
@@ -25,11 +28,33 @@ interface Props {
   onConsumeIntent?: () => void;
 }
 
+type TopMerchMode = 'portfolio' | 'hub' | 'po' | 'suppliers' | 'clearance' | 'npd';
+type PoInnerTab = 'list' | 'calendar' | 'planning' | 'ap';
+type SupplierInnerTab = 'directory' | 'contracts';
+
 function getDefaultSeason(): PurchaseSeason {
   const m = new Date(Date.now() + 7 * 3600000).getUTCMonth() + 1;
   if (m === 11) return 'PEAK_BF';
   if (m === 12 || m === 1) return 'PEAK_TET';
   return 'NORMAL';
+}
+
+function resolveInitialState(navIntent?: NavIntent | null): {
+  mode: TopMerchMode;
+  poTab: PoInnerTab;
+  supTab: SupplierInnerTab;
+} {
+  const st = navIntent?.subTab;
+  if (st === 'portfolio') return { mode: 'portfolio', poTab: 'list', supTab: 'directory' };
+  if (st === 'clearance' || navIntent?.prefillClearance) return { mode: 'clearance', poTab: 'list', supTab: 'directory' };
+  if (st === 'npd') return { mode: 'npd', poTab: 'list', supTab: 'directory' };
+  if (st === 'orders' || st === 'po' || navIntent?.openPoId || navIntent?.prefillNewPo) return { mode: 'po', poTab: 'list', supTab: 'directory' };
+  if (st === 'calendar') return { mode: 'po', poTab: 'calendar', supTab: 'directory' };
+  if (st === 'planning' || navIntent?.openSupplierModal) return { mode: 'po', poTab: 'planning', supTab: 'directory' };
+  if (st === 'ap') return { mode: 'po', poTab: 'ap', supTab: 'directory' };
+  if (st === 'contracts') return { mode: 'suppliers', poTab: 'list', supTab: 'contracts' };
+  if (st === 'suppliers') return { mode: 'suppliers', poTab: 'list', supTab: 'directory' };
+  return { mode: 'hub', poTab: 'list', supTab: 'directory' };
 }
 
 export default function MerchandiseView({
@@ -43,19 +68,10 @@ export default function MerchandiseView({
   const { lang, t } = useI18n();
   const canEdit = canDo(user, 'merchandise', 'create') || canDo(user, 'merchandise', 'update');
 
-  type MerchSubTab = 'planning' | 'orders' | 'suppliers' | 'ap' | 'clearance' | 'npd';
-  const [subTab, setSubTabState] = useState<MerchSubTab | null>(() => {
-    if (navIntent?.subTab === 'orders' || navIntent?.subTab === 'po' || navIntent?.openPoId || navIntent?.prefillNewPo) return 'orders';
-    if (navIntent?.subTab === 'suppliers') return 'suppliers';
-    if (navIntent?.subTab === 'ap') return 'ap';
-    if (navIntent?.subTab === 'clearance' || navIntent?.prefillClearance) return 'clearance';
-    if (navIntent?.subTab === 'npd') return 'npd';
-    if (navIntent?.subTab === 'planning' || navIntent?.openSupplierModal) return 'planning';
-    return null;
-  });
-  const setSubTab = (v: MerchSubTab | null) => {
-    setSubTabState(v);
-  };
+  const init = resolveInitialState(navIntent);
+  const [mode, setMode] = useState<TopMerchMode>(init.mode);
+  const [poTab, setPoTab] = useState<PoInnerTab>(init.poTab);
+  const [supTab, setSupTab] = useState<SupplierInnerTab>(init.supTab);
 
   const [season, setSeason] = useState<PurchaseSeason>(getDefaultSeason);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -64,8 +80,12 @@ export default function MerchandiseView({
     supplierCode?: string;
     focusBarcode?: string;
   } | null>(null);
-  const [pendingPoPrefill, setPendingPoPrefill] = useState<PoPrefillPayload | null>(null);
-  const [pendingOpenPoId, setPendingOpenPoId] = useState<number | null>(null);
+  const [pendingPoPrefill, setPendingPoPrefill] = useState<PoPrefillPayload | null>(
+    () => navIntent?.prefillNewPo || null
+  );
+  const [pendingOpenPoId, setPendingOpenPoId] = useState<number | null>(
+    () => navIntent?.openPoId || null
+  );
   const [pendingClearancePrefill, setPendingClearancePrefill] = useState<NavIntent['prefillClearance'] | null>(
     () => navIntent?.prefillClearance || null
   );
@@ -74,227 +94,321 @@ export default function MerchandiseView({
     if (!navIntent?.nonce) return;
     const intent = navIntent;
     onConsumeIntent?.();
-    if (intent.subTab === 'orders' || intent.subTab === 'po' || intent.openPoId || intent.prefillNewPo) {
-      setSubTab('orders');
-      if (intent.prefillNewPo) setPendingPoPrefill(intent.prefillNewPo);
-      if (intent.openPoId) setPendingOpenPoId(intent.openPoId);
-      return;
-    }
-    if (intent.subTab === 'suppliers') {
-      setSubTab('suppliers');
-      return;
-    }
-    if (intent.subTab === 'ap') {
-      setSubTab('ap');
-      return;
-    }
-    if (intent.subTab === 'clearance' || intent.prefillClearance) {
-      setSubTab('clearance');
-      if (intent.prefillClearance) setPendingClearancePrefill(intent.prefillClearance);
-      return;
-    }
-    if (intent.subTab === 'npd') {
-      setSubTab('npd');
-      return;
-    }
-    if (intent.subTab === 'planning' || intent.openSupplierModal) {
-      setSubTab('planning');
-      if (intent.openSupplierModal) {
-        setSupplierModal(intent.openSupplierModal);
-      }
-    }
+    const next = resolveInitialState(intent);
+    setMode(next.mode);
+    setPoTab(next.poTab);
+    setSupTab(next.supTab);
+    if (intent.prefillNewPo) setPendingPoPrefill(intent.prefillNewPo);
+    if (intent.openPoId) setPendingOpenPoId(intent.openPoId);
+    if (intent.prefillClearance) setPendingClearancePrefill(intent.prefillClearance);
+    if (intent.openSupplierModal) setSupplierModal(intent.openSupplierModal);
   }, [navIntent?.nonce]);
 
-  const merchTiles = [
-    {
-      id: 'orders',
+  const canSeePo =
+    canDo(user, 'merchandise.orders', 'view') ||
+    canDo(user, 'merchandise.planning', 'view') ||
+    canDo(user, 'merchandise.ap', 'view');
+  const canSeeSuppliers =
+    canDo(user, 'merchandise.suppliers', 'view') ||
+    canDo(user, 'merchandise.ap', 'view');
+
+  // Inside Merchandise Hub: 2 crisp pillars (PO & Supplier Directory)
+  const merchHubTiles = [
+    ...(canSeePo ? [{
+      id: 'po',
       labelVi: 'Đơn Đặt Hàng (PO)',
       labelEn: 'Purchase Orders (PO)',
-      descVi: 'Tạo, duyệt PO, theo dõi đặt cọc/thanh toán & tạo phiếu NK 9005',
-      descEn: 'Create & track supplier POs, deposits & DC 9005 inbound slips',
+      descVi: 'Quản lý PO, Lịch giao hàng (Delivery Calendar), Tồn an toàn (Safety Stock) & Công nợ NCC (Supplier AP)',
+      descEn: 'PO list, Delivery Calendar, Safety Stock planning & Supplier AP payment schedule',
       icon: ShoppingBag,
       gradient: 'bg-gradient-to-br from-[#7B4B94] to-[#4E2C61]',
-    },
-    {
-      id: 'planning',
-      labelVi: 'Tồn An Toàn & Đề Xuất',
-      labelEn: 'Safety Stock & Planning',
-      descVi: 'Hoạch định định mức tồn 3001 + 9005 & gợi ý đặt hàng theo mùa',
-      descEn: 'Safety stock planning (3001 + 9005) & seasonal order suggestions',
-      icon: PackagePlus,
-      gradient: 'bg-gradient-to-br from-[#2F6B4A] to-[#1C422D]',
-    },
-    {
-      id: 'ap',
-      labelVi: 'Công nợ NCC & Hợp đồng',
-      labelEn: 'Supplier AP & Contracts',
-      descVi: 'Lịch cọc/tất toán PO, chứng từ ACC, Hợp đồng khung & NDA NCC',
-      descEn: 'PO payment schedule, AP aging, framework contracts & NDA alerts',
-      icon: Wallet,
-      gradient: 'bg-gradient-to-br from-[#224B85] to-[#163259]',
-    },
-    {
-      id: 'clearance',
-      labelVi: 'Clearance / Xả hàng (RACI #5)',
-      labelEn: 'Clearance / Markdown',
-      descVi: 'Đề xuất giảm giá tồn chậm/Aging >6M, tính Margin & Brand Manager duyệt',
-      descEn: 'Slow-moving markdown proposals, margin impact & Brand Mgr approval',
-      icon: Tag,
-      gradient: 'bg-gradient-to-br from-[#C97B35] to-[#8F4F1B]',
-    },
-    {
-      id: 'npd',
-      labelVi: 'NPD & Duyệt Mẫu (RACI #1)',
-      labelEn: 'NPD & Sample Pipeline',
-      descVi: '6 cổng phát triển SP mới: CMF, 2D/3D, Mẫu ≤3 vòng, Bao bì & tạo SKU/PO',
-      descEn: '6-stage NPD workflow: CMF, 2D/3D, sampling, packaging & SKU/PO sync',
-      icon: Layers,
-      gradient: 'bg-gradient-to-br from-[#6B3E75] to-[#412149]',
-    },
-    {
+    }] : []),
+    ...(canSeeSuppliers ? [{
       id: 'suppliers',
-      labelVi: 'Hồ sơ Nhà Cung Cấp',
-      labelEn: 'Supplier Directory',
-      descVi: 'Danh bạ 26+ NCC chuẩn hóa: pháp lý, MST, ngân hàng & điều khoản',
-      descEn: 'Standardized supplier master: legal, tax code, banking & terms',
+      labelVi: 'Hồ sơ Nhà Cung Cấp (Supplier Directory)',
+      labelEn: 'Supplier Directory & Contracts',
+      descVi: 'Danh bạ NCC chuẩn hóa + Hợp đồng, NDA & Chứng nhận Pháp lý SP (ATTP / Công bố SP trước khi mở PO)',
+      descEn: 'Standardized Supplier Directory + Contracts, NDA & Product Legal Certifications (Pre-PO Gate)',
       icon: Building2,
       gradient: 'bg-gradient-to-br from-[#5B4636] to-[#3B281A]',
-    },
-  ].filter(tile => canDo(user, `merchandise.${tile.id}`, 'view'));
+    }] : []),
+  ];
 
-  if (!subTab) {
+  // Top-level Product sibling shortcuts
+  const productSiblings = [
+    ...(canDo(user, 'merchandise.portfolio', 'view') ? [{ id: 'portfolio', label: t('Ma trận Danh mục (Bubble)', 'Portfolio Bubble') }] : []),
+    ...((canSeePo || canSeeSuppliers) ? [{ id: 'hub', label: t('Merchandise (PO & NCC)', 'Merchandise') }] : []),
+    ...(canDo(user, 'merchandise.clearance', 'view') ? [{ id: 'clearance', label: t('Clearance (RACI #5)', 'Clearance') }] : []),
+    ...(canDo(user, 'merchandise.npd', 'view') ? [{ id: 'npd', label: t('NPD & Mẫu (RACI #1)', 'NPD Pipeline') }] : []),
+  ];
+
+  const rightLinks = onNavigate ? (
+    <>
+      <button
+        type="button"
+        onClick={() => onNavigate('warehouse')}
+        className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-[#3B281A] text-xs font-semibold hover:bg-[#FAF7F2] inline-flex items-center gap-1 cursor-pointer"
+      >
+        <Warehouse className="w-3.5 h-3.5 text-[#224B85]" />
+        {t('Warehouse & ERP', 'Warehouse & ERP')}
+        <ArrowUpRight className="w-3 h-3 opacity-60" />
+      </button>
+      <button
+        type="button"
+        onClick={() => onNavigate('master')}
+        className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-[#3B281A] text-xs font-semibold hover:bg-[#FAF7F2] inline-flex items-center gap-1 cursor-pointer"
+      >
+        <BookOpen className="w-3.5 h-3.5 text-[#234E36]" />
+        {t('Master SKU', 'Master SKU')}
+        <ArrowUpRight className="w-3 h-3 opacity-60" />
+      </button>
+    </>
+  ) : undefined;
+
+  // ── 1. Merchandise Hub (2 Pillars: PO & Supplier Directory) ─────────────────
+  if (mode === 'hub') {
     return (
-      <SubModuleLauncher
-        title={t('Đặt hàng & Nhà cung cấp (PO)', 'Merchandise & Purchasing')}
-        subtitle={t(
-          'Chọn phân hệ con để quản lý đơn đặt hàng PO, hồ sơ NCC hoặc hoạch định tồn an toàn.',
-          'Select a workspace for Purchase Orders, Suppliers, or Safety Stock planning.'
-        )}
-        tiles={merchTiles}
-        onSelect={(id) => setSubTab(id as any)}
-      />
+      <div className="space-y-4">
+        <SubModuleHeaderBar
+          moduleLabel={t('Product', 'Product')}
+          currentLabel={t('Merchandise (PO & NCC)', 'Merchandise')}
+          onBack={() => (onNavigate ? onNavigate('dept_product') : undefined)}
+          siblings={productSiblings}
+          activeId="hub"
+          onSelectSibling={(id) => setMode(id as TopMerchMode)}
+          rightSlot={rightLinks}
+        />
+        <SubModuleLauncher
+          title={t('Merchandise — Quản trị Mua hàng & Nhà cung cấp', 'Merchandise — Purchasing & Suppliers')}
+          subtitle={t(
+            'Chọn Đơn Đặt Hàng (PO · Lịch giao · Safety Stock · Supplier AP) hoặc Hồ sơ Nhà Cung Cấp (Danh bạ · Hợp đồng & Pháp lý SP).',
+            'Select Purchase Orders (PO · Delivery Calendar · Safety Stock · Supplier AP) or Supplier Directory (Directory · Contracts & Legal Certs).'
+          )}
+          tiles={merchHubTiles}
+          onSelect={(id) => {
+            if (id === 'po') { setMode('po'); setPoTab('list'); }
+            else if (id === 'suppliers') { setMode('suppliers'); setSupTab('directory'); }
+          }}
+        />
+      </div>
     );
   }
+
+  // ── 2. Merchandise -> PO (List | Delivery Calendar | Safety Stock | Supplier AP) ──
+  if (mode === 'po') {
+    const allPoSubTabs: Array<{ id: PoInnerTab; label: string; icon: any; visible: boolean }> = [
+      { id: 'list', label: t('Danh sách PO', 'PO List'), icon: ShoppingBag, visible: canDo(user, 'merchandise.orders', 'view') },
+      { id: 'calendar', label: t('Lịch Giao Hàng PO', 'Delivery Calendar'), icon: Calendar, visible: canDo(user, 'merchandise.orders', 'view') },
+      { id: 'planning', label: t('Tồn An Toàn (Safety Stock)', 'Safety Stock'), icon: PackagePlus, visible: canDo(user, 'merchandise.planning', 'view') },
+      { id: 'ap', label: t('Công nợ NCC (Supplier AP)', 'Supplier AP'), icon: Wallet, visible: canDo(user, 'merchandise.ap', 'view') },
+    ];
+    const poSubTabs = allPoSubTabs.filter(x => x.visible);
+
+    return (
+      <div className="space-y-4">
+        <SubModuleHeaderBar
+          moduleLabel={t('Product › Merchandise', 'Product › Merchandise')}
+          currentLabel={t('Đơn Đặt Hàng (PO)', 'Purchase Orders (PO)')}
+          onBack={() => setMode('hub')}
+          siblings={merchHubTiles.map(x => ({ id: x.id, label: lang === 'en' ? x.labelEn : x.labelVi }))}
+          activeId="po"
+          onSelectSibling={(id) => {
+            if (id === 'suppliers') { setMode('suppliers'); setSupTab('directory'); }
+          }}
+          rightSlot={rightLinks}
+        />
+
+        {/* 4-Pill Sub-Tab Bar inside PO */}
+        <div className="bg-white rounded-xl border border-[#E6DDD1] p-1.5 flex flex-wrap items-center gap-1.5 shadow-xs">
+          {poSubTabs.map(st => {
+            const Icon = st.icon;
+            const active = poTab === st.id;
+            return (
+              <button
+                key={st.id}
+                type="button"
+                onClick={() => setPoTab(st.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                  active
+                    ? 'bg-[#3B281A] text-white shadow-xs'
+                    : 'text-[#4E3828] hover:bg-[#FAF7F2]'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {st.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {poTab === 'list' && (
+          <Suspense fallback={<div className="p-8 text-center text-xs text-[#6e5543] bg-white rounded-xl border border-[#E6DDD1]">{t('Đang tải danh sách Đơn Đặt Hàng (PO)...', 'Loading Purchase Orders...')}</div>}>
+            <PurchaseOrdersPanel
+              user={user}
+              onToast={onToast}
+              onPrint={onPrint}
+              onNavigate={onNavigate}
+              prefillPo={pendingPoPrefill}
+              openPoId={pendingOpenPoId}
+              onConsumedPrefill={() => {
+                setPendingPoPrefill(null);
+                setPendingOpenPoId(null);
+              }}
+            />
+          </Suspense>
+        )}
+
+        {poTab === 'calendar' && (
+          <Suspense fallback={<div className="p-8 text-center text-xs text-[#6e5543] bg-white rounded-xl border border-[#E6DDD1]">{t('Đang tải Lịch Giao Hàng PO...', 'Loading PO Delivery Calendar...')}</div>}>
+            <PoDeliveryCalendarPanel
+              user={user}
+              onToast={onToast}
+              onOpenPo={(poId) => {
+                setPendingOpenPoId(poId);
+                setPoTab('list');
+              }}
+              onCreateNewPo={() => {
+                setPendingPoPrefill({ po_category: 'FACTORY' });
+                setPoTab('list');
+              }}
+            />
+          </Suspense>
+        )}
+
+        {poTab === 'planning' && (
+          <Suspense fallback={<div className="p-8 text-center text-xs text-[#6e5543] bg-white rounded-xl border border-[#E6DDD1]">{t('Đang tải Tồn An Toàn & Đề xuất PO...', 'Loading Safety Stock & Planning...')}</div>}>
+            <PurchaseOrderPanel
+              season={season}
+              onChangeSeason={setSeason}
+              onOpenSupplierOrder={setSupplierModal}
+              onToast={onToast}
+              refreshKey={refreshKey}
+            />
+          </Suspense>
+        )}
+
+        {poTab === 'ap' && (
+          <Suspense fallback={<div className="p-8 text-center text-xs text-[#6e5543] bg-white rounded-xl border border-[#E6DDD1]">{t('Đang tải Công nợ NCC (Supplier AP)...', 'Loading Supplier AP...')}</div>}>
+            <ApContractsPanel user={user} onToast={onToast} mode="ap" />
+          </Suspense>
+        )}
+
+        {/* Lazy Supplier Order Modal */}
+        {supplierModal && (
+          <Suspense fallback={null}>
+            <SupplierOrderModal
+              supplierName={supplierModal.supplierName}
+              supplierCode={supplierModal.supplierCode}
+              focusBarcode={supplierModal.focusBarcode}
+              season={season}
+              canEdit={canEdit}
+              onClose={() => setSupplierModal(null)}
+              onToast={onToast}
+              onPartnerUpdated={() => setRefreshKey(k => k + 1)}
+              onCreatePo={prefill => {
+                setSupplierModal(null);
+                setPendingPoPrefill(prefill);
+                setPoTab('list');
+              }}
+            />
+          </Suspense>
+        )}
+      </div>
+    );
+  }
+
+  // ── 3. Merchandise -> Supplier Directory (Directory | Contracts & Legal Compliance) ──
+  if (mode === 'suppliers') {
+    return (
+      <div className="space-y-4">
+        <SubModuleHeaderBar
+          moduleLabel={t('Product › Merchandise', 'Product › Merchandise')}
+          currentLabel={t('Hồ sơ Nhà Cung Cấp', 'Supplier Directory')}
+          onBack={() => setMode('hub')}
+          siblings={merchHubTiles.map(x => ({ id: x.id, label: lang === 'en' ? x.labelEn : x.labelVi }))}
+          activeId="suppliers"
+          onSelectSibling={(id) => {
+            if (id === 'po') { setMode('po'); setPoTab('list'); }
+          }}
+          rightSlot={rightLinks}
+        />
+
+        {/* 2-Pill Sub-Tab Bar inside Supplier Directory */}
+        <div className="bg-white rounded-xl border border-[#E6DDD1] p-1.5 flex flex-wrap items-center gap-1.5 shadow-xs">
+          <button
+            type="button"
+            onClick={() => setSupTab('directory')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
+              supTab === 'directory' ? 'bg-[#3B281A] text-white shadow-xs' : 'text-[#4E3828] hover:bg-[#FAF7F2]'
+            }`}
+          >
+            <Building2 className="w-3.5 h-3.5" />
+            {t('Danh bạ Nhà Cung Cấp (Directory)', 'Supplier Directory')}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSupTab('contracts')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
+              supTab === 'contracts' ? 'bg-[#3B281A] text-white shadow-xs' : 'text-[#4E3828] hover:bg-[#FAF7F2]'
+            }`}
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            {t('Hợp đồng, NDA & Chứng nhận Pháp lý SP', 'Contracts, NDA & Legal Compliance')}
+          </button>
+        </div>
+
+        {supTab === 'directory' && (
+          <Suspense fallback={<div className="p-8 text-center text-xs text-[#6e5543] bg-white rounded-xl border border-[#E6DDD1]">{t('Đang tải Hồ Sơ Nhà Cung Cấp...', 'Loading Supplier Directory...')}</div>}>
+            <SupplierDirectoryPanel
+              user={user}
+              onToast={onToast}
+              onNavigate={onNavigate}
+              onCreatePo={prefill => {
+                setPendingPoPrefill(prefill);
+                setMode('po');
+                setPoTab('list');
+              }}
+            />
+          </Suspense>
+        )}
+
+        {supTab === 'contracts' && (
+          <Suspense fallback={<div className="p-8 text-center text-xs text-[#6e5543] bg-white rounded-xl border border-[#E6DDD1]">{t('Đang tải Hợp đồng & Hồ sơ Pháp lý SP...', 'Loading Contracts & Product Legal Certs...')}</div>}>
+            <ApContractsPanel user={user} onToast={onToast} mode="contracts" />
+          </Suspense>
+        )}
+      </div>
+    );
+  }
+
+  // ── 4. Top-level Product Siblings: Portfolio Bubble, Clearance, NPD ──────────
+  const currentTitle =
+    mode === 'portfolio'
+      ? t('Ma trận Danh mục (Bubble)', 'Portfolio Bubble Matrix')
+      : mode === 'clearance'
+        ? t('Clearance / Xả hàng (RACI #5)', 'Clearance / Markdown')
+        : t('NPD & Duyệt Mẫu (RACI #1)', 'NPD & Sample Pipeline');
 
   return (
     <div className="space-y-4">
       <SubModuleHeaderBar
         moduleLabel={t('Product', 'Product')}
-        currentLabel={merchTiles.find(x => x.id === subTab)?.[lang === 'en' ? 'labelEn' : 'labelVi'] || subTab}
-        onBack={() => (onNavigate ? onNavigate('dept_product') : setSubTab(null))}
-        siblings={merchTiles.map(x => ({ id: x.id, label: lang === 'en' ? x.labelEn : x.labelVi }))}
-        activeId={subTab}
-        onSelectSibling={(id) => setSubTab(id as any)}
-        rightSlot={onNavigate ? (
-          <>
-            <button
-              type="button"
-              onClick={() => onNavigate('warehouse', { subTab: 'slips' })}
-              className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-[#3B281A] text-xs font-semibold hover:bg-[#FAF7F2] inline-flex items-center gap-1 cursor-pointer"
-            >
-              <Warehouse className="w-3.5 h-3.5 text-[#224B85]" />
-              {t('Kho 9005 (NK)', 'WH 9005')}
-              <ArrowUpRight className="w-3 h-3 opacity-60" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('master')}
-              className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-[#3B281A] text-xs font-semibold hover:bg-[#FAF7F2] inline-flex items-center gap-1 cursor-pointer"
-            >
-              <BookOpen className="w-3.5 h-3.5 text-[#234E36]" />
-              {t('Master SKU', 'Master SKU')}
-              <ArrowUpRight className="w-3 h-3 opacity-60" />
-            </button>
-          </>
-        ) : undefined}
+        currentLabel={currentTitle}
+        onBack={() => (onNavigate ? onNavigate('dept_product') : setMode('hub'))}
+        siblings={productSiblings}
+        activeId={mode}
+        onSelectSibling={(id) => setMode(id as TopMerchMode)}
+        rightSlot={rightLinks}
       />
 
-      {/* Sub-tab 1: Safety Stock & Reorder Suggestions */}
-      {subTab === 'planning' && (
-        <Suspense
-          fallback={
-            <div className="p-8 text-center text-xs text-[#6e5543] bg-white rounded-xl border border-[#E6DDD1]">
-              {t('Đang tải đề xuất Đặt hàng Nhà Cung Cấp...', 'Loading Safety Stock & Purchase Suggestions...')}
-            </div>
-          }
-        >
-          <PurchaseOrderPanel
-            season={season}
-            onChangeSeason={setSeason}
-            onOpenSupplierOrder={setSupplierModal}
-            onToast={onToast}
-            refreshKey={refreshKey}
-          />
+      {mode === 'portfolio' && (
+        <Suspense fallback={<div className="p-8 text-center text-xs text-[#6e5543] bg-white rounded-xl border border-[#E6DDD1]">{t('Đang tải Ma trận Danh mục & Xu hướng Sản phẩm...', 'Loading Product Portfolio Bubble Matrix...')}</div>}>
+          <ProductPortfolioPanel onToast={onToast} onNavigate={onNavigate} />
         </Suspense>
       )}
 
-      {/* Sub-tab 2: Purchase Orders Management */}
-      {subTab === 'orders' && (
-        <Suspense
-          fallback={
-            <div className="p-8 text-center text-xs text-[#6e5543] bg-white rounded-xl border border-[#E6DDD1]">
-              {t('Đang tải danh sách Đơn Đặt Hàng (PO)...', 'Loading Purchase Orders (PO)...')}
-            </div>
-          }
-        >
-          <PurchaseOrdersPanel
-            user={user}
-            onToast={onToast}
-            onPrint={onPrint}
-            onNavigate={onNavigate}
-            prefillPo={pendingPoPrefill}
-            openPoId={pendingOpenPoId}
-            onConsumedPrefill={() => {
-              setPendingPoPrefill(null);
-              setPendingOpenPoId(null);
-            }}
-          />
-        </Suspense>
-      )}
-
-      {/* Sub-tab 3: Supplier Information Directory (Bảng Thông Tin NCC) */}
-      {subTab === 'suppliers' && (
-        <Suspense
-          fallback={
-            <div className="p-8 text-center text-xs text-[#6e5543] bg-white rounded-xl border border-[#E6DDD1]">
-              {t('Đang tải Hồ Sơ Nhà Cung Cấp...', 'Loading Supplier Directory...')}
-            </div>
-          }
-        >
-          <SupplierDirectoryPanel
-            user={user}
-            onToast={onToast}
-            onNavigate={onNavigate}
-            onCreatePo={prefill => {
-              setPendingPoPrefill(prefill);
-              setSubTab('orders');
-            }}
-          />
-        </Suspense>
-      )}
-
-      {/* Sub-tab 4: Supplier AP Aging & Contracts / NDA */}
-      {subTab === 'ap' && (
-        <Suspense
-          fallback={
-            <div className="p-8 text-center text-xs text-[#6e5543] bg-white rounded-xl border border-[#E6DDD1]">
-              {t('Đang tải Công nợ NCC & Hợp đồng/NDA...', 'Loading Supplier AP & Contracts...')}
-            </div>
-          }
-        >
-          <ApContractsPanel user={user} onToast={onToast} />
-        </Suspense>
-      )}
-
-      {/* Sub-tab 5: Clearance / Markdown Proposals (RACI #5) */}
-      {subTab === 'clearance' && (
-        <Suspense
-          fallback={
-            <div className="p-8 text-center text-xs text-[#6e5543] bg-white rounded-xl border border-[#E6DDD1]">
-              {t('Đang tải Đề xuất Clearance / Xả hàng...', 'Loading Clearance Proposals...')}
-            </div>
-          }
-        >
+      {mode === 'clearance' && (
+        <Suspense fallback={<div className="p-8 text-center text-xs text-[#6e5543] bg-white rounded-xl border border-[#E6DDD1]">{t('Đang tải Đề xuất Clearance / Xả hàng...', 'Loading Clearance Proposals...')}</div>}>
           <ClearancePanel
             user={user}
             onToast={onToast}
@@ -304,42 +418,15 @@ export default function MerchandiseView({
         </Suspense>
       )}
 
-      {/* Sub-tab 6: NPD Pipeline & Sample Approval (RACI #1) */}
-      {subTab === 'npd' && (
-        <Suspense
-          fallback={
-            <div className="p-8 text-center text-xs text-[#6e5543] bg-white rounded-xl border border-[#E6DDD1]">
-              {t('Đang tải NPD Pipeline & Duyệt Mẫu...', 'Loading NPD Pipeline...')}
-            </div>
-          }
-        >
+      {mode === 'npd' && (
+        <Suspense fallback={<div className="p-8 text-center text-xs text-[#6e5543] bg-white rounded-xl border border-[#E6DDD1]">{t('Đang tải NPD Pipeline & Duyệt Mẫu...', 'Loading NPD Pipeline...')}</div>}>
           <NpdPipelinePanel
             user={user}
             onToast={onToast}
             onCreatePoFromNpd={prefill => {
               setPendingPoPrefill(prefill);
-              setSubTab('orders');
-            }}
-          />
-        </Suspense>
-      )}
-
-      {/* Lazy Supplier Directory & Quick PO Prefill Modal */}
-      {supplierModal && (
-        <Suspense fallback={null}>
-          <SupplierOrderModal
-            supplierName={supplierModal.supplierName}
-            supplierCode={supplierModal.supplierCode}
-            focusBarcode={supplierModal.focusBarcode}
-            season={season}
-            canEdit={canEdit}
-            onClose={() => setSupplierModal(null)}
-            onToast={onToast}
-            onPartnerUpdated={() => setRefreshKey(k => k + 1)}
-            onCreatePo={prefill => {
-              setSupplierModal(null);
-              setPendingPoPrefill(prefill);
-              setSubTab('orders');
+              setMode('po');
+              setPoTab('list');
             }}
           />
         </Suspense>

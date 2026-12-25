@@ -2,7 +2,7 @@ import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   BarChart3, BookOpen, Briefcase, Building2, Calculator, ChevronDown, ChevronRight, Database, History,
   Home, KeyRound, Layers, LayoutDashboard, LogOut, Package, PackagePlus, Settings, ShieldCheck, ShoppingBag,
-  Tag, Truck, Users, Wallet, Warehouse
+  Sparkles, Tag, Truck, Users, Wallet, Warehouse
 } from 'lucide-react';
 import {
   apiGet,
@@ -278,37 +278,31 @@ export default function App() {
   const productTiles: SubModuleTile[] = useMemo(() => {
     if (!user) return [];
     const list: SubModuleTile[] = [];
-    if (canDo(user, 'merchandise.orders', 'view')) {
+    if (canDo(user, 'merchandise.portfolio', 'view')) {
       list.push({
-        id: 'merch:orders',
-        labelVi: 'Đơn Đặt Hàng (PO)',
-        labelEn: 'Purchase Orders (PO)',
-        descVi: 'Tạo, duyệt PO, theo dõi đặt cọc/thanh toán & tạo phiếu NK 9005',
-        descEn: 'Create & track supplier POs, deposits & DC 9005 inbound slips',
+        id: 'merch:portfolio',
+        labelVi: 'Ma trận Danh mục (Bubble)',
+        labelEn: 'Portfolio Bubble Matrix',
+        descVi: 'Phân tích xu hướng SP theo BA · PM · Finance: DT, LN, Vốn tồn, Moving & GMROI',
+        descEn: 'BA · PM · Finance bubble matrix: Rev, Margin, Stock Cash, Velocity & GMROI',
+        icon: Sparkles,
+        gradient: 'bg-gradient-to-br from-[#235D53] to-[#133832]',
+      });
+    }
+    const canSeeMerchHub =
+      canDo(user, 'merchandise.orders', 'view') ||
+      canDo(user, 'merchandise.planning', 'view') ||
+      canDo(user, 'merchandise.ap', 'view') ||
+      canDo(user, 'merchandise.suppliers', 'view');
+    if (canSeeMerchHub) {
+      list.push({
+        id: 'merch:hub',
+        labelVi: 'Merchandise (PO & NCC)',
+        labelEn: 'Merchandise (PO & Suppliers)',
+        descVi: 'Đơn Đặt Hàng (Lịch giao · Tồn SS · Công nợ AP) & Hồ sơ NCC (HĐ · Pháp lý SP)',
+        descEn: 'PO (Delivery Calendar · Safety Stock · AP) & Supplier Directory (Contracts · Legal Certs)',
         icon: ShoppingBag,
         gradient: 'bg-gradient-to-br from-[#7B4B94] to-[#4E2C61]',
-      });
-    }
-    if (canDo(user, 'merchandise.planning', 'view')) {
-      list.push({
-        id: 'merch:planning',
-        labelVi: 'Tồn An Toàn & Đề Xuất',
-        labelEn: 'Safety Stock & Planning',
-        descVi: 'Hoạch định định mức tồn 3001 + 9005 & gợi ý đặt hàng theo mùa',
-        descEn: 'Safety stock planning (3001 + 9005) & seasonal order suggestions',
-        icon: PackagePlus,
-        gradient: 'bg-gradient-to-br from-[#2F6B4A] to-[#1C422D]',
-      });
-    }
-    if (canDo(user, 'merchandise.ap', 'view')) {
-      list.push({
-        id: 'merch:ap',
-        labelVi: 'Công nợ NCC & Hợp đồng',
-        labelEn: 'Supplier AP & Contracts',
-        descVi: 'Lịch cọc/tất toán PO, chứng từ ACC, Hợp đồng khung & NDA NCC',
-        descEn: 'PO payment schedule, AP aging, framework contracts & NDA alerts',
-        icon: Wallet,
-        gradient: 'bg-gradient-to-br from-[#224B85] to-[#163259]',
       });
     }
     if (canDo(user, 'merchandise.clearance', 'view')) {
@@ -331,17 +325,6 @@ export default function App() {
         descEn: '6-stage NPD workflow: CMF, 2D/3D, sampling, packaging & SKU/PO sync',
         icon: Layers,
         gradient: 'bg-gradient-to-br from-[#6B3E75] to-[#412149]',
-      });
-    }
-    if (canDo(user, 'merchandise.suppliers', 'view')) {
-      list.push({
-        id: 'merch:suppliers',
-        labelVi: 'Hồ sơ Nhà Cung Cấp',
-        labelEn: 'Supplier Directory',
-        descVi: 'Danh bạ 26+ NCC chuẩn hóa: pháp lý, MST, ngân hàng & điều khoản',
-        descEn: 'Standardized supplier master: legal, tax code, banking & terms',
-        icon: Building2,
-        gradient: 'bg-gradient-to-br from-[#5B4636] to-[#3B281A]',
       });
     }
     if (canDo(user, 'master', 'view')) {
@@ -401,8 +384,8 @@ export default function App() {
         id: 'dept_product',
         labelVi: 'Product',
         labelEn: 'Product',
-        subtitleVi: 'PO • Tồn SS • Công nợ • Clearance • NPD • Master',
-        subtitleEn: 'PO • Safety Stock • AP • Clearance • NPD • Master',
+        subtitleVi: 'Bubble Matrix • Merchandise • Clearance • NPD • Master',
+        subtitleEn: 'Bubble Matrix • Merchandise • Clearance • NPD • Master',
         icon: Package,
         gradient: 'bg-gradient-to-br from-[#7B4B94] to-[#4E2C61]',
       });

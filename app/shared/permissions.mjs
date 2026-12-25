@@ -266,6 +266,15 @@ export const MODULES = [
 
   // Product
   {
+    key: 'merchandise.portfolio',
+    group: 'product',
+    parent: 'merchandise',
+    labelVi: 'Product: Ma trận Danh mục & Xu hướng SP (Bubble)',
+    labelEn: 'Product: Portfolio & Trend Bubble Matrix',
+    actions: ['view', 'export'],
+    noteVi: 'Góc nhìn BA · PM · Finance (DT, LN, Vốn tồn, Moving, GMROI)',
+  },
+  {
     key: 'merchandise.orders',
     group: 'product',
     parent: 'merchandise',
