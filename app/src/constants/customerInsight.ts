@@ -75,9 +75,11 @@ export interface LocalizedOption {
 }
 
 export const CHANNEL_OPTIONS: LocalizedOption[] = [
-  { value: 'Vãng lai Store', labelVi: 'Vãng lai Store', labelEn: 'Walk-in Store' },
-  { value: 'Instagram / Meta', labelVi: 'Instagram / Meta', labelEn: 'Instagram / Meta' },
-  { value: 'Zalo OA', labelVi: 'Zalo OA', labelEn: 'Zalo OA' },
+  { value: 'Vãng lai Store', labelVi: 'Vãng lai Store (Offline)', labelEn: 'Walk-in Store (Offline)' },
+  { value: 'Instagram', labelVi: 'Instagram (Online)', labelEn: 'Instagram (Online)' },
+  { value: 'Meta', labelVi: 'Meta / Facebook (Online)', labelEn: 'Meta / Facebook (Online)' },
+  { value: 'Website Haravan', labelVi: 'Website Haravan (Online)', labelEn: 'Website Haravan (Online)' },
+  { value: 'Zalo OA', labelVi: 'Zalo OA (Online)', labelEn: 'Zalo OA (Online)' },
   { value: 'Giới thiệu (Referral)', labelVi: 'Giới thiệu (Referral)', labelEn: 'Customer Referral' },
   { value: 'B2B / Thương mại', labelVi: 'B2B / Thương mại', labelEn: 'B2B / Commercial' },
   { value: 'Chưa rõ', labelVi: 'Chưa rõ', labelEn: 'Unspecified' },

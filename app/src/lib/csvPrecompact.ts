@@ -111,7 +111,9 @@ export async function precompactErpCsv(file: File): Promise<{ file: File; rawLin
 
 const POS_KEEP_HEADERS = [
   'Slip No.', 'Sales Day', 'Store', 'Slip Div', 'Layer1',
-  'Item Name', 'QTY', 'Amount(Tax excl.)', 'Amount(Tax incl.)',
+  'Barcode', 'Item Code', 'JAN', 'Item Name', 'QTY',
+  'Unit Price', 'Discount', 'Discount Amount',
+  'Amount(Tax excl.)', 'Amount(Tax incl.)',
 ];
 
 export async function precompactPosTransactionCsv(file: File): Promise<{ file: File; compacted: boolean }> {
@@ -137,8 +139,9 @@ export async function precompactPosTransactionCsv(file: File): Promise<{ file: F
       return { file, compacted: false };
     }
 
-    const colIndices = POS_KEEP_HEADERS.map(h => idxByCol.get(h) ?? -1);
-    const outLines: string[] = [POS_KEEP_HEADERS.join(',')];
+    const activeHeaders = POS_KEEP_HEADERS.filter(h => idxByCol.has(h));
+    const colIndices = activeHeaders.map(h => idxByCol.get(h)!);
+    const outLines: string[] = [activeHeaders.join(',')];
 
     for (let i = 1; i < lines.length; i++) {
       const rawLine = lines[i];

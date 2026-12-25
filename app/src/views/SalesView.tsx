@@ -245,6 +245,7 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
             customer_name: res?.order?.customer_name || '',
             order_address: res?.order?.address || '',
             w_where: res?.order?.address || '',
+            acquisition_channel: res?.synced_channel || 'Chưa rõ',
             gross_sales_vnd: res?.pos_slip?.gross_sales_incl_tax || 0,
             items_summary: res?.pos_slip?.items_summary || '',
             friction_tags: [],

@@ -1189,7 +1189,7 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_opex_b_month ON opex_budgets(opex_month, dept)`,
 ];
 
-const SCHEMA_VERSION = '2026-12-25-v31';
+const SCHEMA_VERSION = '2026-12-25-v32';
 
 // Shared Unicode-safe predicate for upholstered sofa line (Sofa + Ghế Bành) — max 2 stacking layers
 export function isSofaProduct(name) {
@@ -2113,7 +2113,7 @@ export async function initDb() {
     }
   }
 
-  const chSeed = ['Website', 'Instagram', 'Facebook', 'Zalo OA'];
+  const chSeed = ['Website Haravan', 'Instagram', 'Meta', 'Facebook', 'Zalo OA', 'Website'];
   await dbBatch(chSeed.map((name, idx) => ({
     sql: `INSERT OR IGNORE INTO sales_channels (name, sort_order, created_by) VALUES (?, ?, 'System')`,
     args: [name, idx + 1],

@@ -258,7 +258,9 @@ export default function CustomerInsightModal({ record, canEdit, onClose, onSaved
                 </select>
               </div>
               <div>
-                <label className="text-[11px] font-semibold text-[#6e5543]">{t('Kênh mua hàng', 'Acquisition Channel')}</label>
+                <label className="text-[11px] font-semibold text-[#6e5543]" title={t('Đồng bộ 2 chiều với Toàn bộ Đơn Transaction (Online / Offline)', '2-way synced with All Transaction Orders (Online / Offline)')}>
+                  {t('Kênh mua hàng (Đồng bộ Online/Offline)', 'Acquisition Channel (Synced)')}
+                </label>
                 <select
                   disabled={!canEdit}
                   value={form.acquisition_channel}
@@ -266,6 +268,9 @@ export default function CustomerInsightModal({ record, canEdit, onClose, onSaved
                   className="w-full mt-1 px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white"
                 >
                   {CHANNEL_OPTIONS.map(o => <option key={o.value} value={o.value}>{lang === 'en' ? o.labelEn : o.labelVi}</option>)}
+                  {form.acquisition_channel && !CHANNEL_OPTIONS.some(o => o.value === form.acquisition_channel) && (
+                    <option value={form.acquisition_channel}>{form.acquisition_channel}</option>
+                  )}
                 </select>
               </div>
               <div>

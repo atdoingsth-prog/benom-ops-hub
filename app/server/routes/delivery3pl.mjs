@@ -346,7 +346,7 @@ async function parseTransactionDetailCsvStream(filePath) {
     crlfDelay: Infinity,
   });
   let lineNo = 0;
-  let iSlip = -1, iDay = -1, iStore = -1, iDiv = -1, iL1 = -1, iName = -1, iQty = -1, iExcl = -1, iIncl = -1;
+  let iSlip = -1, iDay = -1, iStore = -1, iDiv = -1, iL1 = -1, iBarcode = -1, iName = -1, iQty = -1, iUnitPrice = -1, iDisc = -1, iExcl = -1, iIncl = -1;
   const slipMap = new Map();
 
   for await (const rawLine of rl) {
@@ -358,8 +358,11 @@ async function parseTransactionDetailCsvStream(filePath) {
       iStore = headers.indexOf('Store');
       iDiv = headers.indexOf('Slip Div');
       iL1 = headers.indexOf('Layer1');
+      iBarcode = headers.findIndex(h => /^(barcode|item code|jan|jan code|sku)$/i.test(h));
       iName = headers.indexOf('Item Name');
       iQty = headers.indexOf('QTY');
+      iUnitPrice = headers.findIndex(h => /^(unit price|price|selling price|retail price)/i.test(h));
+      iDisc = headers.findIndex(h => /^(discount|disc\.? ?amt|discount amount)/i.test(h));
       iExcl = headers.indexOf('Amount(Tax excl.)');
       iIncl = headers.indexOf('Amount(Tax incl.)');
       if (iSlip < 0 || iExcl < 0 || iIncl < 0) {
@@ -388,16 +391,24 @@ async function parseTransactionDetailCsvStream(filePath) {
         gross_sales_incl_tax: 0,
         has_furniture: 0,
         items: [],
+        detailItems: [],
         extraItems: 0,
       };
       slipMap.set(slipNo, cur);
     }
 
     const l1 = (cols[iL1] || '').trim();
+    const barcode = iBarcode >= 0 ? (cols[iBarcode] || '').trim() : '';
     const name = (cols[iName] || '').trim();
     const qty = num(cols[iQty]);
     const amtExcl = num(cols[iExcl]);
     const amtIncl = num(cols[iIncl]);
+    const discRaw = iDisc >= 0 ? Math.abs(num(cols[iDisc])) : 0;
+    const discExcl = discRaw > 0 ? Math.round(discRaw / DEFAULT_VAT_RATE) : 0;
+    const unitRaw = iUnitPrice >= 0 ? num(cols[iUnitPrice]) : 0;
+    const unitExcl = unitRaw > 0
+      ? Math.round(unitRaw / DEFAULT_VAT_RATE)
+      : (qty !== 0 ? Math.round((Math.abs(amtExcl) + discExcl) / Math.abs(qty)) : 0);
 
     cur.net_sales_excl_tax += amtExcl;
     cur.gross_sales_incl_tax += amtIncl;
@@ -412,6 +423,14 @@ async function parseTransactionDetailCsvStream(filePath) {
     } else if (name && qty !== 0) {
       if (cur.items.length < 4) cur.items.push(`${name} (x${qty})`);
       else cur.extraItems++;
+      cur.detailItems.push({
+        barcode,
+        product_name: name,
+        qty,
+        unit_price_excl: unitExcl,
+        discount_excl: discExcl,
+        total_excl: Math.round(amtExcl),
+      });
     }
   }
 
@@ -419,6 +438,7 @@ async function parseTransactionDetailCsvStream(filePath) {
   return Array.from(slipMap.values()).map(s => ({
     ...s,
     items_summary: s.items.join(', ') + (s.extraItems > 0 ? ` (+${s.extraItems})` : ''),
+    items_json: s.detailItems.length > 0 ? JSON.stringify(s.detailItems) : '',
   }));
 }
 
@@ -582,10 +602,10 @@ delivery3plRouter.post('/api/delivery-tracking/upload-pos', requirePerm('deliver
     const replaceMonth = req.query.replace_month === '1' || req.query.replace_month === 'true';
     const slips = await parseTransactionDetailCsvStream(filePath);
     const monthsFound = new Set();
-    const posCols = ['slip_no', 'sales_month', 'sales_day', 'store_code', 'delivery_cust_pay', 'install_cust_pay', 'net_sales_excl_tax', 'gross_sales_incl_tax', 'has_furniture', 'items_summary'];
+    const posCols = ['slip_no', 'sales_month', 'sales_day', 'store_code', 'delivery_cust_pay', 'install_cust_pay', 'net_sales_excl_tax', 'gross_sales_incl_tax', 'has_furniture', 'items_summary', 'items_json'];
     const posRows = slips.map(s => {
       if (s.sales_month) monthsFound.add(s.sales_month);
-      return [s.slip_no, s.sales_month, s.sales_day, s.store_code, s.delivery_cust_pay, s.install_cust_pay, s.net_sales_excl_tax, s.gross_sales_incl_tax, s.has_furniture, s.items_summary];
+      return [s.slip_no, s.sales_month, s.sales_day, s.store_code, s.delivery_cust_pay, s.install_cust_pay, s.net_sales_excl_tax, s.gross_sales_incl_tax, s.has_furniture, s.items_summary, s.items_json];
     });
     await dbBulkWrite('pos_slips', posCols, posRows, { mode: 'INSERT OR REPLACE' });
 
@@ -749,8 +769,8 @@ delivery3plRouter.get('/api/delivery-tracking/:slipNo/detail', requireAnyPerm(['
       const p = pByBc.get(bc) || matchProductByName(it.product_name);
       const qty = num(it.qty) || 1;
       const unitPrice = num(it.unit_price) > 0
-        ? Math.round(num(it.unit_price) / VAT)
-        : Math.round(num(p?.retail_price) / VAT);
+        ? Math.round(num(it.unit_price) / DEFAULT_VAT_RATE)
+        : Math.round(num(p?.retail_price) / DEFAULT_VAT_RATE);
       const grossLine = unitPrice * qty;
       return {
         barcode: bc || p?.barcode || '—',
@@ -779,7 +799,7 @@ delivery3plRouter.get('/api/delivery-tracking/:slipNo/detail', requireAnyPerm(['
       const pName = m ? m[1].trim() : part;
       const qty = m ? Number(m[2]) : 1;
       const matched = matchProductByName(pName);
-      const unitPrice = matched?.retail_price ? Math.round(matched.retail_price / VAT) : 0;
+      const unitPrice = matched?.retail_price ? Math.round(matched.retail_price / DEFAULT_VAT_RATE) : 0;
       const grossLine = unitPrice * qty;
       return {
         barcode: matched?.barcode || '—',

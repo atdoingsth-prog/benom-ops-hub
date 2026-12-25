@@ -147,8 +147,14 @@ export function inferInsightSignals(row) {
   // Acquisition channel
   let channel = String(row.acquisition_channel || '').trim();
   if (!channel && hasContent) {
-    if (/instagram|meta|facebook|zalo oa/i.test(fullCi)) {
-      channel = /zalo oa/i.test(fullCi) ? 'Zalo OA' : 'Instagram / Meta';
+    if (/haravan|website|web\b/i.test(fullCi)) {
+      channel = 'Website Haravan';
+    } else if (/zalo oa/i.test(fullCi)) {
+      channel = 'Zalo OA';
+    } else if (/instagram|\big\b/i.test(fullCi)) {
+      channel = 'Instagram';
+    } else if (/meta|facebook|\bfb\b/i.test(fullCi)) {
+      channel = 'Meta';
     } else if (/giới thiệu|người quen|bạn của|bác hama/i.test(fullCi)) {
       channel = 'Giới thiệu (Referral)';
     } else if (/vãng lai|ghé cửa hàng|xem cả 3 cửa hàng/i.test(fullCi)) {
@@ -319,6 +325,34 @@ export function parseInsightCsvRows(csvText) {
   return out;
 }
 
+export function mapInsightChannelToOrderMeta(rawChannel) {
+  const ch = String(rawChannel || '').trim();
+  if (!ch || ch === 'Chưa rõ') return null;
+  if (/^instagram$/i.test(ch)) return { channel: 'Online', online_platform: 'Instagram' };
+  if (/^(meta|meta\s*\(facebook\)|facebook)$/i.test(ch)) return { channel: 'Online', online_platform: 'Meta' };
+  if (/^(website\s*haravan|haravan|website)$/i.test(ch)) return { channel: 'Online', online_platform: 'Website Haravan' };
+  if (/^zalo\s*oa$/i.test(ch)) return { channel: 'Online', online_platform: 'Zalo OA' };
+  if (/^(vãng lai store|giới thiệu|b2b)/i.test(ch)) return { channel: 'Offline', online_platform: '' };
+  if (/^instagram\s*\/\s*meta$/i.test(ch)) return { channel: 'Online', online_platform: 'Instagram' };
+  // Custom online platform name
+  return { channel: 'Online', online_platform: ch };
+}
+
+export function mapOrderMetaToInsightChannel(meta) {
+  if (!meta) return '';
+  const ch = String(meta.channel || '').trim();
+  const pf = String(meta.online_platform || '').trim();
+  if (ch === 'Online') {
+    if (/^instagram$/i.test(pf)) return 'Instagram';
+    if (/^(meta|facebook)$/i.test(pf)) return 'Meta';
+    if (/^(website\s*haravan|haravan|website)$/i.test(pf)) return 'Website Haravan';
+    if (/^zalo\s*oa$/i.test(pf)) return 'Zalo OA';
+    return pf || 'Website Haravan';
+  }
+  if (ch === 'Offline') return 'Vãng lai Store';
+  return '';
+}
+
 export async function upsertCustomerInsight(invoiceNoRaw, body, actorName = '', defaultSource = 'manual') {
   const invoiceNo = normalizeInvoiceBarcode(invoiceNoRaw || body?.invoice_no);
   if (!invoiceNo) {
@@ -379,6 +413,27 @@ export async function upsertCustomerInsight(invoiceNoRaw, body, actorName = '', 
       updated_at=datetime('now', '+7 hours')
   `;
   await dbRun(sql, [invoiceNo, ...CI_FIELDS.map(f => finalRow[f])]);
+
+  // 2-way sync: Customer Insight acquisition_channel -> All Transactions (order_meta_overrides)
+  const mappedMeta = mapInsightChannelToOrderMeta(finalRow.acquisition_channel);
+  if (mappedMeta) {
+    if (mappedMeta.channel === 'Online' && mappedMeta.online_platform) {
+      await dbRun(
+        `INSERT OR IGNORE INTO sales_channels (name, sort_order, created_by) VALUES (?, 20, ?)`,
+        [mappedMeta.online_platform, actorName || 'InsightSync']
+      ).catch(() => {});
+    }
+    await dbRun(`
+      INSERT INTO order_meta_overrides (slip_no, channel, online_platform, updated_by, updated_at)
+      VALUES (?, ?, ?, ?, datetime('now', '+7 hours'))
+      ON CONFLICT(slip_no) DO UPDATE SET
+        channel = excluded.channel,
+        online_platform = excluded.online_platform,
+        updated_by = excluded.updated_by,
+        updated_at = excluded.updated_at
+    `, [invoiceNo, mappedMeta.channel, mappedMeta.online_platform, actorName || 'InsightSync']);
+  }
+
   clearServerCache();
   return { before: existing || null, insight: finalRow };
 }
@@ -395,19 +450,22 @@ async function buildHydratedInsightsDataset() {
   const dtMap = new Map();
   const handoverMap = new Map();
   const orderItemsMap = new Map();
+  const metaMap = new Map();
 
   if (invoices.length > 0) {
-    const [orders, posSlips, dtRows, handovers] = await Promise.all([
+    const [orders, posSlips, dtRows, handovers, metaRows] = await Promise.all([
       batchQueryByIds(`SELECT id, invoice_no, order_date, delivery_date, customer_name, customer_phone, address, carrier, source_warehouse, pic_sales, channel, status, require_install, ktv1_name, ktv2_name FROM orders WHERE invoice_no IN`, invoices),
       batchQueryByIds(`SELECT slip_no, sales_month, sales_day, net_sales_excl_tax, gross_sales_incl_tax, items_summary FROM pos_slips WHERE slip_no IN`, invoices),
       batchQueryByIds(`SELECT slip_no, fee_3pl, area, carrier_3pl, delivery_cust_pay, install_cust_pay FROM delivery_tracking WHERE slip_no IN`, invoices),
       batchQueryByIds(`SELECT id, doc_no, doc_type, invoice_no, handover_date, csat_rating, csat_comment, status FROM handovers WHERE invoice_no IN`, invoices),
+      batchQueryByIds(`SELECT slip_no, channel, online_platform FROM order_meta_overrides WHERE slip_no IN`, invoices),
     ]);
     handovers.sort((a, b) => Number(b.id) - Number(a.id));
 
     for (const o of orders) orderMap.set(o.invoice_no, o);
     for (const p of posSlips) posMap.set(p.slip_no, p);
     for (const d of dtRows) dtMap.set(d.slip_no, d);
+    for (const m of metaRows) metaMap.set(m.slip_no, m);
     for (const h of handovers) {
       if (!handoverMap.has(h.invoice_no)) handoverMap.set(h.invoice_no, h);
     }
@@ -440,8 +498,13 @@ async function buildHydratedInsightsDataset() {
     );
     const effectiveDate = r.journey_date || ord?.delivery_date || ho?.handover_date || pos?.sales_day || '';
     const salesMonth = effectiveDate ? effectiveDate.slice(0, 7) : (pos?.sales_month || '');
+    const syncedCh = mapOrderMetaToInsightChannel(metaMap.get(r.invoice_no));
+    const effectiveChannel = (!r.acquisition_channel || r.acquisition_channel === 'Chưa rõ') && syncedCh
+      ? syncedCh
+      : (r.acquisition_channel || 'Chưa rõ');
     return {
       ...r,
+      acquisition_channel: effectiveChannel,
       journey_date: effectiveDate,
       sales_month: salesMonth,
       has_content: hasContent,
@@ -721,15 +784,27 @@ salesInsightRouter.get('/api/sales/insights/export', requirePerm('sales', 'expor
 
 salesInsightRouter.get('/api/sales/insights/by-invoice/:invoiceNo', requirePerm('sales', 'view'), wrap(async (req, res) => {
   const invoiceNo = normalizeInvoiceBarcode(req.params.invoiceNo);
-  const [insight, ord, pos, ho] = await Promise.all([
+  const [insight, ord, pos, ho, meta] = await Promise.all([
     dbGet(`SELECT * FROM customer_insights WHERE invoice_no = ?`, [invoiceNo]),
     dbGet(`SELECT id, invoice_no, delivery_date, order_date, customer_name, customer_phone, address, carrier, status FROM orders WHERE invoice_no = ?`, [invoiceNo]),
     dbGet(`SELECT slip_no, sales_day, net_sales_excl_tax, gross_sales_incl_tax, items_summary FROM pos_slips WHERE slip_no = ?`, [invoiceNo]),
     dbGet(`SELECT doc_no, handover_date, csat_rating, csat_comment, status FROM handovers WHERE invoice_no = ? ORDER BY id DESC LIMIT 1`, [invoiceNo]),
+    dbGet(`SELECT channel, online_platform FROM order_meta_overrides WHERE slip_no = ?`, [invoiceNo]),
   ]);
+  const syncedChannel = mapOrderMetaToInsightChannel(meta);
+  const hydratedInsight = insight
+    ? {
+        ...insight,
+        acquisition_channel: (!insight.acquisition_channel || insight.acquisition_channel === 'Chưa rõ') && syncedChannel
+          ? syncedChannel
+          : (insight.acquisition_channel || syncedChannel || 'Chưa rõ'),
+        friction_tags: parseTagsJson(insight.friction_tags_json),
+      }
+    : null;
   res.json({
     invoice_no: invoiceNo,
-    insight: insight ? { ...insight, friction_tags: parseTagsJson(insight.friction_tags_json) } : null,
+    synced_channel: syncedChannel || '',
+    insight: hydratedInsight,
     order: ord || null,
     pos_slip: pos || null,
     handover: ho || null,

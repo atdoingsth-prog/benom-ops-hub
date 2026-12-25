@@ -541,6 +541,30 @@ dispatchRouter.put('/api/orders/meta/:slipNo', requireAnyPerm(['orders', 'update
       updated_at = excluded.updated_at
   `, [slipNo, channel, onlinePlatform, salesCareStaff, orderTypeOverride, note, req.user.full_name || req.user.email]);
 
+  // 2-way sync: All Transactions (Online/Offline + platform) -> Customer Insight (acquisition_channel)
+  const existingCi = await dbGet(`SELECT invoice_no, acquisition_channel FROM customer_insights WHERE invoice_no = ?`, [slipNo]);
+  if (existingCi) {
+    let syncedInsightCh = '';
+    if (channel === 'Online') {
+      if (/^instagram$/i.test(onlinePlatform)) syncedInsightCh = 'Instagram';
+      else if (/^(meta|facebook)$/i.test(onlinePlatform)) syncedInsightCh = 'Meta';
+      else if (/^(website\s*haravan|haravan|website)$/i.test(onlinePlatform)) syncedInsightCh = 'Website Haravan';
+      else if (/^zalo\s*oa$/i.test(onlinePlatform)) syncedInsightCh = 'Zalo OA';
+      else syncedInsightCh = onlinePlatform || 'Website Haravan';
+    } else {
+      const curCh = String(existingCi.acquisition_channel || '').trim();
+      if (!curCh || curCh === 'Chưa rõ' || !/^(vãng lai store|giới thiệu|b2b)/i.test(curCh)) {
+        syncedInsightCh = 'Vãng lai Store';
+      }
+    }
+    if (syncedInsightCh && syncedInsightCh !== existingCi.acquisition_channel) {
+      await dbRun(
+        `UPDATE customer_insights SET acquisition_channel = ?, updated_at = datetime('now', '+7 hours') WHERE invoice_no = ?`,
+        [syncedInsightCh, slipNo]
+      );
+    }
+  }
+
   clearServerCache();
   await logAudit(
     req,
