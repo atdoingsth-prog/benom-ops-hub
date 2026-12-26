@@ -60,7 +60,7 @@ export default function DashboardCsvUploadModal({ user, initialType, onClose, on
       color: 'from-[#5B4636] to-[#3B281A]',
       titleVi: 'Nạp Inventory 9005/3001 CSV (InventoryPLU)',
       titleEn: 'Import Inventory 9005/3001 CSV (InventoryPLU)',
-      descVi: 'Kéo thả file 69 cột từ ERP Kohnan (áp dụng cho cả Kho 9005, Store 3001 và Pop-up 1001). Tự nhận diện kho/tháng, lọc SKU benom và cập nhật tồn kho & diện tích.',
+      descVi: 'Kéo thả file 69 cột từ Cloud Kohnan (áp dụng cho cả Kho 9005, Store 3001 và Pop-up 1001). Tự nhận diện kho/tháng, lọc SKU benom và cập nhật tồn kho & diện tích.',
       descEn: 'Drop the 69-column InventoryPLU CSV (WH 9005, Store 3001, or Pop-up 1001). Auto-detects store/month, filters benom SKUs & updates stock/area.',
       fileHint: 'InventoryPLU_*.csv (tối đa 150 MB — tự động nén & stream)',
       allowed: canErp,

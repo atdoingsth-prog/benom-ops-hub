@@ -1,10 +1,18 @@
-import React, { lazy, Suspense, useEffect, useState } from 'react';
-import { AlertTriangle, Calculator, CheckCircle2, Download, Lock, ShieldCheck, SlidersHorizontal, Unlock, Users } from 'lucide-react';
+import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, Calculator, CheckCircle2, Download, Lock, Search, ShieldCheck, SlidersHorizontal, Unlock, Users, X } from 'lucide-react';
 import { apiDownload, apiGet, apiSend, AuthUser, canDo, fmtMonth, fmtVnd, NavIntent, normalizeRole } from '../api';
 import { useI18n } from '../i18n';
 import SubModuleLauncher, { SubModuleHeaderBar } from '../components/SubModuleLauncher';
 
 const AllowanceRatesPanel = lazy(() => import('../components/AllowanceRatesPanel'));
+
+function normSearch(s: string) {
+  return String(s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'd')
+    .toLowerCase();
+}
 
 interface Props {
   user: AuthUser;
@@ -39,6 +47,19 @@ export default function AllowanceView({ user, onToast, onNavigate, navIntent, on
   const [exporting, setExporting] = useState(false);
   const [locking, setLocking] = useState(false);
   const [showMissingBm01, setShowMissingBm01] = useState(false);
+  const [lineQuery, setLineQuery] = useState('');
+
+  const filteredLines = useMemo(() => {
+    const all: any[] = data?.lines || [];
+    const q = lineQuery.trim();
+    if (!q) return all;
+    const qNorm = normSearch(q);
+    return all.filter(l => {
+      const ktvNames = (l.ktvs || []).map((k: any) => `${k.code || ''} ${k.name || ''}`).join(' ');
+      const hay = `${l.invoice_no || ''} ${l.date || ''} ${l.customer_name || ''} ${l.bm01_doc_no || ''} ${l.barcode || ''} ${l.product_name || ''} ${ktvNames}`;
+      return normSearch(hay).includes(qNorm);
+    });
+  }, [data?.lines, lineQuery]);
 
   const setMonth = (m: string) => {
     setMonthState(m);
@@ -225,7 +246,12 @@ export default function AllowanceView({ user, onToast, onNavigate, navIntent, on
 
       {subTab === 'rates' && !isKtvScoped ? (
         <Suspense fallback={<div className="bg-white rounded-xl p-8 text-center text-xs text-[#6e5543] border border-[#E6DDD1]">{t('Đang tải bảng định mức...', 'Loading rate table...')}</div>}>
-          <AllowanceRatesPanel user={user} onToast={onToast} onNavigate={onNavigate} />
+          <AllowanceRatesPanel
+            user={user}
+            onToast={onToast}
+            onNavigate={onNavigate}
+            onRateUpdated={() => load(month, scope, true, { silent: true })}
+          />
         </Suspense>
       ) : loading || !data ? (
         <div className="p-8 text-center text-[#6e5543]">{t('Đang tính bảng phụ cấp...', 'Calculating allowance sheet...')}</div>
@@ -410,9 +436,29 @@ export default function AllowanceView({ user, onToast, onNavigate, navIntent, on
 
           {/* 7-Column Detail Table */}
           <div className="bg-white rounded-xl border border-[#E6DDD1] overflow-hidden">
-            <div className="px-4 py-3 bg-[#F8F4EC] border-b border-[#E6DDD1] flex flex-wrap items-center justify-between gap-2">
-              <span className="font-bold text-sm text-[#3B281A]">{t('Bảng Chi Tiết Theo Từng Sản Phẩm & Trạng Thái BM-01', 'Item-Level Allowance & BM-01 Verification')}</span>
-              <span className="text-[11px] text-[#6e5543]">{t('P_Distance chỉ cộng 1 lần/đơn • K_Floor = 1.2 khi đi thang bộ', 'P_Distance applied once per order • K_Floor = 1.2 for stairs')}</span>
+            <div className="px-4 py-3 bg-[#F8F4EC] border-b border-[#E6DDD1] flex flex-wrap items-center justify-between gap-2.5">
+              <div>
+                <span className="font-bold text-sm text-[#3B281A]">{t('Bảng Chi Tiết Theo Từng Sản Phẩm & Trạng Thái BM-01', 'Item-Level Allowance & BM-01 Verification')}</span>
+                <div className="text-[11px] text-[#6e5543]">{t('P_Distance chỉ cộng 1 lần/đơn • K_Floor = 1.2 khi đi thang bộ', 'P_Distance applied once per order • K_Floor = 1.2 for stairs')}</div>
+              </div>
+              <div className="relative min-w-[240px] flex-1 sm:flex-initial">
+                <Search className="w-3.5 h-3.5 text-[#6e5543] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  value={lineQuery}
+                  onChange={e => setLineQuery(e.target.value)}
+                  placeholder={t('Gõ Mã HĐ, KH, Barcode, SP, KTV để lọc ngay...', 'Type Invoice, Customer, Barcode, SKU, KTV...')}
+                  className="w-full pl-8 pr-7 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs outline-none focus:border-[#3B281A]"
+                />
+                {lineQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setLineQuery('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[#8E7C6D] hover:text-[#3B281A] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
@@ -431,9 +477,9 @@ export default function AllowanceView({ user, onToast, onNavigate, navIntent, on
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F0E9DF]">
-                  {data.lines.length === 0 ? (
-                    <tr><td colSpan={10} className="py-8 text-center text-[#6e5543]">{t('Không có đơn lắp đặt đủ điều kiện trong kỳ này.', 'No eligible installation orders in this period.')}</td></tr>
-                  ) : data.lines.map((l: any, idx: number) => (
+                  {filteredLines.length === 0 ? (
+                    <tr><td colSpan={10} className="py-8 text-center text-[#6e5543]">{t('Không có đơn lắp đặt khớp bộ lọc.', 'No matching installation orders.')}</td></tr>
+                  ) : filteredLines.map((l: any, idx: number) => (
                     <tr key={idx} className="hover:bg-[#FAF7F2]">
                       <td className="py-2.5 px-3 whitespace-nowrap">
                         <button

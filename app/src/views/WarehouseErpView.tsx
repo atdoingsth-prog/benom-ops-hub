@@ -207,7 +207,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
   if (!subTab) {
     return (
       <SubModuleLauncher
-        title={t('Kho vận & ERP', 'Warehouse & ERP')}
+        title={t('Kho vận & Cloud', 'Warehouse & Cloud')}
         subtitle={t(
           'Chọn phân hệ con để quản lý Kho 9005, Store 3001, Pop-up Store 1001, Aging Stock hoặc Kho Ngũ Kim.',
           'Select a workspace for DC 9005, Store 3001, Pop-up Store 1001, FIFO Aging Stock, or Spare Parts.'
@@ -221,7 +221,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
   return (
     <div className="space-y-4">
       <SubModuleHeaderBar
-        moduleLabel={t('Kho vận & ERP', 'Warehouse & ERP')}
+        moduleLabel={t('Kho vận & Cloud', 'Warehouse & Cloud')}
         currentLabel={whTiles.find(x => x.id === subTab)?.[lang === 'en' ? 'labelEn' : 'labelVi'] || subTab}
         onBack={() => setSubTab(null)}
         siblings={whTiles.map(x => ({ id: x.id, label: lang === 'en' ? x.labelEn : x.labelVi }))}
@@ -261,7 +261,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
             <div className="bg-white rounded-xl p-3.5 border border-[#E6DDD1]">
               <div className="text-[11px] text-[#6e5543] font-medium">{t('Giá Trị Vốn Tồn 9005', 'DC 9005 Inventory Value')}</div>
               <div className="text-xl font-bold text-[#3B281A] mt-1">{fmtVnd(wh9005Meta?.total_cost || 0)}</div>
-              <div className="text-[11px] text-[#6e5543]">{t('Theo ERP cuối kỳ', 'Per ERP closing stock')}</div>
+              <div className="text-[11px] text-[#6e5543]">{t('Theo Cloud cuối kỳ', 'Per Cloud closing stock')}</div>
             </div>
             <div className={`bg-white rounded-xl p-3.5 border ${(wh9005Meta?.utilization_pct || 0) > 100 ? 'border-[#9A2B26]' : 'border-[#E6DDD1]'}`}>
               <div className="text-[11px] text-[#6e5543] font-medium">{t('Diện Tích / Sức Chứa', 'Area / Capacity')}</div>
@@ -373,7 +373,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
             <div className="flex items-start gap-3">
               <FileSpreadsheet className="w-6 h-6 text-[#234E36] shrink-0 mt-0.5" />
               <div>
-                <h2 className="font-bold text-[#3B281A]">{t('Đối Soát 3 Chiều: Báo Cáo Excel Toàn Nhất (BD02) vs ERP Kho 9005', '3-Way Reconciliation: Toàn Nhất (BD02) Excel vs ERP WH 9005')}</h2>
+                <h2 className="font-bold text-[#3B281A]">{t('Đối Soát 3 Chiều: Báo Cáo Excel Toàn Nhất (BD02) vs Cloud Kho 9005', '3-Way Reconciliation: Toàn Nhất (BD02) Excel vs Cloud WH 9005')}</h2>
                 <p className="text-xs text-[#6e5543] mt-1">
                   {t(
                     'Tải lên file BÁO CÁO TỒN KHO CÔNG TY KOHNAN THÁNG ...xlsx từ Toàn Nhất. Tự động bóc tiền tố BD02- / M / R, ghép cặp 2 kiện Stillie (Mặt+Chân & Ngăn lưu trữ/CHÂN), quy đổi nguyên thùng CBM Raima (×2 pcs) và xuất Biên bản Excel ký trong hạn 2 ngày làm việc.',
@@ -402,7 +402,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
             <div className="bg-white rounded-xl border border-[#E6DDD1] overflow-hidden">
               <div className="p-4 bg-[#F8F4EC] border-b border-[#E6DDD1] flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-3 text-xs">
-                  <span>Sheet: <strong>{recData.sheet_used}</strong> (ERP {recData.erp_month})</span>
+                  <span>Sheet: <strong>{recData.sheet_used}</strong> (Cloud {recData.erp_month})</span>
                   <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-[#234E36] font-bold">{t('Khớp:', 'Matched:')} {recData.matched} SKU</span>
                   <span className="px-2.5 py-1 rounded-full bg-red-50 text-[#9A2B26] font-bold">{t('Lệch:', 'Mismatch:')} {recData.mismatched} SKU</span>
                 </div>
@@ -428,7 +428,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
                     <tr className="bg-[#FAF7F2] border-b border-[#E6DDD1] text-[#6e5543]">
                       <th className="py-2.5 px-3">{t('Barcode (Đã chuẩn hóa)', 'Barcode (Normalized)')}</th>
                       <th className="py-2.5 px-3">{t('Tên sản phẩm & Quy cách quy đổi', 'Product Name & Packing Rule')}</th>
-                      <th className="py-2.5 px-3 text-right">ERP 9005 (pcs)</th>
+                      <th className="py-2.5 px-3 text-right">Cloud 9005 (pcs)</th>
                       <th className="py-2.5 px-3 text-right">{t('Thùng/Kiện TN (CBM)', 'TN Cartons (CBM)')}</th>
                       <th className="py-2.5 px-3 text-right">{t('TN Tốt (pcs)', 'TN Good (pcs)')}</th>
                       <th className="py-2.5 px-3 text-right">{t('TN Hư (R)', 'TN Damaged (R)')}</th>

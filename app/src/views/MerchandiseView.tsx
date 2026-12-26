@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import {
-  ArrowUpRight, BookOpen, Building2, Calendar, Layers, PackagePlus,
-  ShieldCheck, ShoppingBag, Sparkles, Tag, Wallet, Warehouse,
+  ArrowUpRight, BookOpen, Building2, Calendar, Factory, Layers, PackagePlus,
+  ShieldCheck, ShoppingBag, Sparkles, Store, Tag, Wallet, Warehouse,
 } from 'lucide-react';
 import { AuthUser, canDo, NavIntent, PrintDoc } from '../api';
 import { useI18n } from '../i18n';
@@ -13,6 +13,7 @@ const ProductPortfolioPanel = lazy(() => import('../components/ProductPortfolioP
 const PurchaseOrderPanel = lazy(() => import('../components/PurchaseOrderPanel'));
 const PurchaseOrdersPanel = lazy(() => import('../components/PurchaseOrdersPanel'));
 const PoDeliveryCalendarPanel = lazy(() => import('../components/PoDeliveryCalendarPanel'));
+const PoCatalogMasterPanel = lazy(() => import('../components/PoCatalogMasterPanel'));
 const SupplierDirectoryPanel = lazy(() => import('../components/SupplierDirectoryPanel'));
 const SupplierOrderModal = lazy(() => import('../components/SupplierOrderModal'));
 const ApContractsPanel = lazy(() => import('../components/ApContractsPanel'));
@@ -29,7 +30,7 @@ interface Props {
 }
 
 type TopMerchMode = 'portfolio' | 'hub' | 'po' | 'suppliers' | 'clearance' | 'npd';
-type PoInnerTab = 'list' | 'calendar' | 'planning' | 'ap';
+type PoInnerTab = 'list' | 'calendar' | 'ap' | 'trading_master' | 'factory_master' | 'planning';
 type SupplierInnerTab = 'directory' | 'contracts';
 
 function getDefaultSeason(): PurchaseSeason {
@@ -150,7 +151,7 @@ export default function MerchandiseView({
         className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-[#3B281A] text-xs font-semibold hover:bg-[#FAF7F2] inline-flex items-center gap-1 cursor-pointer"
       >
         <Warehouse className="w-3.5 h-3.5 text-[#224B85]" />
-        {t('Warehouse & ERP', 'Warehouse & ERP')}
+        {t('Warehouse & Cloud', 'Warehouse & Cloud')}
         <ArrowUpRight className="w-3 h-3 opacity-60" />
       </button>
       <button
@@ -197,10 +198,12 @@ export default function MerchandiseView({
   // ── 2. Merchandise -> PO (List | Delivery Calendar | Safety Stock | Supplier AP) ──
   if (mode === 'po') {
     const allPoSubTabs: Array<{ id: PoInnerTab; label: string; icon: any; visible: boolean }> = [
-      { id: 'list', label: t('Danh sách PO', 'PO List'), icon: ShoppingBag, visible: canDo(user, 'merchandise.orders', 'view') },
-      { id: 'calendar', label: t('Lịch Giao Hàng PO', 'Delivery Calendar'), icon: Calendar, visible: canDo(user, 'merchandise.orders', 'view') },
-      { id: 'planning', label: t('Tồn An Toàn (Safety Stock)', 'Safety Stock'), icon: PackagePlus, visible: canDo(user, 'merchandise.planning', 'view') },
-      { id: 'ap', label: t('Công nợ NCC (Supplier AP)', 'Supplier AP'), icon: Wallet, visible: canDo(user, 'merchandise.ap', 'view') },
+      { id: 'list', label: t('PO Tracking & Template', 'PO Tracking & Template'), icon: ShoppingBag, visible: canDo(user, 'merchandise.orders', 'view') },
+      { id: 'calendar', label: t('Delivery Calendar', 'Delivery Calendar'), icon: Calendar, visible: canDo(user, 'merchandise.orders', 'view') },
+      { id: 'ap', label: t('Payment (Tracking & Terms)', 'Payment (Tracking & Terms)'), icon: Wallet, visible: canDo(user, 'merchandise.ap', 'view') },
+      { id: 'trading_master', label: t('Trading Master (Traffic)', 'Trading Master'), icon: Store, visible: canDo(user, 'merchandise.orders', 'view') },
+      { id: 'factory_master', label: t('Factory Master (Mfg)', 'Factory Master'), icon: Factory, visible: canDo(user, 'merchandise.orders', 'view') },
+      { id: 'planning', label: t('Safety Stock', 'Safety Stock'), icon: PackagePlus, visible: canDo(user, 'merchandise.planning', 'view') },
     ];
     const poSubTabs = allPoSubTabs.filter(x => x.visible);
 
@@ -290,6 +293,22 @@ export default function MerchandiseView({
         {poTab === 'ap' && (
           <Suspense fallback={<div className="p-8 text-center text-xs text-[#6e5543] bg-white rounded-xl border border-[#E6DDD1]">{t('Đang tải Công nợ NCC (Supplier AP)...', 'Loading Supplier AP...')}</div>}>
             <ApContractsPanel user={user} onToast={onToast} mode="ap" />
+          </Suspense>
+        )}
+
+        {(poTab === 'trading_master' || poTab === 'factory_master') && (
+          <Suspense fallback={<div className="p-8 text-center text-xs text-[#6e5543] bg-white rounded-xl border border-[#E6DDD1]">{t('Đang tải danh mục Master...', 'Loading Master Catalog...')}</div>}>
+            <PoCatalogMasterPanel
+              catalogType={poTab === 'factory_master' ? 'FACTORY' : 'TRADING'}
+              canCreatePo={canDo(user, 'merchandise', 'create')}
+              canEditMaster={canDo(user, 'master', 'update') || canDo(user, 'merchandise', 'update') || canDo(user, 'merchandise.orders', 'update')}
+              onCreatePo={(prefill) => {
+                setPendingPoPrefill(prefill);
+                setPoTab('list');
+              }}
+              onNavigate={onNavigate}
+              onToast={onToast}
+            />
           </Suspense>
         )}
 

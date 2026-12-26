@@ -110,14 +110,14 @@ export default function Store3001WarehousePanel({
         <div className="bg-white rounded-xl p-3.5 border border-[#E6DDD1]">
           <div className="text-[11px] text-[#6e5543] font-medium">{t('Giá Trị Vốn Tồn 3001', 'Store 3001 Inventory Value')}</div>
           <div className="text-xl font-bold text-[#3B281A] mt-1">{fmtVnd(wh3001.total_cost)}</div>
-          <div className="text-[11px] text-[#6e5543]">{t('Theo ERP cuối kỳ', 'Per ERP closing stock')}</div>
+          <div className="text-[11px] text-[#6e5543]">{t('Theo Cloud cuối kỳ', 'Per Cloud closing stock')}</div>
         </div>
         <div className={`bg-white rounded-xl p-3.5 border ${negativeStock.length > 0 ? 'border-[#9A2B26]' : 'border-[#E6DDD1]'}`}>
-          <div className="text-[11px] text-[#6e5543] font-medium">{t('Mã Tồn Âm ERP', 'Negative ERP Stock')}</div>
+          <div className="text-[11px] text-[#6e5543] font-medium">{t('Mã Tồn Âm Cloud', 'Negative Cloud Stock')}</div>
           <div className={`text-xl font-bold mt-1 ${negativeStock.length > 0 ? 'text-[#9A2B26]' : 'text-[#234E36]'}`}>
             {negativeStock.length} SKU
           </div>
-          <div className="text-[11px] text-[#6e5543]">{t('Cần kiểm kê điều chỉnh', 'Needs ERP adjustment')}</div>
+          <div className="text-[11px] text-[#6e5543]">{t('Cần kiểm kê điều chỉnh', 'Needs Cloud adjustment')}</div>
         </div>
         <div className="bg-white rounded-xl p-3.5 border border-[#E6DDD1] flex flex-col justify-between">
           <div>
@@ -232,7 +232,7 @@ export default function Store3001WarehousePanel({
                   </button>
                 )}
                 <span className="text-[11px] px-2 py-0.5 rounded-full bg-red-50 text-[#9A2B26] font-semibold">
-                  {t('Cần điều chỉnh ERP', 'Needs ERP Adj')}
+                  {t('Cần điều chỉnh Cloud', 'Needs Cloud Adj')}
                 </span>
               </div>
             </div>

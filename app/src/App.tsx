@@ -54,7 +54,7 @@ const MODULE_META: Record<string, { labelVi: string; labelEn: string; dept: stri
   sales: { labelVi: 'Sales & Insight', labelEn: 'Sales & Insight', dept: 'home', permKey: 'sales' },
   orders: { labelVi: 'Điều phối', labelEn: 'Dispatch', dept: 'dept_ops', permKey: 'orders' },
   quote: { labelVi: 'Báo giá Ship & Lắp đặt', labelEn: 'Shipping & Install Quote', dept: 'dept_ops', permKey: 'quote' },
-  warehouse: { labelVi: 'Kho vận & ERP', labelEn: 'Warehouse & ERP', dept: 'dept_ops', permKey: 'warehouse' },
+  warehouse: { labelVi: 'Kho vận & Cloud', labelEn: 'Warehouse & Cloud', dept: 'dept_ops', permKey: 'warehouse' },
   delivery3pl: { labelVi: 'Báo cáo 3PL (POS)', labelEn: '3PL Report (POS)', dept: 'dept_ops', permKey: 'delivery3pl' },
   allowance: { labelVi: 'Phụ cấp KTV', labelEn: 'Tech Allowance', dept: 'dept_ops', permKey: 'allowance' },
   merchandise: { labelVi: 'Đặt hàng & NCC (PO)', labelEn: 'Merchandise & PO', dept: 'dept_product', permKey: 'merchandise' },
@@ -252,8 +252,8 @@ export default function App() {
     if (canDo(user, 'warehouse', 'view')) {
       list.push({
         id: 'warehouse',
-        labelVi: 'Kho vận & ERP',
-        labelEn: 'Warehouse & ERP',
+        labelVi: 'Kho vận & Cloud',
+        labelEn: 'Warehouse & Cloud',
         descVi: 'Kho 9005 (DC), Store 3001, Aging Stock & Kho Ngũ Kim',
         descEn: 'WH 9005 (DC), Store 3001, FIFO Aging & Spare Parts',
         icon: Warehouse,

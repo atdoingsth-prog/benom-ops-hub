@@ -253,7 +253,7 @@ export default function ProductMasterFormModal({ mode, initialProduct, dropdowns
                 </select>
               </div>
               <div>
-                <label className="font-semibold text-[#6e5543]">Item Type (ERP)</label>
+                <label className="font-semibold text-[#6e5543]">Item Type (Cloud)</label>
                 <select value={form.item_type || 'PRODUCT'} onChange={e => setField('item_type', e.target.value)} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg bg-white">
                   <option value="PRODUCT">PRODUCT</option>
                   <option value="SERVICE_FEE">SERVICE_FEE</option>

@@ -190,34 +190,68 @@ export default function SalesPerformanceChart({
   const hasMoneyAxis = activeMetricKeys.some(k => metricMeta[k].axis === 'money');
   const hasSecondaryAxis = activeMetricKeys.some(k => metricMeta[k].axis === 'secondary');
 
-  // Slice top 10 + Other for readable category/family charts
-  const rawDimRows: BreakdownRow[] = useMemo(() => {
+  const rawDimRows = useMemo(() => {
     const src = breakdowns?.[dimension] || [];
-    if (src.length <= 10) return src;
-    const top = src.slice(0, 9);
-    const rest = src.slice(9);
-    const other: BreakdownRow = {
-      key: '__OTHER__',
-      name: t(`Khác (${rest.length})`, `Other (${rest.length})`),
-      qty: rest.reduce((s, r) => s + r.qty, 0),
-      prev_qty: rest.reduce((s, r) => s + r.prev_qty, 0),
-      rev: rest.reduce((s, r) => s + r.rev, 0),
-      prev_rev: rest.reduce((s, r) => s + r.prev_rev, 0),
-      cost: rest.reduce((s, r) => s + r.cost, 0),
-      prev_cost: rest.reduce((s, r) => s + r.prev_cost, 0),
-      profit: rest.reduce((s, r) => s + r.profit, 0),
-      prev_profit: rest.reduce((s, r) => s + r.prev_profit, 0),
-      avg_price: 0,
-      prev_avg_price: 0,
-      margin_pct: 0,
-      prev_margin_pct: 0,
-    };
-    other.avg_price = other.qty > 0 ? Math.round(other.rev / other.qty) : 0;
-    other.prev_avg_price = other.prev_qty > 0 ? Math.round(other.prev_rev / other.prev_qty) : 0;
-    other.margin_pct = other.rev > 0 ? Number(((other.profit / other.rev) * 100).toFixed(1)) : 0;
-    other.prev_margin_pct = other.prev_rev > 0 ? Number(((other.prev_profit / other.prev_rev) * 100).toFixed(1)) : 0;
-    return [...top, other];
+    let rows: BreakdownRow[];
+    if (src.length <= 10) {
+      rows = src;
+    } else {
+      const top = src.slice(0, 9);
+      const rest = src.slice(9);
+      const other: BreakdownRow = {
+        key: '__OTHER__',
+        name: t(`Khác (${rest.length})`, `Other (${rest.length})`),
+        qty: rest.reduce((s, r) => s + r.qty, 0),
+        prev_qty: rest.reduce((s, r) => s + r.prev_qty, 0),
+        rev: rest.reduce((s, r) => s + r.rev, 0),
+        prev_rev: rest.reduce((s, r) => s + r.prev_rev, 0),
+        cost: rest.reduce((s, r) => s + r.cost, 0),
+        prev_cost: rest.reduce((s, r) => s + r.prev_cost, 0),
+        profit: rest.reduce((s, r) => s + r.profit, 0),
+        prev_profit: rest.reduce((s, r) => s + r.prev_profit, 0),
+        avg_price: 0,
+        prev_avg_price: 0,
+        margin_pct: 0,
+        prev_margin_pct: 0,
+      };
+      other.avg_price = other.qty > 0 ? Math.round(other.rev / other.qty) : 0;
+      other.prev_avg_price = other.prev_qty > 0 ? Math.round(other.prev_rev / other.prev_qty) : 0;
+      other.margin_pct = other.rev > 0 ? Number(((other.profit / other.rev) * 100).toFixed(1)) : 0;
+      other.prev_margin_pct = other.prev_rev > 0 ? Number(((other.prev_profit / other.prev_rev) * 100).toFixed(1)) : 0;
+      rows = [...top, other];
+    }
+
+    // Precompute stacked bar segments so Cost + Profit sit inside the Revenue column (Rev = Cost + Profit)
+    return rows.map(r => {
+      const rev = Math.max(0, Number(r.rev) || 0);
+      const cost = Math.max(0, Number(r.cost) || 0);
+      const profit = Number(r.profit) || 0;
+      const prevRev = Math.max(0, Number(r.prev_rev) || 0);
+      const prevCost = Math.max(0, Number(r.prev_cost) || 0);
+      const prevProfit = Number(r.prev_profit) || 0;
+
+      const costSharePct = rev > 0 ? Number(((cost / rev) * 100).toFixed(1)) : 0;
+      const prevCostSharePct = prevRev > 0 ? Number(((prevCost / prevRev) * 100).toFixed(1)) : 0;
+
+      return {
+        ...r,
+        stack_cost: cost,
+        stack_prev_cost: prevCost,
+        stack_profit: Math.max(0, profit),
+        stack_prev_profit: Math.max(0, prevProfit),
+        stack_rev_rem: Math.max(0, rev - cost),
+        stack_prev_rev_rem: Math.max(0, prevRev - prevCost),
+        stack_cost_rem: Math.max(0, rev - Math.max(0, profit)),
+        stack_prev_cost_rem: Math.max(0, prevRev - Math.max(0, prevProfit)),
+        cost_share_pct: costSharePct,
+        prev_cost_share_pct: prevCostSharePct,
+      };
+    });
   }, [breakdowns, dimension, t]);
+
+  // Stacked Revenue mode whenever >= 2 of (rev, cost, profit) are checked
+  const isStackedRev = (selectedMetrics.rev && (selectedMetrics.cost || selectedMetrics.profit))
+    || (selectedMetrics.cost && selectedMetrics.profit);
 
   const showPie = isNoCompare || !comparePeriod;
 
@@ -496,17 +530,47 @@ export default function SalesPerformanceChart({
               <Tooltip
                 content={({ active, payload }) => {
                   if (!active || !payload?.length) return null;
-                  const r: BreakdownRow = payload[0].payload;
+                  const r: any = payload[0].payload;
+                  const showBreakdown = selectedMetrics.rev || selectedMetrics.cost || selectedMetrics.profit;
                   return (
-                    <div className="bg-white border border-[#D6BCA5] rounded-xl px-3 py-2 shadow-lg text-xs space-y-1">
-                      <div className="font-bold text-[#3B281A]">{r.name}</div>
-                      {activeMetricKeys.map(mk => {
+                    <div className="bg-white border border-[#D6BCA5] rounded-xl px-3 py-2.5 shadow-lg text-xs space-y-1.5 min-w-[240px]">
+                      <div className="font-bold text-[#3B281A] border-b border-[#EFE7DC] pb-1">{r.name}</div>
+                      {showBreakdown && (
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-3">
+                            <span style={{ color: metricMeta.rev.color }} className="font-bold">{t('Doanh thu (100%):', 'Revenue (100%):')}</span>
+                            <span className="font-mono tabular-nums">
+                              <strong>{fmtVnd(Math.round(r.rev || 0))}</strong>
+                              <span className="text-[#8C7A6B] ml-1.5">({t('trước:', 'prev:')} {fmtCompactVnd(r.prev_rev || 0)})</span>
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-3 pl-2 border-l-2 border-[#B57335]">
+                            <span style={{ color: metricMeta.cost.color }} className="font-semibold">
+                              {t('Chi phí vốn', 'COGS')} ({r.cost_share_pct}%):
+                            </span>
+                            <span className="font-mono tabular-nums">
+                              <strong>{fmtVnd(Math.round(r.cost || 0))}</strong>
+                              <span className="text-[#8C7A6B] ml-1.5">({r.prev_cost_share_pct}%)</span>
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-3 pl-2 border-l-2 border-[#234E36]">
+                            <span style={{ color: metricMeta.profit.color }} className="font-semibold">
+                              {t('Lợi nhuận', 'Profit')} ({Number(r.margin_pct || 0).toFixed(1)}%):
+                            </span>
+                            <span className={`font-mono tabular-nums ${Number(r.profit) < 0 ? 'text-red-600' : ''}`}>
+                              <strong>{fmtVnd(Math.round(r.profit || 0))}</strong>
+                              <span className="text-[#8C7A6B] ml-1.5">({Number(r.prev_margin_pct || 0).toFixed(1)}%)</span>
+                            </span>
+                          </div>
+                        </div>
+                      )}
+                      {activeMetricKeys.filter(mk => metricMeta[mk].axis === 'secondary').map(mk => {
                         const m = metricMeta[mk];
                         const curV = Number(r[mk]) || 0;
-                        const prevKey = `prev_${mk}` as keyof BreakdownRow;
+                        const prevKey = `prev_${mk}`;
                         const prevV = Number(r[prevKey]) || 0;
                         return (
-                          <div key={mk} className="flex items-center justify-between gap-3">
+                          <div key={mk} className="flex items-center justify-between gap-3 pt-0.5 border-t border-[#F4EFE8]">
                             <span style={{ color: m.color }} className="font-semibold">{m.label}:</span>
                             <span className="font-mono tabular-nums">
                               <strong>{m.fmt(curV)}</strong>
@@ -520,23 +584,51 @@ export default function SalesPerformanceChart({
                 }}
               />
               <Legend wrapperStyle={{ fontSize: 11 }} />
-              {selectedMetrics.rev && (
-                <Bar yAxisId="money" dataKey="prev_rev" name={`${t('DT', 'Rev')} (${comparePeriod})`} fill={metricMeta.rev.prevColor} radius={[3, 3, 0, 0]} maxBarSize={22} />
+              {/* Mode A: Stacked Revenue Column (COGS + Profit inside Revenue for both Compare & Active period) */}
+              {isStackedRev && (selectedMetrics.cost || !selectedMetrics.profit) && (
+                <Bar yAxisId="money" stackId="prev" dataKey="stack_prev_cost" name={`${t('Chi phí vốn', 'COGS')} (${comparePeriod})`} fill={metricMeta.cost.prevColor} maxBarSize={28} />
               )}
-              {selectedMetrics.rev && (
-                <Bar yAxisId="money" dataKey="rev" name={`${t('DT', 'Rev')} (${activePeriod})`} fill={metricMeta.rev.color} radius={[3, 3, 0, 0]} maxBarSize={22} />
+              {isStackedRev && !selectedMetrics.cost && selectedMetrics.profit && (
+                <Bar yAxisId="money" stackId="prev" dataKey="stack_prev_cost_rem" name={`${t('Vốn trong DT', 'COGS in Rev')} (${comparePeriod})`} fill={metricMeta.rev.prevColor} maxBarSize={28} />
               )}
-              {selectedMetrics.cost && (
-                <Bar yAxisId="money" dataKey="prev_cost" name={`${t('Chi phí', 'COGS')} (${comparePeriod})`} fill={metricMeta.cost.prevColor} radius={[3, 3, 0, 0]} maxBarSize={22} />
+              {isStackedRev && selectedMetrics.profit && (
+                <Bar yAxisId="money" stackId="prev" dataKey="stack_prev_profit" name={`${t('Lợi nhuận', 'Profit')} (${comparePeriod})`} fill={metricMeta.profit.prevColor} radius={[3, 3, 0, 0]} maxBarSize={28} />
               )}
-              {selectedMetrics.cost && (
-                <Bar yAxisId="money" dataKey="cost" name={`${t('Chi phí', 'COGS')} (${activePeriod})`} fill={metricMeta.cost.color} radius={[3, 3, 0, 0]} maxBarSize={22} />
+              {isStackedRev && !selectedMetrics.profit && selectedMetrics.cost && (
+                <Bar yAxisId="money" stackId="prev" dataKey="stack_prev_rev_rem" name={`${t('Phần LN trong DT', 'Profit in Rev')} (${comparePeriod})`} fill={metricMeta.rev.prevColor} radius={[3, 3, 0, 0]} maxBarSize={28} />
               )}
-              {selectedMetrics.profit && (
-                <Bar yAxisId="money" dataKey="prev_profit" name={`${t('LN', 'Profit')} (${comparePeriod})`} fill={metricMeta.profit.prevColor} radius={[3, 3, 0, 0]} maxBarSize={22} />
+
+              {isStackedRev && (selectedMetrics.cost || !selectedMetrics.profit) && (
+                <Bar yAxisId="money" stackId="cur" dataKey="stack_cost" name={`${t('Chi phí vốn', 'COGS')} (${activePeriod})`} fill={metricMeta.cost.color} maxBarSize={28} />
               )}
-              {selectedMetrics.profit && (
-                <Bar yAxisId="money" dataKey="profit" name={`${t('LN', 'Profit')} (${activePeriod})`} fill={metricMeta.profit.color} radius={[3, 3, 0, 0]} maxBarSize={22} />
+              {isStackedRev && !selectedMetrics.cost && selectedMetrics.profit && (
+                <Bar yAxisId="money" stackId="cur" dataKey="stack_cost_rem" name={`${t('Vốn trong DT', 'COGS in Rev')} (${activePeriod})`} fill={metricMeta.rev.color} maxBarSize={28} />
+              )}
+              {isStackedRev && selectedMetrics.profit && (
+                <Bar yAxisId="money" stackId="cur" dataKey="stack_profit" name={`${t('Lợi nhuận', 'Profit')} (${activePeriod})`} fill={metricMeta.profit.color} radius={[3, 3, 0, 0]} maxBarSize={28} />
+              )}
+              {isStackedRev && !selectedMetrics.profit && selectedMetrics.cost && (
+                <Bar yAxisId="money" stackId="cur" dataKey="stack_rev_rem" name={`${t('Phần LN trong DT', 'Profit in Rev')} (${activePeriod})`} fill={metricMeta.rev.color} radius={[3, 3, 0, 0]} maxBarSize={28} />
+              )}
+
+              {/* Mode B: Single unstacked money metric when only 1 of (rev, cost, profit) is checked */}
+              {!isStackedRev && selectedMetrics.rev && (
+                <Bar yAxisId="money" dataKey="prev_rev" name={`${t('DT', 'Rev')} (${comparePeriod})`} fill={metricMeta.rev.prevColor} radius={[3, 3, 0, 0]} maxBarSize={26} />
+              )}
+              {!isStackedRev && selectedMetrics.rev && (
+                <Bar yAxisId="money" dataKey="rev" name={`${t('DT', 'Rev')} (${activePeriod})`} fill={metricMeta.rev.color} radius={[3, 3, 0, 0]} maxBarSize={26} />
+              )}
+              {!isStackedRev && selectedMetrics.cost && (
+                <Bar yAxisId="money" dataKey="prev_cost" name={`${t('Chi phí', 'COGS')} (${comparePeriod})`} fill={metricMeta.cost.prevColor} radius={[3, 3, 0, 0]} maxBarSize={26} />
+              )}
+              {!isStackedRev && selectedMetrics.cost && (
+                <Bar yAxisId="money" dataKey="cost" name={`${t('Chi phí', 'COGS')} (${activePeriod})`} fill={metricMeta.cost.color} radius={[3, 3, 0, 0]} maxBarSize={26} />
+              )}
+              {!isStackedRev && selectedMetrics.profit && (
+                <Bar yAxisId="money" dataKey="prev_profit" name={`${t('LN', 'Profit')} (${comparePeriod})`} fill={metricMeta.profit.prevColor} radius={[3, 3, 0, 0]} maxBarSize={26} />
+              )}
+              {!isStackedRev && selectedMetrics.profit && (
+                <Bar yAxisId="money" dataKey="profit" name={`${t('LN', 'Profit')} (${activePeriod})`} fill={metricMeta.profit.color} radius={[3, 3, 0, 0]} maxBarSize={26} />
               )}
               {selectedMetrics.qty && (
                 <Line yAxisId="secondary" type="monotone" dataKey="prev_qty" name={`${t('SL', 'Qty')} (${comparePeriod})`} stroke={metricMeta.qty.prevColor} strokeDasharray="4 4" strokeWidth={2} dot={{ r: 2.5 }} />

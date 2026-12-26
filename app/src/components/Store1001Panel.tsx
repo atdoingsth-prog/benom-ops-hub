@@ -184,8 +184,8 @@ export default function Store1001Panel({ user, onToast }: Props) {
           <div>
             <strong>{t('Pop-up Store 1001 — Aeon Mall Bình Tân', 'Pop-up Store 1001 — Aeon Mall Binh Tan')}</strong>{' '}
             {t(
-              '(Chưa tách mã trên ERP Kohnan): Tồn kho thực tế theo dõi qua file Pivot Scan CSV · Doanh thu tách tự động theo máy POS 20 (NV: BÙI PHẠM THANH XUÂN).',
-              '(Pending Kohnan ERP separation): Stock tracked via Pivot Scan CSV · Revenue isolated automatically via POS Terminal 20 (Staff: BUI PHAM THANH XUAN).'
+              '(Chưa tách mã trên Cloud Kohnan): Tồn kho thực tế theo dõi qua file Pivot Scan CSV · Doanh thu tách tự động theo máy POS 20 (NV: BÙI PHẠM THANH XUÂN).',
+              '(Pending Kohnan Cloud separation): Stock tracked via Pivot Scan CSV · Revenue isolated automatically via POS Terminal 20 (Staff: BUI PHAM THANH XUAN).'
             )}
           </div>
         </div>
@@ -215,7 +215,7 @@ export default function Store1001Panel({ user, onToast }: Props) {
         <div className="bg-white rounded-xl p-3.5 border border-[#E6DDD1]">
           <div className="text-[11px] text-[#6e5543] font-medium">{t('Giá Trị Vốn 1001', 'Est. Cost Value 1001')}</div>
           <div className="text-xl font-bold text-[#3B281A] mt-1">{fmtVnd(s.total_cost_val)}</div>
-          <div className="text-[11px] text-[#6e5543]">{t('Ước theo vốn ERP 3001', 'Est. from ERP 3001 cost')}</div>
+          <div className="text-[11px] text-[#6e5543]">{t('Ước theo vốn Cloud 3001', 'Est. from Cloud 3001 cost')}</div>
         </div>
         <div className="bg-white rounded-xl p-3.5 border border-blue-200">
           <div className="text-[11px] text-[#224B85] font-medium flex items-center gap-1">
@@ -225,7 +225,7 @@ export default function Store1001Panel({ user, onToast }: Props) {
           <div className="text-[11px] text-[#6e5543]">{fmtNum(s.pos_slips)} bill • {fmtNum(s.pos_items)} {t('sp', 'pcs')}</div>
         </div>
         <div className={`bg-white rounded-xl p-3.5 border ${mismatchTotal > 0 ? 'border-[#9A2B26]' : 'border-[#E6DDD1]'}`}>
-          <div className="text-[11px] text-[#6e5543] font-medium">{t('Lệch / Vượt ERP 3001', 'ERP 3001 Discrepancy')}</div>
+          <div className="text-[11px] text-[#6e5543] font-medium">{t('Lệch / Vượt Cloud 3001', 'Cloud 3001 Discrepancy')}</div>
           <div className={`text-xl font-bold mt-1 ${mismatchTotal > 0 ? 'text-[#9A2B26]' : 'text-[#234E36]'}`}>
             {mismatchTotal} SKU
           </div>
@@ -281,7 +281,7 @@ export default function Store1001Panel({ user, onToast }: Props) {
         </div>
       </div>
 
-      {/* TAB 1: STOCK & ERP 3001 RECONCILIATION */}
+      {/* TAB 1: STOCK & Cloud 3001 RECONCILIATION */}
       {subMode === 'stock' && (
         <div className="bg-white rounded-xl border border-[#E6DDD1] overflow-hidden">
           <div className="p-3.5 bg-[#FAF7F2] border-b border-[#E6DDD1] flex flex-wrap items-center justify-between gap-2">
@@ -312,8 +312,8 @@ export default function Store1001Panel({ user, onToast }: Props) {
                 className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs font-semibold text-[#3B281A]"
               >
                 <option value="ALL">{t('Mọi trạng thái', 'All Statuses')}</option>
-                <option value="over_erp">{t(`Vượt ERP 3001 (${s.over_erp_count || 0})`, `Over ERP 3001 (${s.over_erp_count || 0})`)}</option>
-                <option value="missing_erp">{t(`Chưa có ERP 3001 (${s.missing_in_erp_count || 0})`, `Missing in ERP (${s.missing_in_erp_count || 0})`)}</option>
+                <option value="over_erp">{t(`Vượt Cloud 3001 (${s.over_erp_count || 0})`, `Over Cloud 3001 (${s.over_erp_count || 0})`)}</option>
+                <option value="missing_erp">{t(`Chưa có Cloud 3001 (${s.missing_in_erp_count || 0})`, `Missing in Cloud (${s.missing_in_erp_count || 0})`)}</option>
                 <option value="ok">{t('Hợp lệ / Khớp', 'OK / Reconciled')}</option>
               </select>
             </div>
@@ -358,7 +358,7 @@ export default function Store1001Panel({ user, onToast }: Props) {
                   <th className="py-2.5 px-3">Barcode</th>
                   <th className="py-2.5 px-3">{t('Sản phẩm & NCC', 'Product & Supplier')}</th>
                   <th className="py-2.5 px-3 text-right">{t('Tồn Scan 1001', '1001 Scan Qty')}</th>
-                  <th className="py-2.5 px-3 text-right">{t(`ERP 3001 (${fmtMonth(s.erp3001_latest_month)})`, `ERP 3001 (${fmtMonth(s.erp3001_latest_month)})`)}</th>
+                  <th className="py-2.5 px-3 text-right">{t(`Cloud 3001 (${fmtMonth(s.erp3001_latest_month)})`, `Cloud 3001 (${fmtMonth(s.erp3001_latest_month)})`)}</th>
                   <th className="py-2.5 px-3 text-right">{t('Ước thực tại 3001', 'Est. Parkson 3001')}</th>
                   <th className="py-2.5 px-3 text-right">{t('Đơn giá vốn', 'Unit Cost')}</th>
                   <th className="py-2.5 px-3 text-right">{t('Giá trị vốn 1001', '1001 Cost Val')}</th>
@@ -396,11 +396,11 @@ export default function Store1001Panel({ user, onToast }: Props) {
                       <td className="py-2 px-3 text-center whitespace-nowrap">
                         {it.recon_status === 'over_erp' ? (
                           <span className="px-2 py-0.5 rounded-full bg-red-50 text-[#9A2B26] border border-red-200 text-[10px] font-bold inline-flex items-center gap-0.5">
-                            <AlertTriangle className="w-2.5 h-2.5" /> {t('Vượt ERP', 'Over ERP')}
+                            <AlertTriangle className="w-2.5 h-2.5" /> {t('Vượt Cloud', 'Over Cloud')}
                           </span>
                         ) : it.recon_status === 'missing_erp' ? (
                           <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-900 border border-amber-200 text-[10px] font-bold">
-                            {t('Thiếu ERP', 'No ERP')}
+                            {t('Thiếu Cloud', 'No Cloud')}
                           </span>
                         ) : (
                           <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-[#234E36] text-[10px] font-bold inline-flex items-center gap-0.5">
@@ -581,12 +581,12 @@ export default function Store1001Panel({ user, onToast }: Props) {
           <div className="bg-white rounded-xl p-5 border border-[#E6DDD1] space-y-3">
             <h3 className="text-sm font-extrabold text-[#3B281A] flex items-center gap-2">
               <Lightbulb className="w-4 h-4 text-amber-700" />
-              {t('1. Cơ chế Tách Số Liệu Ảo (Không chờ ERP Kohnan)', '1. Virtual Separation Model (Before ERP Split)')}
+              {t('1. Cơ chế Tách Số Liệu Ảo (Không chờ Cloud Kohnan)', '1. Virtual Separation Model (Before Cloud Split)')}
             </h3>
             <ul className="space-y-2 text-[#563C28] list-disc pl-5 leading-relaxed">
               <li><b>{t('Doanh thu 1001:', 'Revenue 1001:')}</b> {t('Mỗi khi nạp Journal Transaction CSV trên Dashboard, hệ thống tự động lọc mọi hóa đơn có POS Terminal = 20 (hoặc nhân viên BÙI PHẠM THANH XUÂN) để tính doanh thu riêng cho Aeon Mall Bình Tân.', 'Every Journal Transaction CSV upload auto-isolates POS Terminal 20 (BUI PHAM THANH XUAN) receipts for Aeon Mall Binh Tan.')}</li>
               <li><b>{t('Tồn kho 1001:', 'Stock 1001:')}</b> {t('Dùng trực tiếp file Pivot Scan CSV (Barcode, Tên SP, Sum of Số lượng) làm mốc tồn thực tế của Store 1001 — nạp lại bất cứ lúc nào sau kiểm kê.', 'Directly uses the Pivot Scan CSV as Store 1001 baseline stock — re-import anytime after a cycle count.')}</li>
-              <li><b>{t('Bù trừ tồn 3001 (Parkson LTT):', 'Net Parkson 3001 Stock:')}</b> {t('Tự động tính Ước tính thực tại 3001 = ERP 3001 (gộp) − Tồn Scan 1001, đồng thời cảnh báo đỏ nếu mã nào có Tồn 1001 > ERP 3001.', 'Auto-calculates Est. Parkson 3001 = ERP 3001 (merged) − 1001 Scan Qty, flagging SKUs where 1001 > ERP 3001.')}</li>
+              <li><b>{t('Bù trừ tồn 3001 (Parkson LTT):', 'Net Parkson 3001 Stock:')}</b> {t('Tự động tính Ước tính thực tại 3001 = Cloud 3001 (gộp) − Tồn Scan 1001, đồng thời cảnh báo đỏ nếu mã nào có Tồn 1001 > Cloud 3001.', 'Auto-calculates Est. Parkson 3001 = Cloud 3001 (merged) − 1001 Scan Qty, flagging SKUs where 1001 > Cloud 3001.')}</li>
             </ul>
           </div>
           <div className="bg-white rounded-xl p-5 border border-[#E6DDD1] space-y-3">
@@ -597,7 +597,7 @@ export default function Store1001Panel({ user, onToast }: Props) {
             <ol className="space-y-2 text-[#563C28] list-decimal pl-5 leading-relaxed">
               <li><b>{t('Chốt POS 20 nghiêm ngặt:', 'Strict POS 20 discipline:')}</b> {t('Toàn bộ đơn bán tại Aeon Mall Bình Tân bắt buộc quét trên máy POS 20 để tránh lẫn doanh thu với Store 3001 (POS 01/02).', 'Ring up all Aeon Mall Binh Tan sales exclusively on POS 20 to avoid mixing with Parkson 3001 (POS 01/02).')}</li>
               <li><b>{t('Kiểm kê & nạp Pivot Scan định kỳ:', 'Weekly Pivot Scan refresh:')}</b> {t('Xuất file kiểm kê Pivot cuối tuần → bấm "Nạp Pivot Scan CSV" tại Store 1001 để cập nhật tức thì tồn kho & giá trị vốn.', 'Export weekly scan count → click "Import Pivot Scan CSV" in Store 1001 to refresh stock & cost value.')}</li>
-              <li><b>{t('Chuẩn bị sẵn sàng tách mã ERP 1001:', 'ERP Cutover readiness:')}</b> {t('Khi Kohnan cấp mã kho 1001 riêng, dùng nút "Xuất Excel 1001" làm biên bản chuyển số dư đầu kỳ (Opening Balance) chuẩn xác.', 'When Kohnan activates ERP Store 1001, export Excel 1001 directly as the official Opening Balance sheet.')}</li>
+              <li><b>{t('Chuẩn bị sẵn sàng tách mã Cloud 1001:', 'Cloud Cutover readiness:')}</b> {t('Khi Kohnan cấp mã kho 1001 riêng, dùng nút "Xuất Excel 1001" làm biên bản chuyển số dư đầu kỳ (Opening Balance) chuẩn xác.', 'When Kohnan activates Cloud Store 1001, export Excel 1001 directly as the official Opening Balance sheet.')}</li>
             </ol>
           </div>
         </div>

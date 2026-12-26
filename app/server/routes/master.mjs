@@ -309,7 +309,7 @@ masterRouter.get('/api/master/product-names-en', wrap(async (_req, res) => {
   res.json(setServerCache('master:names-en', { byBarcode, byVi }, 300000));
 }));
 
-masterRouter.post('/api/master/products', requirePerm('master', 'create'), wrap(async (req, res) => {
+masterRouter.post('/api/master/products', requireAnyPerm(['master', 'create'], ['merchandise', 'create'], ['merchandise.orders', 'create']), wrap(async (req, res) => {
   const b = req.body || {};
   const barcode = String(b.barcode || '').trim();
   const nameVn = String(b.name_vn || b.version_vn || '').trim();
@@ -364,7 +364,7 @@ masterRouter.post('/api/master/products', requirePerm('master', 'create'), wrap(
   res.status(201).json({ ok: true, barcode });
 }));
 
-masterRouter.put('/api/master/products/:barcode', requirePerm('master', 'update'), wrap(async (req, res) => {
+masterRouter.put('/api/master/products/:barcode', requireAnyPerm(['master', 'update'], ['merchandise', 'update'], ['merchandise.orders', 'update']), wrap(async (req, res) => {
   const { barcode } = req.params;
   const b = req.body || {};
   const before = await dbGet(`SELECT * FROM products WHERE barcode = ?`, [barcode]);

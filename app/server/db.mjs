@@ -866,6 +866,21 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_layer1_month ON layer1_monthly_sales(store_code, sales_month)`,
   `CREATE INDEX IF NOT EXISTS idx_pos_slips_month ON pos_slips(sales_month, sales_day DESC)`,
   // ─── benom hub 2.2: Product Develop (AP/Contracts, Clearance RACI #5, NPD RACI #1, QC Lot AQL) ───
+  `CREATE TABLE IF NOT EXISTS payment_terms (
+    code TEXT PRIMARY KEY,
+    payment_type TEXT DEFAULT '1 TIME',
+    p1_pct REAL DEFAULT 100,
+    p1_days INTEGER DEFAULT 30,
+    p1_condition TEXT DEFAULT 'END OF MONTH OF GOODS RECEIVED',
+    p1_vn TEXT DEFAULT '',
+    p1_en TEXT DEFAULT '',
+    p2_pct REAL DEFAULT 0,
+    p2_days INTEGER DEFAULT 0,
+    p2_condition TEXT DEFAULT '',
+    p2_vn TEXT DEFAULT '',
+    p2_en TEXT DEFAULT '',
+    updated_at TEXT DEFAULT (datetime('now', '+7 hours'))
+  )`,
   `CREATE TABLE IF NOT EXISTS po_payments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     po_id INTEGER,
@@ -1189,7 +1204,7 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_opex_b_month ON opex_budgets(opex_month, dept)`,
 ];
 
-const SCHEMA_VERSION = '2026-12-25-v32';
+const SCHEMA_VERSION = '2026-12-26-v33';
 
 // Shared Unicode-safe predicate for upholstered sofa line (Sofa + Ghế Bành) — max 2 stacking layers
 export function isSofaProduct(name) {
@@ -1246,6 +1261,29 @@ export async function initDb() {
     `ALTER TABLE partner_contracts ADD COLUMN compliance_docs TEXT DEFAULT ''`,
     `ALTER TABLE partner_contracts ADD COLUMN compliance_status TEXT DEFAULT 'Pending'`,
     `ALTER TABLE partner_contracts ADD COLUMN po_gate_required INTEGER DEFAULT 0`,
+    `ALTER TABLE partners ADD COLUMN payment_term_code TEXT DEFAULT ''`,
+    `ALTER TABLE purchase_orders ADD COLUMN is_sample INTEGER DEFAULT 0`,
+    `ALTER TABLE purchase_orders ADD COLUMN po_cloud_no TEXT DEFAULT ''`,
+    `ALTER TABLE purchase_orders ADD COLUMN purchase_slip_no TEXT DEFAULT ''`,
+    `ALTER TABLE purchase_orders ADD COLUMN invoice_no TEXT DEFAULT ''`,
+    `ALTER TABLE purchase_orders ADD COLUMN requested_delivery_date TEXT DEFAULT ''`,
+    `ALTER TABLE purchase_orders ADD COLUMN confirmed_delivery_date TEXT DEFAULT ''`,
+    `ALTER TABLE purchase_orders ADD COLUMN actual_delivery_date TEXT DEFAULT ''`,
+    `ALTER TABLE purchase_orders ADD COLUMN approval_status TEXT DEFAULT 'Pending'`,
+    `ALTER TABLE purchase_orders ADD COLUMN payment_term_code TEXT DEFAULT ''`,
+    `ALTER TABLE purchase_orders ADD COLUMN description TEXT DEFAULT ''`,
+    `ALTER TABLE purchase_orders ADD COLUMN approval_file_url TEXT DEFAULT ''`,
+    `ALTER TABLE purchase_order_items ADD COLUMN discount_pct REAL DEFAULT 0`,
+    `ALTER TABLE purchase_order_items ADD COLUMN unit_price_after_disc REAL DEFAULT 0`,
+    `ALTER TABLE purchase_order_items ADD COLUMN vat_rate REAL DEFAULT 8`,
+    `ALTER TABLE po_payments ADD COLUMN po_cloud_no TEXT DEFAULT ''`,
+    `ALTER TABLE po_payments ADD COLUMN payment_term_code TEXT DEFAULT ''`,
+    `ALTER TABLE po_payments ADD COLUMN payment_no INTEGER DEFAULT 1`,
+    `ALTER TABLE po_payments ADD COLUMN payment_pct REAL DEFAULT 100`,
+    `ALTER TABLE po_payments ADD COLUMN trigger_date TEXT DEFAULT ''`,
+    `ALTER TABLE po_payments ADD COLUMN submit_portal_date TEXT DEFAULT ''`,
+    `ALTER TABLE po_payments ADD COLUMN pr_no TEXT DEFAULT ''`,
+    `ALTER TABLE po_payments ADD COLUMN pr_creation_date TEXT DEFAULT ''`,
     `ALTER TABLE partners ADD COLUMN main_bank TEXT DEFAULT ''`,
     `ALTER TABLE partners ADD COLUMN ipo_info TEXT DEFAULT ''`,
     `ALTER TABLE partners ADD COLUMN sales_postal_code TEXT DEFAULT ''`,
@@ -2117,6 +2155,55 @@ export async function initDb() {
   await dbBatch(chSeed.map((name, idx) => ({
     sql: `INSERT OR IGNORE INTO sales_channels (name, sort_order, created_by) VALUES (?, ?, 'System')`,
     args: [name, idx + 1],
+  }))).catch(() => {});
+
+  // Official Benom Payment Term Codes (PO Module v2)
+  const ptSeed = [
+    ['2T-10', '2 TIMES', 50, 10, 'PO DATE',
+      'Thanh toán đợt 1 – 50% (trong vòng 10 ngày làm việc kể từ ngày ký Hợp đồng hoặc Đơn đặt hàng).',
+      '1st Payment - 50% (within 10 working days from the signing date of the Contract or PO)',
+      50, 30, 'END OF MONTH OF GOODS RECEIVED',
+      'Thanh toán đợt 2 – 50% (sau 30 ngày kể từ cuối tháng có ngày nhận hàng).',
+      '2nd Payment - 50% (30 days after the end of the month in which goods are received.)'],
+    ['2T-15', '2 TIMES', 50, 15, 'PO DATE',
+      'Thanh toán đợt 1 – 50% (trong vòng 15 ngày làm việc kể từ ngày ký Hợp đồng hoặc Đơn đặt hàng).',
+      '1st Payment - 50% (within 15 working days from the signing date of the Contract or PO)',
+      50, 30, 'END OF MONTH OF GOODS RECEIVED',
+      'Thanh toán đợt 2 – 50% (sau 30 ngày kể từ cuối tháng có ngày nhận hàng).',
+      '2nd Payment - 50% (30 days after the end of the month in which goods are received.)'],
+    ['2T-10-10', '2 TIMES', 50, 10, 'PO DATE',
+      'Thanh toán đợt 1 – 50% (trong vòng 10 ngày làm việc kể từ ngày ký Hợp đồng hoặc Đơn đặt hàng).',
+      '1st Payment - 50% (within 10 working days from the signing date of the Contract or PO)',
+      50, 10, 'END OF MONTH OF GOODS RECEIVED',
+      'Thanh toán đợt 2 – 50% (sau 10 ngày kể từ cuối tháng có ngày nhận hàng).',
+      '2nd Payment - 50% (10 days after the end of the month in which goods are received.)'],
+    ['1T-30', '1 TIME', 100, 30, 'END OF MONTH OF GOODS RECEIVED',
+      'Thanh toán – 100% (trong vòng 30 ngày kể từ cuối tháng có ngày nhận hàng).',
+      'Payment - 100% (within 30 days after the end of the month in which goods are received)',
+      0, 0, '', '', ''],
+    ['1T-45', '1 TIME', 100, 45, 'END OF MONTH OF GOODS RECEIVED',
+      'Thanh toán – 100% (trong vòng 45 ngày kể từ cuối tháng có ngày nhận hàng).',
+      'Payment - 100% (within 45 days after the end of the month in which goods are received)',
+      0, 0, '', '', ''],
+    ['1 TIME', '1 TIME', 100, 0, 'GOODS & DOCUMENTS RECEIVED',
+      'Thanh toán – 100% sau khi nhận đủ hàng và chứng từ hợp lệ.',
+      'Payment - 100% upon receipt of goods and valid documents.',
+      0, 0, '', '', ''],
+  ];
+  await dbBatch(ptSeed.map(row => ({
+    sql: `INSERT OR IGNORE INTO payment_terms (code, payment_type, p1_pct, p1_days, p1_condition, p1_vn, p1_en, p2_pct, p2_days, p2_condition, p2_vn, p2_en) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+    args: row,
+  }))).catch(() => {});
+
+  const supTermMap = [
+    ['100806', '2T-10'], ['100810', '2T-10-10'], ['100814', '1T-30'],
+    ['100818', '2T-10'], ['100819', '2T-10'], ['100821', '1T-30'],
+    ['100234', '1T-45'], ['100891', '2T-10'], ['100808', '1T-30'],
+    ['100820', '1T-30'], ['100900', '2T-15'], ['100807', '1 TIME'],
+  ];
+  await dbBatch(supTermMap.map(([code, term]) => ({
+    sql: `UPDATE partners SET payment_term_code = ? WHERE code = ? AND COALESCE(payment_term_code, '') = ''`,
+    args: [term, code],
   }))).catch(() => {});
 
   // P2: Dynamic POS terminal -> store_code config + backfill Store 1001

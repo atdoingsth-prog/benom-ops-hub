@@ -567,7 +567,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
         </button>
       </div>
 
-      {/* Lazy Pop-Up Modal for Quick CSV Uploads (transaction / transaction_detail / ERP 9005 & 3001) */}
+      {/* Lazy Pop-Up Modal for Quick CSV Uploads (transaction / transaction_detail / Cloud 9005 & 3001) */}
       {csvModalType && (
         <Suspense fallback={null}>
           <DashboardCsvUploadModal

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowUpRight, Check, Package, Save, Search, SlidersHorizontal, Wrench } from 'lucide-react';
+import { ArrowUpRight, Check, Package, Save, Search, SlidersHorizontal, Wrench, X } from 'lucide-react';
 import { apiGet, apiSend, AuthUser, canDo, fmtNum, NavIntent } from '../api';
 import { useI18n } from '../i18n';
 import NumberInput from './NumberInput';
@@ -8,11 +8,12 @@ interface Props {
   user: AuthUser;
   onToast: (msg: string, tone?: 'ok' | 'err') => void;
   onNavigate?: (tab: string, intent?: NavIntent) => void;
+  onRateUpdated?: () => void;
 }
 
 const INSTALL_LEVELS = ['No', 'Low', 'Medium', 'High'];
 
-export default function AllowanceRatesPanel({ user, onToast, onNavigate }: Props) {
+export default function AllowanceRatesPanel({ user, onToast, onNavigate, onRateUpdated }: Props) {
   const { t, pName } = useI18n();
   const canEdit = canDo(user, 'allowance', 'update');
 
@@ -57,8 +58,11 @@ export default function AllowanceRatesPanel({ user, onToast, onNavigate }: Props
   };
 
   useEffect(() => {
-    loadRates(0, false);
-  }, [category, installLevel, onlyInstall]);
+    const timer = setTimeout(() => {
+      loadRates(0, false);
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [q, category, installLevel, onlyInstall]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -93,14 +97,20 @@ export default function AllowanceRatesPanel({ user, onToast, onNavigate }: Props
     const vals = getRowValues(r);
     setSavingBc(r.barcode);
     try {
-      await apiSend(`/api/allowance/rates/${encodeURIComponent(r.barcode)}`, 'PUT', vals);
+      const res = await apiSend<any>(`/api/allowance/rates/${encodeURIComponent(r.barcode)}`, 'PUT', vals);
       setItems(prev => prev.map(it => (it.barcode === r.barcode ? { ...it, ...vals } : it)));
       setEdits(prev => {
         const next = { ...prev };
         delete next[r.barcode];
         return next;
       });
-      onToast(t(`Đã lưu định mức KTV cho SKU ${r.barcode}`, `Saved allowance rate for ${r.barcode}`));
+      onRateUpdated?.();
+      const synced = Number(res?.synced_order_items || 0);
+      onToast(
+        synced > 0
+          ? t(`Đã lưu định mức ${r.barcode} & tự tính lại ${synced} dòng đơn hàng chưa khóa kỳ!`, `Saved ${r.barcode} & recalculated ${synced} unlocked order lines!`)
+          : t(`Đã lưu định mức KTV cho SKU ${r.barcode}`, `Saved allowance rate for ${r.barcode}`)
+      );
     } catch (e: any) {
       onToast(e.message, 'err');
     } finally {
@@ -132,16 +142,26 @@ export default function AllowanceRatesPanel({ user, onToast, onNavigate }: Props
         </div>
       </div>
 
-      {/* Filters */}
+      {/* Filters (Live auto-search like 3PL / All Transactions) */}
       <form onSubmit={handleSearch} className="bg-white rounded-xl p-4 border border-[#E6DDD1] flex flex-wrap items-center gap-2.5">
-        <div className="relative flex-1 min-w-[220px]">
+        <div className="relative flex-1 min-w-[240px]">
           <Search className="w-4 h-4 text-[#6e5543] absolute left-3 top-2.5" />
           <input
             value={q}
             onChange={e => setQ(e.target.value)}
-            placeholder={t('Tìm Barcode, tên SP, Category...', 'Search Barcode, product name, Category...')}
-            className="w-full pl-9 pr-3 py-2 rounded-lg border border-[#D6BCA5] bg-white text-xs"
+            placeholder={t('Gõ Barcode, SKU, Tên SP (có/không dấu), NCC để tìm tự động...', 'Type Barcode, SKU, Product Name, Supplier to auto-search...')}
+            className="w-full pl-9 pr-8 py-2 rounded-lg border border-[#D6BCA5] bg-white text-xs outline-none focus:border-[#3B281A]"
           />
+          {q && (
+            <button
+              type="button"
+              onClick={() => setQ('')}
+              className="absolute right-2.5 top-2.5 text-[#8E7C6D] hover:text-[#3B281A] cursor-pointer"
+              title={t('Xóa tìm kiếm', 'Clear search')}
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
         <select
           value={category}
@@ -172,9 +192,6 @@ export default function AllowanceRatesPanel({ user, onToast, onNavigate }: Props
           />
           <span>{t('Chỉ SKU có P_Install > 0', 'Only P_Install > 0')}</span>
         </label>
-        <button type="submit" className="px-4 py-2 rounded-lg bg-[#3B281A] text-white text-xs font-semibold cursor-pointer">
-          {t('Tìm kiếm', 'Search')}
-        </button>
       </form>
 
       {/* Table */}

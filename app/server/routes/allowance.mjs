@@ -105,13 +105,21 @@ async function computeAllowance(monthInput, scopeInput = 'completed') {
     });
   }
 
+  const lockedMonthSet = new Set(allLocks.map(l => l.month_ym));
   const itemMap = new Map();
   if (eligibleOrders.length > 0) {
     const ids = eligibleOrders.map(e => e.order.id);
     for (let i = 0; i < ids.length; i += 200) {
       const slice = ids.slice(i, i + 200);
       const ph = slice.map(() => '?').join(',');
-      const batchItems = await dbAll(`SELECT * FROM order_items WHERE order_id IN (${ph}) ORDER BY id ASC`, slice);
+      const batchItems = await dbAll(
+        `SELECT oi.*, p.p_handling AS live_p_handling, p.p_installation AS live_p_installation
+         FROM order_items oi
+         LEFT JOIN products p ON p.barcode = oi.barcode
+         WHERE oi.order_id IN (${ph})
+         ORDER BY oi.id ASC`,
+        slice
+      );
       for (const it of batchItems) {
         const arr = itemMap.get(it.order_id) || [];
         arr.push(it);
@@ -131,10 +139,18 @@ async function computeAllowance(monthInput, scopeInput = 'completed') {
     const kFloor = o.is_stairs ? 1.2 : 1.0;
     const pDistOrder = calcDistanceAllowance(o.distance_km);
     const dateStr = o.delivery_date || o.order_date;
+    const orderYm = String(dateStr || '').slice(0, 7);
+    const isOrderLocked = lockedMonthSet.has(orderYm);
 
     items.forEach((it, idx) => {
-      const pHandling = (it.p_handling_unit || 0) * (it.qty || 1);
-      const pInstall = (it.p_installation_unit || 0) * (it.qty || 1);
+      const unitHand = !isOrderLocked && it.live_p_handling !== null && it.live_p_handling !== undefined
+        ? Number(it.live_p_handling)
+        : (Number(it.p_handling_unit) || 0);
+      const unitInst = !isOrderLocked && it.live_p_installation !== null && it.live_p_installation !== undefined
+        ? Number(it.live_p_installation)
+        : (Number(it.p_installation_unit) || 0);
+      const pHandling = unitHand * (it.qty || 1);
+      const pInstall = unitInst * (it.qty || 1);
       const pDistLine = idx === 0 ? pDistOrder : 0;
       const totalLine = Math.round(pHandling * kFloor + pInstall + pDistLine);
       const sharePerKtv = totalLine / ktvs.length;
@@ -363,10 +379,6 @@ allowanceRouter.get('/api/allowance/rates', requirePerm('allowance', 'view'), wr
 
   let where = ` WHERE item_type = 'PRODUCT'`;
   const params = [];
-  if (q) {
-    where += ` AND (barcode LIKE ? OR sku LIKE ? OR name_vn LIKE ? OR name_en LIKE ? OR category LIKE ? OR product_family LIKE ?)`;
-    params.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
-  }
   if (category) {
     where += ` AND category = ?`;
     params.push(category);
@@ -379,24 +391,35 @@ allowanceRouter.get('/api/allowance/rates', requirePerm('allowance', 'view'), wr
     where += ` AND p_installation > 0`;
   }
 
-  const [countRow, sumRow, rows, catRows] = await Promise.all([
-    dbGet(`SELECT COUNT(*) AS c FROM products ${where}`, params),
+  const [sumRow, allRows, catRows] = await Promise.all([
     dbGet(`SELECT COUNT(*) AS total_skus, SUM(CASE WHEN p_installation > 0 THEN 1 ELSE 0 END) AS with_install, SUM(CASE WHEN net_weight_g >= 25000 THEN 1 ELSE 0 END) AS heavy_25kg FROM products WHERE item_type = 'PRODUCT'`),
     dbAll(
       `SELECT barcode, sku, name_vn, name_en, category, product_family, supplier_name,
               net_weight_g, p_handling, install_level, p_installation, item_type, status
        FROM products ${where}
-       ORDER BY CASE WHEN p_installation > 0 THEN 0 ELSE 1 END, p_installation DESC, net_weight_g DESC, name_vn ASC
-       LIMIT ? OFFSET ?`,
-      [...params, limit, offset]
+       ORDER BY CASE WHEN p_installation > 0 THEN 0 ELSE 1 END, p_installation DESC, net_weight_g DESC, name_vn ASC`,
+      params
     ),
     dbAll(`SELECT DISTINCT category FROM products WHERE item_type = 'PRODUCT' AND TRIM(category) != '' ORDER BY category ASC`),
   ]);
 
-  res.setHeader('X-Total-Count', String(countRow?.c || rows.length));
+  let filtered = allRows;
+  if (q) {
+    const qNorm = normPersonName(q);
+    const qLower = q.toLowerCase();
+    filtered = allRows.filter(r => {
+      const hayRaw = `${r.barcode || ''} ${r.sku || ''} ${r.name_vn || ''} ${r.name_en || ''} ${r.category || ''} ${r.product_family || ''} ${r.supplier_name || ''}`;
+      return hayRaw.toLowerCase().includes(qLower) || normPersonName(hayRaw).includes(qNorm);
+    });
+  }
+
+  const total = filtered.length;
+  const rows = filtered.slice(offset, offset + limit);
+
+  res.setHeader('X-Total-Count', String(total));
   res.json({
     items: rows,
-    total: Number(countRow?.c || rows.length),
+    total,
     summary: sumRow || { total_skus: 0, with_install: 0, heavy_25kg: 0 },
     categories: (catRows || []).map(r => r.category),
   });
@@ -416,9 +439,23 @@ allowanceRouter.put('/api/allowance/rates/:barcode', requirePerm('allowance', 'u
     `UPDATE products SET p_handling = ?, install_level = ?, p_installation = ? WHERE barcode = ?`,
     [pHandling, installLevel, pInstallation, barcode]
   );
+
+  // Propagate updated rates to all order_items in UNLOCKED allowance periods so Allowance recalculates immediately
+  const syncRes = await dbRun(
+    `UPDATE order_items
+     SET p_handling_unit = ?, p_installation_unit = ?
+     WHERE barcode = ?
+       AND order_id IN (
+         SELECT id FROM orders
+         WHERE substr(COALESCE(NULLIF(delivery_date,''), order_date), 1, 7) NOT IN (SELECT month_ym FROM allowance_locks)
+       )`,
+    [pHandling, pInstallation, barcode]
+  );
+  const syncedOrderItems = Number(syncRes?.changes || 0);
+
   clearServerCache();
-  await logAudit(req, 'UPDATE_ALLOWANCE_RATE', 'ALLOWANCE', barcode, `Cập nhật định mức KTV SKU ${barcode} (${before.name_vn})`, before, {
-    p_handling: pHandling, install_level: installLevel, p_installation: pInstallation,
+  await logAudit(req, 'UPDATE_ALLOWANCE_RATE', 'ALLOWANCE', barcode, `Cập nhật định mức KTV SKU ${barcode} (${before.name_vn}) — đồng bộ ${syncedOrderItems} dòng đơn hàng chưa khóa kỳ`, before, {
+    p_handling: pHandling, install_level: installLevel, p_installation: pInstallation, synced_order_items: syncedOrderItems,
   });
-  res.json({ ok: true, barcode, p_handling: pHandling, install_level: installLevel, p_installation: pInstallation });
+  res.json({ ok: true, barcode, p_handling: pHandling, install_level: installLevel, p_installation: pInstallation, synced_order_items: syncedOrderItems });
 }));

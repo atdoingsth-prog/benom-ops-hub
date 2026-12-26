@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Printer, X } from 'lucide-react';
-import { PrintDoc, fmtVnd } from '../api';
+import { apiGet, PrintDoc, fmtVnd } from '../api';
 import { useI18n } from '../i18n';
 
 interface Props {
@@ -8,9 +8,32 @@ interface Props {
   onClose: () => void;
 }
 
+function fmtIsoToDmy(iso?: string): string {
+  const s = String(iso || '').trim();
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : s || '—';
+}
+
 export default function PrintModal({ doc, onClose }: Props) {
   const { t, tr, pName } = useI18n();
+  const [poTermMap, setPoTermMap] = useState<Record<string, any>>({});
+
+  useEffect(() => {
+    if (doc?.type !== 'PO') return;
+    apiGet<{ terms: any[] }>('/api/merchandise/payment-terms', { cacheMs: 120000 })
+      .then(res => {
+        const m: Record<string, any> = {};
+        for (const item of res?.terms || []) {
+          if (item.code) m[String(item.code)] = item;
+        }
+        setPoTermMap(m);
+      })
+      .catch(() => {});
+  }, [doc?.type]);
+
   if (!doc) return null;
+
+  const isPoDoc = doc.type === 'PO';
 
   const benomFooter = t(
     'CÔNG TY TNHH KOHNAN VIỆT NAM — Thương hiệu benom | Tầng 3, 35–45 Lê Thánh Tôn, P. Sài Gòn, TP.HCM | Hotline/Zalo: (+84) 964 052 051 | Email: service.benom@kohnanvn.com',
@@ -39,8 +62,13 @@ export default function PrintModal({ doc, onClose }: Props) {
         </div>
 
         {/* Printable A4 Body */}
-        <div id="print-root" className="p-8 text-[13px] text-[#1f1610] leading-relaxed">
-          {/* Brand Header */}
+        <div
+          id="print-root"
+          className={isPoDoc ? 'p-6 sm:p-8 text-[11px] text-[#111] leading-snug' : 'p-8 text-[13px] text-[#1f1610] leading-relaxed'}
+          style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
+        >
+          {/* Brand Header (standard docs — PO uses its own Kohnan 1:1 header below) */}
+          {!isPoDoc && (
           <div className="flex items-start justify-between border-b-2 border-[#3B281A] pb-4 mb-5">
             <div>
               <div className="text-3xl font-bold tracking-tight text-[#3B281A]">benom</div>
@@ -92,20 +120,9 @@ export default function PrintModal({ doc, onClose }: Props) {
                   <div>{t('Ngày lập:', 'Date:')} <strong>{doc.data.doc_date || '—'}</strong></div>
                 </>
               )}
-              {doc.type === 'PO' && (
-                <>
-                  <div className="font-bold text-[#3B281A] text-sm">ĐƠN ĐẶT HÀNG / PURCHASE ORDER</div>
-                  <div>
-                    Mã ĐH / PO NO.:{' '}
-                    <strong className="bg-yellow-200 px-1.5 py-0.5 rounded font-mono">
-                      {doc.data.po_no}{Number(doc.data.revision_no || 1) > 1 ? ` (Rev v${doc.data.revision_no})` : ''}
-                    </strong>
-                  </div>
-                  <div>Ngày / DATE: <strong>{doc.data.po_date || '—'}</strong></div>
-                </>
-              )}
             </div>
           </div>
+          )}
 
           {/* HANDOVER (BM-01 / BM-05) */}
           {doc.type === 'HANDOVER' && (
@@ -230,9 +247,9 @@ export default function PrintModal({ doc, onClose }: Props) {
                 <thead>
                   <tr className="bg-[#3B281A] text-[#F8F4EC]">
                     <th className="border border-[#cbb7a2] p-2 text-center w-8">{t('STT', 'No.')}</th>
-                    <th className="border border-[#cbb7a2] p-2 text-left w-32">{t('Mã hàng (ERP)', 'Barcode / SKU')}</th>
+                    <th className="border border-[#cbb7a2] p-2 text-left w-32">{t('Mã hàng (Cloud)', 'Barcode / SKU')}</th>
                     <th className="border border-[#cbb7a2] p-2 text-left">{t('Tên sản phẩm & Ghi chú dòng', 'Product Name & Line Note')}</th>
-                    <th className="border border-[#cbb7a2] p-2 text-center w-16">{t('SL ERP (pcs)', 'ERP Qty')}</th>
+                    <th className="border border-[#cbb7a2] p-2 text-center w-16">{t('SL Cloud (pcs)', 'Cloud Qty')}</th>
                     <th className="border border-[#cbb7a2] p-2 text-center w-24">{t('Kho TN (Kiện/Thùng)', 'WH Cartons (CBM)')}</th>
                     <th className="border border-[#cbb7a2] p-2 text-center w-16">{t('Thực tế', 'Actual')}</th>
                   </tr>
@@ -366,7 +383,7 @@ export default function PrintModal({ doc, onClose }: Props) {
                 <div className="border border-[#cbb7a2] rounded-lg p-3.5 space-y-1.5 text-xs bg-[#FAF7F2]">
                   <div className="font-bold text-[#3B281A]">{t('IV. PHƯƠNG ÁN QUYẾT ĐỊNH XỬ LÝ', 'IV. DISPOSITION DECISION')}</div>
                   <div><strong>{t('Với Khách hàng:', 'Customer Resolution:')}</strong> {doc.data.customer_resolution} {doc.data.replacement_code ? `(${t('Mã/Hẹn:', 'Ref/Date:')} ${doc.data.replacement_code})` : ''} {doc.data.refund_amount > 0 ? `(${t('Hoàn:', 'Refund:')} ${fmtVnd(doc.data.refund_amount)})` : ''}</div>
-                  <div><strong>{t('Quản trị kho DC 9005:', 'DC 9005 Disposition:')}</strong> {doc.data.warehouse_disposition} | <strong>{t('Mã Inventory Adjustment (ERP):', 'Inventory Adjustment (ERP):')}</strong> <span className="font-mono">{doc.data.inv_adj_code || '____________'}</span></div>
+                  <div><strong>{t('Quản trị kho DC 9005:', 'DC 9005 Disposition:')}</strong> {doc.data.warehouse_disposition} | <strong>{t('Mã Inventory Adjustment (Cloud):', 'Inventory Adjustment (Cloud):')}</strong> <span className="font-mono">{doc.data.inv_adj_code || '____________'}</span></div>
                 </div>
 
                 <div className="grid grid-cols-4 gap-4 pt-6 text-center text-[11px]">
@@ -466,172 +483,265 @@ export default function PrintModal({ doc, onClose }: Props) {
             );
           })()}
 
-          {/* PURCHASE ORDER (PO — BILINGUAL A4 FORM) */}
+          {/* PURCHASE ORDER (PO — 1:1 OFFICIAL KOHNAN VIETNAM / BENOM A4 TEMPLATE) */}
           {doc.type === 'PO' && (() => {
             const po = doc.data;
             const items: any[] = Array.isArray(po.items) ? po.items : [];
-            const fmtNumPlain = (n: number) => Math.round(Number(n || 0)).toLocaleString('en-US');
-            const is5050 = po.payment_mode === '50_50';
-            const depPct = Number(po.deposit_pct || 50);
-            const balPct = Math.max(0, 100 - depPct);
+            const fmtVnDot = (n: number) => Math.round(Number(n || 0)).toLocaleString('vi-VN');
+            const termObj = po.payment_term_code ? poTermMap[String(po.payment_term_code)] : null;
+            const is2Tranche = termObj ? Number(termObj.p2_pct) > 0 : (po.payment_mode === '50_50' || Number(po.deposit_pct || 0) > 0);
+            const p1Pct = termObj ? Number(termObj.p1_pct || 100) : Number(po.deposit_pct || 50);
+            const p2Pct = termObj ? Number(termObj.p2_pct || 0) : Math.max(0, 100 - p1Pct);
+            const grandTotal = Math.round(Number(po.total_after_vat || 0));
+            const p1Amt = is2Tranche ? Math.round((grandTotal * p1Pct) / 100) : grandTotal;
+            const p2Amt = is2Tranche ? grandTotal - p1Amt : 0;
+            const vatAmt = Math.round(Number(po.vat_amount || 0));
+            const deliveryDisplay = fmtIsoToDmy(po.confirmed_delivery_date || po.requested_delivery_date || po.delivery_schedule);
             const shipAddressDefault =
               po.ship_to_warehouse === '9005'
-                ? 'Kho Toàn Nhất Logistics (BD02) — Số 10 Đại lộ Độc Lập, KCN Sóng Thần 1, Dĩ An'
+                ? 'Kho Toàn Nhất Logistics (BD02), Số 10 Đại lộ Độc Lập, KCN Sóng Thần 1, Dĩ An, Bình Dương'
                 : po.ship_to_warehouse === '1001'
-                  ? 'Pop-up Store benom — Aeon Mall Bình Tân, TP.HCM'
-                  : 'Tầng 3, Lô Anchor Tenant #2, TTTM Parkson Lê Thánh Tôn, số 35-45 Bis, P. Sài Gòn, Quận 1, TP.HCM';
+                  ? 'Lô G64-G65, Tầng trệt, Aeon Mall Bình Tân, Thành phố Hồ Chí Minh, Việt Nam'
+                  : 'Tầng 3, Lô Anchor Tenant#2, TTTM Parkson Lê Thánh Tôn, số 35-45 Bis, Phường Bến Nghé, Quận 1, Thành phố Hồ Chí Minh, Việt Nam';
+
             return (
-              <div className="space-y-4 text-[11px]">
-                <div className="grid grid-cols-12 gap-3 border border-[#cbb7a2] rounded-lg p-3 bg-[#FAF7F2]">
-                  <div className="col-span-7 space-y-2 border-r border-[#E6DDD1] pr-3">
-                    <div>
-                      <div className="font-bold text-[#3B281A]">Bên A / INVOICE TO: CÔNG TY TNHH KOHNAN VIỆT NAM</div>
-                      <div>Người mua hàng: <strong>KOHNAN JAPAN - BENOM</strong> • MST / Tax code: <strong>0313666077</strong></div>
-                      <div>Địa chỉ: Phòng 5F-05, Tầng 5, Lotte Mart Phú Thọ, 968 Đường 3 Tháng 2, P. Phú Thọ, TP.HCM</div>
-                      <div className="text-[10px] text-[#6e5543]">Email HĐĐT: KOHNANVN@fast.com.vn, ACC@kohnanvn.com, Nhi.tran@kohnanvn.com, thao.pham@kohnanvn.com</div>
+              <div className="space-y-4 text-[10.5px] text-[#111] font-sans">
+                {/* Top Header: Brown benom logo box + Centered Bilingual Title */}
+                <div className="grid grid-cols-12 items-center pb-2">
+                  <div className="col-span-3">
+                    <div className="inline-block bg-[#4A3525] text-white px-5 py-1.5 text-xl tracking-wide font-normal leading-none">
+                      benom
                     </div>
-                    <div className="pt-2 border-t border-[#E6DDD1]">
-                      <div className="font-bold text-[#3B281A]">
-                        Bên B / VENDOR: {po.vendor_legal_name || po.supplier_name}
+                  </div>
+                  <div className="col-span-6 text-center">
+                    <h1 className="text-[16px] font-bold tracking-wide text-[#111]">
+                      ĐƠN ĐẶT HÀNG / PURCHASE ORDER
+                    </h1>
+                    {Number(po.is_sample) === 1 && (
+                      <div className="text-[10px] font-bold text-fuchsia-800 uppercase mt-0.5">
+                        (ĐƠN ĐẶT HÀNG MẪU / SAMPLE ORDER)
                       </div>
-                      {po.vendor_address && <div>Địa chỉ: {po.vendor_address}</div>}
-                      <div className="flex flex-wrap gap-3">
-                        <span>MST: <strong>{po.vendor_tax_code || '—'}</strong></span>
-                        <span>STK: <strong>{po.vendor_bank_account || '—'}</strong></span>
-                        {po.vendor_bank_name && <span>({po.vendor_bank_name})</span>}
-                      </div>
-                      {po.vendor_contact && <div>Liên hệ NCC: {po.vendor_contact}</div>}
+                    )}
+                  </div>
+                  <div className="col-span-3" />
+                </div>
+
+                {/* Party A / Party B + Contract / PO No / Ship To / Delivery Date */}
+                <div className="grid grid-cols-12 gap-x-4 gap-y-3 text-[10px] leading-[1.45]">
+                  {/* Row 1 Left: Party A */}
+                  <div className="col-span-8 grid grid-cols-12 gap-1">
+                    <div className="col-span-3 font-bold text-right pr-2">Bên A/ INVOICE TO</div>
+                    <div className="col-span-9 space-y-0.5">
+                      <div className="font-bold">CÔNG TY TNHH KOHNAN VIỆT NAM/KOHNAN VIETNAM COMPANY LIMITED</div>
+                      <div>Người mua hàng: <strong>KOHNAN JAPAN - BENOM</strong></div>
+                      <div>Tax code: <strong>0313666077</strong></div>
+                      <div>Địa chỉ: Phòng 5F-05, Tầng 5, Lotte Mart Phú Thọ, 968 Đường 3 Tháng 2, Phường Phú Thọ, Thành phố Hồ Chí Minh, Việt Nam</div>
+                      <div className="break-all">email: KOHNANVN@fast.com.vn, ACC@kohnanvn.com, Nhi.tran@kohnanvn.com, uyennhi.tran@kohnanvn.com, xuan.bui@kohnanvn.com, thao.pham@kohnanvn.com</div>
                     </div>
                   </div>
 
-                  <div className="col-span-5 space-y-1.5">
-                    <div><strong>HĐ / CONTRACT NO.:</strong> {po.contract_no || '—'}</div>
-                    <div>
-                      <strong>Mã ĐH / PO NO.:</strong>{' '}
-                      <span className="bg-yellow-200 px-1.5 py-0.5 rounded font-mono font-bold">{po.po_no}</span>
+                  {/* Row 1 Right: Contract / PO No / Date */}
+                  <div className="col-span-4 space-y-0.5">
+                    <div className="grid grid-cols-12">
+                      <span className="col-span-6 text-right pr-2">HĐ/ CONTRACT NO.</span>
+                      <span className="col-span-6 font-bold">{po.contract_no || '—'}</span>
                     </div>
-                    <div><strong>Loại PO / Category:</strong> {po.po_category === 'FACTORY' ? 'FACTORY (Sản xuất)' : 'TRAFFIC / TRADING'}</div>
-                    <div><strong>Giao đến / SHIP TO:</strong> {po.ship_to_address || shipAddressDefault}</div>
-                    <div>
-                      <strong>Ngày giao / DELIVERY DATE:</strong>{' '}
-                      <span className="bg-yellow-200 px-1 font-semibold">{po.delivery_schedule || 'Theo thỏa thuận'}</span>
+                    <div className="grid grid-cols-12 items-center">
+                      <span className="col-span-6 text-right pr-2">Mã ĐH / PO NO.</span>
+                      <span className="col-span-6 font-bold bg-[#FFFF00] px-1.5 py-0.5">
+                        {po.po_no}{Number(po.revision_no || 1) > 1 ? ` (v${po.revision_no})` : ''}
+                      </span>
                     </div>
-                    {po.final_inspection_date && (
-                      <div><strong>Kiểm hàng / Final Inspection:</strong> {po.final_inspection_date}</div>
-                    )}
+                    <div className="grid grid-cols-12">
+                      <span className="col-span-6 text-right pr-2">Ngày / DATE</span>
+                      <span className="col-span-6">{fmtIsoToDmy(po.po_date)}</span>
+                    </div>
+                  </div>
+
+                  {/* Row 2 Left: Party B (Vendor) */}
+                  <div className="col-span-8 grid grid-cols-12 gap-1 pt-1">
+                    <div className="col-span-3 font-bold text-right pr-2">Bên B / VENDOR</div>
+                    <div className="col-span-9 space-y-0.5">
+                      <div className="font-bold uppercase">{po.vendor_legal_name || po.supplier_name}</div>
+                      {po.vendor_address && <div>Địa chỉ: {po.vendor_address}</div>}
+                      <div>MST: {po.vendor_tax_code || '—'}</div>
+                      <div>Số tài khoản: {po.vendor_bank_account ? `${po.vendor_bank_account} (VND)` : '—'}</div>
+                      {po.vendor_bank_name && <div>Ngân hàng: {po.vendor_bank_name}</div>}
+                    </div>
+                  </div>
+
+                  {/* Row 2 Right: Ship To / Delivery Date */}
+                  <div className="col-span-4 space-y-1.5 pt-1">
+                    <div className="grid grid-cols-12">
+                      <span className="col-span-5 text-right pr-2">Giao đến / SHIP TO</span>
+                      <span className="col-span-7">{po.ship_to_address || shipAddressDefault}</span>
+                    </div>
+                    <div className="grid grid-cols-12 items-center">
+                      <span className="col-span-5 text-right pr-2">Ngày giao / DELIVERY DATE</span>
+                      <span className="col-span-7 font-bold bg-[#FFFF00] px-1.5 py-0.5">
+                        {deliveryDisplay}
+                      </span>
+                    </div>
                   </div>
                 </div>
 
-                {/* 10-column PO Table */}
-                <table className="w-full border-collapse border border-[#9d8369] text-[11px]">
-                  <thead>
-                    <tr className="bg-amber-200 text-[#1f1610] text-center font-bold">
-                      <th className="border border-[#9d8369] p-1.5 w-8">STT<br /><span className="text-[9px] font-normal">NO.</span></th>
-                      <th className="border border-[#9d8369] p-1.5 w-20">Mã SP<br /><span className="text-[9px] font-normal">PRODUCT CODE</span></th>
-                      <th className="border border-[#9d8369] p-1.5 w-24">Mã Barcode<br /><span className="text-[9px] font-normal">BARCODE</span></th>
-                      <th className="border border-[#9d8369] p-1.5 w-14">Hình ảnh<br /><span className="text-[9px] font-normal">IMAGE</span></th>
-                      <th className="border border-[#9d8369] p-1.5 text-left">Tên SP<br /><span className="text-[9px] font-normal">NAME (VN)</span></th>
-                      <th className="border border-[#9d8369] p-1.5 w-12">Đơn vị<br /><span className="text-[9px] font-normal">Unit</span></th>
-                      <th className="border border-[#9d8369] p-1.5 w-12">SL<br /><span className="text-[9px] font-normal">QTY</span></th>
-                      <th className="border border-[#9d8369] p-1.5 text-right w-20">Đơn giá<br /><span className="text-[9px] font-normal">UNIT PRICE</span></th>
-                      <th className="border border-[#9d8369] p-1.5 text-right w-24">Thành tiền<br /><span className="text-[9px] font-normal">TOTAL (vnd)</span></th>
-                      <th className="border border-[#9d8369] p-1.5 text-left w-24">Ghi chú<br /><span className="text-[9px] font-normal">REMARK</span></th>
+                {/* 12-Column Official Bilingual Table (display: table-row-group prevents repeating header on page 2 when only totals/terms remain) */}
+                <table className="w-full border-collapse border border-black text-[9.5px]">
+                  <thead style={{ display: 'table-row-group' }}>
+                    <tr className="bg-[#F8CB8B] text-[#7A3E00] text-center font-bold">
+                      <th className="border border-black px-1 py-1 w-7">NO.</th>
+                      <th className="border border-black px-1 py-1 w-14">PRODUCT CODE</th>
+                      <th className="border border-black px-1 py-1 w-24">BARCODE</th>
+                      <th className="border border-black px-1 py-1 w-10">IMAGE</th>
+                      <th className="border border-black px-1.5 py-1 min-w-[140px]">NAME (VN)</th>
+                      <th className="border border-black px-1 py-1 w-9">Unit</th>
+                      <th className="border border-black px-1 py-1 w-16">UNIT PRICE<br />(vnd)</th>
+                      <th className="border border-black px-1 py-1 w-9">QTY</th>
+                      <th className="border border-black px-1 py-1 w-11">Discount (%)</th>
+                      <th className="border border-black px-1 py-1 w-16">UNIT PRICE AFTER<br />DISCOUNT (vnd)</th>
+                      <th className="border border-black px-1 py-1 w-20">TOTAL<br />(vnd)</th>
+                      <th className="border border-black px-1 py-1 w-14">REMARK</th>
+                    </tr>
+                    <tr className="bg-[#FCE4A6] text-[#7A3E00] text-center font-bold">
+                      <th className="border border-black px-1 py-1">STT.</th>
+                      <th className="border border-black px-1 py-1">Mã SP</th>
+                      <th className="border border-black px-1 py-1">Mã Barcode</th>
+                      <th className="border border-black px-1 py-1">Hình ảnh</th>
+                      <th className="border border-black px-1.5 py-1">Tên SP</th>
+                      <th className="border border-black px-1 py-1">Đơn vị</th>
+                      <th className="border border-black px-1 py-1">Đơn giá<br />(vnd)</th>
+                      <th className="border border-black px-1 py-1">Số lượng</th>
+                      <th className="border border-black px-1 py-1">Chiết khấu (%)</th>
+                      <th className="border border-black px-1 py-1">Đơn giá sau chiết khấu<br />(vnd)</th>
+                      <th className="border border-black px-1 py-1">Thành tiền<br />(vnd)</th>
+                      <th className="border border-black px-1 py-1">Ghi chú</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {items.map((it, idx) => (
-                      <tr key={idx}>
-                        <td className="border border-[#9d8369] p-1.5 text-center">{idx + 1}</td>
-                        <td className="border border-[#9d8369] p-1.5 font-mono text-[10px] text-center">{it.product_code || ''}</td>
-                        <td className="border border-[#9d8369] p-1.5 font-mono text-[10px]">{it.barcode}</td>
-                        <td className="border border-[#9d8369] p-1 text-center">
-                          {it.image_url ? (
-                            <img src={it.image_url} alt={it.product_name} className="w-10 h-10 object-cover mx-auto rounded" />
-                          ) : (
-                            <span className="text-[9px] text-gray-400">—</span>
-                          )}
+                    {items.map((it, idx) => {
+                      const discPct = Number(it.discount_pct || 0);
+                      const netPrice = Number(it.unit_price_after_disc || 0) || Math.round(Number(it.unit_price || 0) * (1 - discPct / 100));
+                      const lineTotal = Number(it.line_total || 0) || Math.round(Number(it.qty || 0) * netPrice);
+                      return (
+                        <tr key={idx} style={{ breakInside: 'avoid' }}>
+                          <td className="border border-black px-1 py-1 text-center">{idx + 1}</td>
+                          <td className="border border-black px-1 py-1 text-center font-mono text-[9px]">{it.product_code || ''}</td>
+                          <td className="border border-black px-1 py-1 text-center font-mono text-[9px]">{it.barcode || ''}</td>
+                          <td className="border border-black p-0.5 text-center">
+                            {it.image_url ? (
+                              <img src={it.image_url} alt={it.product_name} className="w-8 h-8 object-cover mx-auto" />
+                            ) : ''}
+                          </td>
+                          <td className="border border-black px-1.5 py-1 text-center">{it.product_name}</td>
+                          <td className="border border-black px-1 py-1 text-center">{it.unit || ''}</td>
+                          <td className="border border-black px-1.5 py-1 text-right font-mono">{fmtVnDot(it.unit_price)}</td>
+                          <td className="border border-black px-1 py-1 text-center">{it.qty}</td>
+                          <td className="border border-black px-1 py-1 text-center">{discPct > 0 ? `${discPct}%` : ''}</td>
+                          <td className="border border-black px-1.5 py-1 text-right font-mono">{fmtVnDot(netPrice)}</td>
+                          <td className="border border-black px-1.5 py-1 text-right font-mono">{fmtVnDot(lineTotal)}</td>
+                          <td className="border border-black px-1 py-1">{it.remark || ''}</td>
+                        </tr>
+                      );
+                    })}
+
+                    {/* Totals */}
+                    <tr>
+                      <td colSpan={10} className="border border-black px-2 py-1 text-right font-bold">
+                        TỔNG TIỀN TRƯỚC THUẾ / TOTAL AMOUNT
+                      </td>
+                      <td className="border border-black px-1.5 py-1 text-right font-mono font-bold">
+                        {fmtVnDot(po.subtotal)}
+                      </td>
+                      <td className="border border-black"></td>
+                    </tr>
+                    <tr>
+                      <td colSpan={10} className="border border-black px-2 py-1 text-right font-bold">
+                        THUẾ / VAT {Number(po.vat_rate || 0) > 0 ? `(${po.vat_rate}%)` : ''}
+                      </td>
+                      <td className="border border-black px-1.5 py-1 text-right font-mono font-bold">
+                        {vatAmt > 0 ? fmtVnDot(vatAmt) : '-'}
+                      </td>
+                      <td className="border border-black"></td>
+                    </tr>
+                    <tr className="bg-[#FFF2CC]">
+                      <td colSpan={10} className="border border-black px-2 py-1 text-right font-bold">
+                        TỔNG TIỀN SAU THUẾ / TOTAL AFTER VAT
+                      </td>
+                      <td className="border border-black px-1.5 py-1 text-right font-mono font-bold">
+                        {fmtVnDot(grandTotal)}
+                      </td>
+                      <td className="border border-black"></td>
+                    </tr>
+
+                    {/* Payment Schedule Rows (from Payment Terms master) */}
+                    {Number(po.is_sample) === 1 ? (
+                      <tr>
+                        <td colSpan={10} className="border border-black px-2 py-1.5 text-right italic">
+                          Đơn hàng mẫu trưng bày / mẫu thử (Sample Order — không phát sinh công nợ thanh toán)
                         </td>
-                        <td className="border border-[#9d8369] p-1.5 font-medium">{pName(it.barcode, it.product_name)}</td>
-                        <td className="border border-[#9d8369] p-1.5 text-center">{it.unit || 'Cái'}</td>
-                        <td className="border border-[#9d8369] p-1.5 text-center font-semibold">{it.qty}</td>
-                        <td className="border border-[#9d8369] p-1.5 text-right font-mono">{fmtNumPlain(it.unit_price)}</td>
-                        <td className="border border-[#9d8369] p-1.5 text-right font-mono font-semibold">{fmtNumPlain(it.line_total)}</td>
-                        <td className="border border-[#9d8369] p-1.5">{it.remark || ''}</td>
+                        <td className="border border-black px-1.5 py-1.5 text-right font-mono">-</td>
+                        <td className="border border-black"></td>
                       </tr>
-                    ))}
-                    <tr className="font-bold bg-[#FAF7F2]">
-                      <td colSpan={8} className="border border-[#9d8369] p-1.5 text-right">TỔNG TIỀN TRƯỚC THUẾ / TOTAL AMOUNT</td>
-                      <td className="border border-[#9d8369] p-1.5 text-right font-mono">{fmtNumPlain(po.subtotal)}</td>
-                      <td className="border border-[#9d8369] p-1.5"></td>
-                    </tr>
-                    <tr className="font-bold text-[#9A2B26]">
-                      <td colSpan={8} className="border border-[#9d8369] p-1.5 text-right">THUẾ / VAT ({Number(po.vat_rate || 0)}%)</td>
-                      <td className="border border-[#9d8369] p-1.5 text-right font-mono">{fmtNumPlain(po.vat_amount)}</td>
-                      <td className="border border-[#9d8369] p-1.5"></td>
-                    </tr>
-                    <tr className="font-bold bg-amber-100 text-xs">
-                      <td colSpan={8} className="border border-[#9d8369] p-1.5 text-right">TỔNG TIỀN SAU THUẾ / TOTAL AFTER VAT</td>
-                      <td className="border border-[#9d8369] p-1.5 text-right font-mono">{fmtNumPlain(po.total_after_vat)}</td>
-                      <td className="border border-[#9d8369] p-1.5"></td>
-                    </tr>
-                    {(is5050 || Number(po.deposit_pct || 0) > 0) ? (
+                    ) : is2Tranche ? (
                       <>
                         <tr>
-                          <td colSpan={8} className="border border-[#9d8369] p-1.5 text-right">
-                            <strong>Thanh toán đợt 1 – {depPct}%</strong> (trong vòng 10 ngày làm việc kể từ ngày ký Hợp đồng hoặc Đơn đặt hàng)<br />
-                            <span className="text-[10px] text-[#6e5543]">1st Payment - {depPct}% (within 10 working days from signing Contract or PO)</span>
+                          <td colSpan={10} className="border border-black px-2 py-1.5 text-right">
+                            <div>{termObj?.p1_vn || `Thanh toán đợt 1 – ${p1Pct}% (trong vòng 10 ngày làm việc kể từ ngày ký PO)`}</div>
+                            <div className="text-[9px]">{termObj?.p1_en || `1st Payment - ${p1Pct}% (within 10 working days from signing PO)`}</div>
                           </td>
-                          <td className="border border-[#9d8369] p-1.5 text-right font-mono font-semibold">{fmtNumPlain(po.deposit_amount)}</td>
-                          <td className="border border-[#9d8369] p-1.5">{po.deposit_paid ? `Đã TT ${po.deposit_paid_date || ''}` : ''}</td>
+                          <td className="border border-black px-1.5 py-1.5 text-right font-mono">{fmtVnDot(p1Amt)}</td>
+                          <td className="border border-black"></td>
                         </tr>
                         <tr>
-                          <td colSpan={8} className="border border-[#9d8369] p-1.5 text-right">
-                            <strong>Thanh toán đợt 2 – {balPct}%</strong> (sau 30 ngày kể từ ngày nhận đủ hàng hóa và chứng từ hợp lệ)<br />
-                            <span className="text-[10px] text-[#6e5543]">2nd Payment - {balPct}% (after 30 days from receiving sufficient goods &amp; valid documents)</span>
+                          <td colSpan={10} className="border border-black px-2 py-1.5 text-right">
+                            <div>{termObj?.p2_vn || `Thanh toán đợt 2 – ${p2Pct}% (trong vòng 30 ngày kể từ ngày nhận đủ hàng và hóa đơn VAT)`}</div>
+                            <div className="text-[9px]">{termObj?.p2_en || `2nd Payment - ${p2Pct}% (within 30 days after receiving goods & valid VAT invoice)`}</div>
                           </td>
-                          <td className="border border-[#9d8369] p-1.5 text-right font-mono font-semibold">{fmtNumPlain(po.balance_amount)}</td>
-                          <td className="border border-[#9d8369] p-1.5">{po.balance_paid ? `Đã TT ${po.balance_paid_date || ''}` : ''}</td>
+                          <td className="border border-black px-1.5 py-1.5 text-right font-mono">{fmtVnDot(p2Amt)}</td>
+                          <td className="border border-black"></td>
                         </tr>
                       </>
                     ) : (
                       <tr>
-                        <td colSpan={8} className="border border-[#9d8369] p-1.5 text-right">
-                          <strong>Điều khoản thanh toán / Payment Terms:</strong>{' '}
-                          {po.payment_terms_note || (po.payment_mode === '100_COD' ? 'Thanh toán 100% khi giao nhận hàng (COD)' : po.payment_mode === 'CONSIGNMENT' ? 'Đối soát bán hàng & thanh toán theo kỳ ký gửi' : 'Thanh toán 100% sau 30 ngày kể từ ngày nhận đủ hàng & hóa đơn VAT hợp lệ (Net 30)')}
+                        <td colSpan={10} className="border border-black px-2 py-1.5 text-right">
+                          <div>{termObj?.p1_vn || po.payment_terms_note || 'Thanh toán – 100% (trong vòng 30 ngày kể từ cuối tháng có ngày nhận hàng).'}</div>
+                          <div className="text-[9px]">{termObj?.p1_en || 'Payment - 100% (within 30 days after the end of the month in which goods are received)'}</div>
                         </td>
-                        <td className="border border-[#9d8369] p-1.5 text-right font-mono font-semibold">{fmtNumPlain(po.balance_amount || po.total_after_vat)}</td>
-                        <td className="border border-[#9d8369] p-1.5">{po.balance_paid ? `Đã TT ${po.balance_paid_date || ''}` : ''}</td>
+                        <td className="border border-black px-1.5 py-1.5 text-right font-mono">{fmtVnDot(grandTotal)}</td>
+                        <td className="border border-black"></td>
                       </tr>
                     )}
                   </tbody>
                 </table>
 
                 {po.notes && (
-                  <div className="p-2.5 rounded border border-[#E6DDD1] bg-[#FAF7F2]">
-                    <strong>Ghi chú đơn đặt hàng:</strong> {po.notes}
+                  <div className="text-[10px] pt-1">
+                    <strong>Ghi chú / Notes:</strong> {po.notes}
                   </div>
                 )}
 
-                <div className="grid grid-cols-2 gap-8 pt-6 text-center text-xs">
+                {/* Signatures */}
+                <div className="grid grid-cols-2 gap-12 pt-5 text-center text-[11px]">
                   <div>
-                    <div className="font-bold">Bên A / INVOICE TO</div>
-                    <div className="text-[10px] text-gray-500 mb-14">(Đại diện Công ty TNHH Kohnan Việt Nam)</div>
+                    <div className="font-bold">Bên A/ INVOICE</div>
+                    <div className="h-20" />
                     <div className="font-bold tracking-wide">HAMA TAKESHI</div>
                   </div>
                   <div>
                     <div className="font-bold">Bên B / VENDOR</div>
-                    <div className="text-[10px] text-gray-500 mb-14">(Xác nhận ký &amp; đóng dấu)</div>
-                    <div className="font-semibold">{po.vendor_legal_name || po.supplier_name}</div>
+                    <div className="h-20" />
                   </div>
                 </div>
               </div>
             );
           })()}
 
-          {/* Official Footer */}
-          <div className="mt-10 pt-3 border-t border-[#D6BCA5] text-[10px] text-center text-[#6e5543]">
-            {benomFooter}
-          </div>
+          {/* Official Footer (non-PO documents) */}
+          {!isPoDoc && (
+            <div className="mt-10 pt-3 border-t border-[#D6BCA5] text-[10px] text-center text-[#6e5543]">
+              {benomFooter}
+            </div>
+          )}
         </div>
       </div>
     </div>

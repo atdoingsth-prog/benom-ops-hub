@@ -1,11 +1,70 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle, CheckCircle2, Download, ExternalLink, FileCheck2,
-  FileText, Plus, Search, ShieldCheck, Trash2, Wallet, X,
+  FileText, Plus, Printer, Search, ShieldCheck, Trash2, Wallet, X,
 } from 'lucide-react';
 import { apiDownload, apiGet, apiSend, AuthUser, canDo, fmtNum, fmtVnd } from '../api';
 import { useI18n } from '../i18n';
 import NumberInput from './NumberInput';
+
+const PaymentTermsPanel = lazy(() => import('./PaymentTermsPanel'));
+
+function printPaymentRequestDoc(pr: any) {
+  const w = window.open('', '_blank', 'width=900,height=720');
+  if (!w) return;
+  const rowsHtml = (pr.rows || []).map((r: any, idx: number) => `
+    <tr>
+      <td style="text-align:center">${idx + 1}</td>
+      <td>${r.po_no || ''} ${r.po_cloud_no ? `<br/><small>Cloud: ${r.po_cloud_no}</small>` : ''}</td>
+      <td>${r.payment_stage || ''} ${r.payment_pct ? `(${r.payment_pct}%)` : ''}</td>
+      <td>${r.invoice_ref || ''}</td>
+      <td style="text-align:right;font-weight:700">${Number(r.amount_vnd || 0).toLocaleString('vi-VN')}</td>
+    </tr>
+  `).join('');
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"/><title>Payment Request ${pr.pr_no}</title>
+  <style>
+    body{font-family:Arial,sans-serif;font-size:12px;color:#111;padding:24px;line-height:1.45}
+    h1{font-size:17px;text-align:center;margin:8px 0 2px;text-transform:uppercase}
+    .sub{text-align:center;font-size:12px;font-weight:700;margin-bottom:14px}
+    .meta{width:100%;border-collapse:collapse;margin-bottom:12px}
+    .meta td{padding:4px 6px;vertical-align:top}
+    .tbl{width:100%;border-collapse:collapse;margin-top:8px}
+    .tbl th,.tbl td{border:1px solid #333;padding:6px 8px}
+    .tbl th{background:#f3ede3;font-size:11px}
+    .sigs{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:32px;text-align:center}
+    .sigs .box{min-height:90px}
+    @media print{button{display:none}}
+  </style></head><body>
+    <div style="display:flex;justify-content:space-between;font-size:11px;border-bottom:2px solid #222;padding-bottom:6px">
+      <div><strong>CÔNG TY TNHH KOHNAN VIỆT NAM</strong><br/>Phòng 5F-05, Tầng 5, Lotte Mart Phú Thọ, 968 Đường 3/2, TP.HCM</div>
+      <div style="text-align:right"><strong>PR No.: ${pr.pr_no}</strong><br/>Date: ${pr.pr_date}</div>
+    </div>
+    <h1>GIẤY ĐỀ NGHỊ THANH TOÁN</h1>
+    <div class="sub">PAYMENT REQUEST FORM</div>
+    <table class="meta">
+      <tr><td style="width:170px"><strong>Người đề nghị / Requester:</strong></td><td>${pr.employee_name || 'Phạm Thị Thảo'}</td><td style="width:140px"><strong>Bộ phận / Dept:</strong></td><td>${pr.department || 'Benom'}</td></tr>
+      <tr><td><strong>Nhà cung cấp / Payee:</strong></td><td colspan="3"><strong>${pr.supplier_name || ''}</strong></td></tr>
+      <tr><td><strong>Địa chỉ / Address:</strong></td><td colspan="3">${pr.supplier_address || ''}</td></tr>
+      <tr><td><strong>Tài khoản / Bank Account:</strong></td><td>${pr.bank_account || ''}</td><td><strong>Ngân hàng / Bank:</strong></td><td>${pr.bank_name || ''}</td></tr>
+      <tr><td><strong>Số PO Nội bộ (BN):</strong></td><td>${(pr.po_nos || []).join(', ') || '—'}</td><td><strong>Số PO Cloud:</strong></td><td>${(pr.cloud_nos || []).join(', ') || '—'}</td></tr>
+      <tr><td><strong>Hạn thanh toán / Deadline:</strong></td><td><strong>${pr.deadline || '—'}</strong></td><td><strong>Số HĐ / Contract:</strong></td><td>${pr.contract_no || '—'}</td></tr>
+    </table>
+    <table class="tbl">
+      <thead><tr><th style="width:40px">STT</th><th>Số PO (BN / Cloud)</th><th>Đợt thanh toán</th><th>Số Hóa Đơn VAT</th><th style="text-align:right">Số tiền (VND)</th></tr></thead>
+      <tbody>
+        ${rowsHtml}
+        <tr><td colspan="4" style="text-align:right;font-weight:700">TỔNG CỘNG / TOTAL (VND)</td><td style="text-align:right;font-weight:700;font-size:13px">${Number(pr.total_amount || 0).toLocaleString('vi-VN')}</td></tr>
+      </tbody>
+    </table>
+    <div class="sigs">
+      <div class="box"><strong>Người lập biểu / Prepared by</strong><br/><br/><br/><br/>Phạm Thị Thảo</div>
+      <div class="box"><strong>Kiểm tra / Verified by</strong><br/><br/><br/><br/>Trần Thị Quỳnh Nhi</div>
+      <div class="box"><strong>Phê duyệt / Approved by</strong><br/><br/><br/><br/>Hama Takeshi</div>
+    </div>
+    <div style="text-align:center;margin-top:20px"><button onclick="window.print()" style="padding:8px 18px;font-weight:700;cursor:pointer">In Giấy Đề Nghị Thanh Toán (Print)</button></div>
+  </body></html>`);
+  w.document.close();
+}
 
 interface Props {
   user: AuthUser;
@@ -27,6 +86,9 @@ export default function ApContractsPanel({ user, onToast, mode = 'both' }: Props
   const canExport = canDo(user, 'merchandise.ap', 'export') || canDo(user, 'merchandise.suppliers', 'export');
 
   const [tab, setTab] = useState<'payments' | 'contracts'>(mode === 'contracts' ? 'contracts' : 'payments');
+  const [apSubTab, setApSubTab] = useState<'tracking' | 'terms'>('tracking');
+  const [selectedPayIds, setSelectedPayIds] = useState<number[]>([]);
+  const [prCreating, setPrCreating] = useState(false);
   const activeTab: 'payments' | 'contracts' = mode === 'ap' ? 'payments' : mode === 'contracts' ? 'contracts' : tab;
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<any>(null);
@@ -38,12 +100,19 @@ export default function ApContractsPanel({ user, onToast, mode = 'both' }: Props
   const [payForm, setPayForm] = useState({
     po_id: '' as string | number,
     po_no: '',
+    po_cloud_no: '',
+    payment_term_code: '',
+    payment_no: 1,
+    payment_pct: 50,
     supplier_code: '',
     supplier_name: '',
     payment_stage: 'Đặt cọc (Deposit)',
     amount_vnd: 0,
+    trigger_date: '',
     due_date: '',
     paid_date: '',
+    submit_portal_date: '',
+    pr_no: '',
     status: 'Pending',
     docs_complete: false,
     invoice_ref: '',
@@ -95,12 +164,32 @@ export default function ApContractsPanel({ user, onToast, mode = 'both' }: Props
     return list.filter(p => {
       if (statusFilter !== 'ALL' && p.effective_status !== statusFilter) return false;
       if (lq) {
-        const hay = `${p.po_no} ${p.supplier_name} ${p.payment_stage} ${p.invoice_ref} ${p.notes}`.toLowerCase();
+        const hay = `${p.po_no} ${p.po_cloud_no || ''} ${p.pr_no || ''} ${p.payment_term_code || ''} ${p.supplier_name} ${p.payment_stage} ${p.invoice_ref} ${p.notes}`.toLowerCase();
         if (!hay.includes(lq)) return false;
       }
       return true;
     });
   }, [data?.payments, q, statusFilter]);
+
+  const toggleSelectPay = (id: number) => {
+    setSelectedPayIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
+  };
+
+  const handleCreatePr = async () => {
+    if (!selectedPayIds.length) return;
+    setPrCreating(true);
+    try {
+      const res = await apiSend<{ ok: boolean; pr: any }>('/api/merchandise/ap-payments/create-pr', 'POST', { payment_ids: selectedPayIds });
+      onToast(t(`Đã tạo Payment Request ${res.pr?.pr_no} cho ${selectedPayIds.length} đợt thanh toán!`, `Created Payment Request ${res.pr?.pr_no}!`));
+      setSelectedPayIds([]);
+      await load(true);
+      if (res.pr) printPaymentRequestDoc(res.pr);
+    } catch (err: any) {
+      onToast(err.message, 'err');
+    } finally {
+      setPrCreating(false);
+    }
+  };
 
   const filteredContracts = useMemo(() => {
     const list: any[] = data?.contracts || [];
@@ -120,8 +209,10 @@ export default function ApContractsPanel({ user, onToast, mode = 'both' }: Props
   const openNewPayment = () => {
     setEditPayId(null);
     setPayForm({
-      po_id: '', po_no: '', supplier_code: '', supplier_name: '',
-      payment_stage: 'Đặt cọc (Deposit)', amount_vnd: 0, due_date: '', paid_date: '',
+      po_id: '', po_no: '', po_cloud_no: '', payment_term_code: '', payment_no: 1, payment_pct: 50,
+      supplier_code: '', supplier_name: '',
+      payment_stage: 'Đặt cọc (Deposit)', amount_vnd: 0, trigger_date: '', due_date: '', paid_date: '',
+      submit_portal_date: '', pr_no: '',
       status: 'Pending', docs_complete: false, invoice_ref: '', drive_url: '', notes: '',
     });
     setShowPayForm(true);
@@ -132,12 +223,19 @@ export default function ApContractsPanel({ user, onToast, mode = 'both' }: Props
     setPayForm({
       po_id: p.po_id || '',
       po_no: p.po_no || '',
+      po_cloud_no: p.po_cloud_no || '',
+      payment_term_code: p.payment_term_code || '',
+      payment_no: Number(p.payment_no) || 1,
+      payment_pct: Number(p.payment_pct) || 0,
       supplier_code: p.supplier_code || '',
       supplier_name: p.supplier_name || '',
       payment_stage: p.payment_stage || 'Đặt cọc (Deposit)',
       amount_vnd: Number(p.amount_vnd) || 0,
+      trigger_date: p.trigger_date || '',
       due_date: p.due_date || '',
       paid_date: p.paid_date || '',
+      submit_portal_date: p.submit_portal_date || '',
+      pr_no: p.pr_no || '',
       status: p.status || 'Pending',
       docs_complete: Boolean(p.docs_complete),
       invoice_ref: p.invoice_ref || '',
@@ -437,119 +535,170 @@ export default function ApContractsPanel({ user, onToast, mode = 'both' }: Props
               {t(`Hợp đồng & NDA (${summary.total_contracts || 0})`, `Contracts & NDA (${summary.total_contracts || 0})`)}
             </button>
           </div>
+        ) : mode === 'ap' ? (
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setApSubTab('tracking')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${apSubTab === 'tracking' ? 'bg-[#3B281A] text-white' : 'bg-[#F4ECE0] text-[#3B281A] hover:bg-[#E8DBC8]'}`}
+            >
+              {t(`Payment Tracking (${summary.total_payments || 0})`, `Payment Tracking (${summary.total_payments || 0})`)}
+            </button>
+            <button
+              type="button"
+              onClick={() => setApSubTab('terms')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${apSubTab === 'terms' ? 'bg-[#3B281A] text-white' : 'bg-[#F4ECE0] text-[#3B281A] hover:bg-[#E8DBC8]'}`}
+            >
+              {t('Payment Terms & Gán NCC', 'Payment Terms & Suppliers')}
+            </button>
+          </div>
         ) : (
           <div className="text-xs font-bold text-[#3B281A] flex items-center gap-1.5">
-            {mode === 'ap' ? <Wallet className="w-4 h-4 text-[#224B85]" /> : <ShieldCheck className="w-4 h-4 text-[#4E2C61]" />}
+            <ShieldCheck className="w-4 h-4 text-[#4E2C61]" />
             <span>
-              {mode === 'ap'
-                ? t(`Công nợ & Lịch thanh toán PO (${summary.total_payments || 0})`, `Supplier AP & PO Payments (${summary.total_payments || 0})`)
-                : t(`Hợp đồng, NDA & Chứng nhận Pháp lý SP (${summary.total_contracts || 0})`, `Supplier Contracts, NDA & Product Compliance (${summary.total_contracts || 0})`)}
+              {t(`Hợp đồng, NDA & Chứng nhận Pháp lý SP (${summary.total_contracts || 0})`, `Supplier Contracts, NDA & Product Compliance (${summary.total_contracts || 0})`)}
             </span>
           </div>
         )}
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-[#8E7C6D] absolute left-2.5 top-2" />
-            <input
-              value={q}
-              onChange={e => setQ(e.target.value)}
-              placeholder={activeTab === 'payments' ? t('Tìm PO, NCC, hóa đơn...', 'Search PO, supplier, invoice...') : t('Tìm NCC, HĐ, danh mục SP, ATTP...', 'Search supplier, contract, cert...')}
-              className="pl-8 pr-2.5 py-1.5 rounded-lg border border-[#D6BCA5] text-xs w-52"
-            />
-          </div>
-          <select
-            value={statusFilter}
-            onChange={e => setStatusFilter(e.target.value)}
-            className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] text-xs bg-white"
-          >
-            <option value="ALL">{t('Tất cả trạng thái', 'All Status')}</option>
-            {activeTab === 'payments' ? (
-              <>
-                <option value="Overdue">{t('Quá hạn', 'Overdue')}</option>
-                <option value="Pending">{t('Chờ thanh toán', 'Pending')}</option>
-                <option value="Approved">{t('Đã duyệt chi', 'Approved')}</option>
-                <option value="Paid">{t('Đã thanh toán', 'Paid')}</option>
-              </>
-            ) : (
-              <>
-                <option value="Active">{t('HĐ còn hiệu lực', 'Active')}</option>
-                <option value="Expiring Soon">{t('Sắp hết hạn (≤30N)', 'Expiring ≤30d')}</option>
-                <option value="Expired">{t('Đã hết hạn', 'Expired')}</option>
-                <option value="COMP_VERIFIED">{t('✓ Đủ pháp lý mở PO', '✓ PO Ready (Verified)')}</option>
-                <option value="COMP_MISSING">{t('⚠ Thiếu CN — Chặn PO', '⚠ PO Gate Blocked')}</option>
-              </>
+        {!(mode === 'ap' && apSubTab === 'terms') && (
+          <div className="flex flex-wrap items-center gap-2">
+            {activeTab === 'payments' && selectedPayIds.length > 0 && canUpdate && (
+              <button
+                type="button"
+                disabled={prCreating}
+                onClick={handleCreatePr}
+                className="px-3 py-1.5 rounded-lg bg-[#234E36] text-white text-xs font-bold hover:bg-[#1a3a28] inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                {prCreating
+                  ? t('Đang tạo PR...', 'Creating PR...')
+                  : t(`Tạo & In Payment Request (${selectedPayIds.length})`, `Create & Print PR (${selectedPayIds.length})`)}
+              </button>
             )}
-          </select>
-          {canExport && (
-            <button
-              type="button"
-              onClick={exportExcel}
-              className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-[#3B281A] text-xs font-semibold hover:bg-[#FAF7F2] inline-flex items-center gap-1 cursor-pointer"
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-[#8E7C6D] absolute left-2.5 top-2" />
+              <input
+                value={q}
+                onChange={e => setQ(e.target.value)}
+                placeholder={activeTab === 'payments' ? t('Tìm BN PO, PO Cloud, PR, NCC...', 'Search BN PO, Cloud PO, PR, supplier...') : t('Tìm NCC, HĐ, danh mục SP, ATTP...', 'Search supplier, contract, cert...')}
+                className="pl-8 pr-2.5 py-1.5 rounded-lg border border-[#D6BCA5] text-xs w-52"
+              />
+            </div>
+            <select
+              value={statusFilter}
+              onChange={e => setStatusFilter(e.target.value)}
+              className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] text-xs bg-white"
             >
-              <Download className="w-3.5 h-3.5" /> Excel
-            </button>
-          )}
-          {canCreate && (
-            <button
-              type="button"
-              onClick={() => activeTab === 'payments' ? openNewPayment() : openNewContract()}
-              className="px-3 py-1.5 rounded-lg bg-[#224B85] text-white text-xs font-bold hover:bg-[#1a3a68] inline-flex items-center gap-1 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              {activeTab === 'payments' ? t('Thêm đợt thanh toán', 'Add Payment') : t('Thêm HĐ / Chứng nhận SP', 'Add Contract / Cert')}
-            </button>
-          )}
-        </div>
+              <option value="ALL">{t('Tất cả trạng thái', 'All Status')}</option>
+              {activeTab === 'payments' ? (
+                <>
+                  <option value="Overdue">{t('Quá hạn', 'Overdue')}</option>
+                  <option value="Pending">{t('Chờ thanh toán', 'Pending')}</option>
+                  <option value="Approved">{t('Đã duyệt chi', 'Approved')}</option>
+                  <option value="Paid">{t('Đã thanh toán', 'Paid')}</option>
+                </>
+              ) : (
+                <>
+                  <option value="Active">{t('HĐ còn hiệu lực', 'Active')}</option>
+                  <option value="Expiring Soon">{t('Sắp hết hạn (≤30N)', 'Expiring ≤30d')}</option>
+                  <option value="Expired">{t('Đã hết hạn', 'Expired')}</option>
+                  <option value="COMP_VERIFIED">{t('✓ Đủ pháp lý mở PO', '✓ PO Ready (Verified)')}</option>
+                  <option value="COMP_MISSING">{t('⚠ Thiếu CN — Chặn PO', '⚠ PO Gate Blocked')}</option>
+                </>
+              )}
+            </select>
+            {canExport && (
+              <button
+                type="button"
+                onClick={exportExcel}
+                className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-[#3B281A] text-xs font-semibold hover:bg-[#FAF7F2] inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" /> Excel
+              </button>
+            )}
+            {canCreate && (
+              <button
+                type="button"
+                onClick={() => activeTab === 'payments' ? openNewPayment() : openNewContract()}
+                className="px-3 py-1.5 rounded-lg bg-[#224B85] text-white text-xs font-bold hover:bg-[#1a3a68] inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                {activeTab === 'payments' ? t('Thêm đợt thanh toán', 'Add Payment') : t('Thêm HĐ / Chứng nhận SP', 'Add Contract / Cert')}
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Table */}
+      {/* Payment Terms Tab (when mode === 'ap' && apSubTab === 'terms') */}
+      {mode === 'ap' && apSubTab === 'terms' ? (
+        <Suspense fallback={<div className="p-8 text-center text-xs text-[#6e5543] bg-white rounded-xl border border-[#E6DDD1]">{t('Đang tải Payment Terms...', 'Loading Payment Terms...')}</div>}>
+          <PaymentTermsPanel canEdit={canUpdate || canCreate} canDelete={canDelete} onToast={onToast} />
+        </Suspense>
+      ) : (
+      /* Table */
       <div className="bg-white border border-[#E6DDD1] rounded-xl overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
           {activeTab === 'payments' ? (
             <table className="w-full text-xs">
               <thead className="bg-[#F6EFE4] text-[#6e5543] border-b border-[#E6DDD1]">
                 <tr>
-                  <th className="py-2.5 px-3 text-left">{t('Số PO / NCC', 'PO / Supplier')}</th>
-                  <th className="py-2.5 px-3 text-left">{t('Đợt thanh toán', 'Stage')}</th>
+                  <th className="py-2.5 px-2 text-center w-8" title={t('Chọn tạo Payment Request', 'Select for PR')}>PR</th>
+                  <th className="py-2.5 px-3 text-left">{t('PO Nội bộ / PO Cloud', 'BN PO / Cloud PO')}</th>
+                  <th className="py-2.5 px-3 text-left">{t('NCC & Term', 'Supplier & Term')}</th>
+                  <th className="py-2.5 px-3 text-left">{t('Đợt TT / %', 'Tranche / %')}</th>
                   <th className="py-2.5 px-3 text-right">{t('Số tiền', 'Amount')}</th>
-                  <th className="py-2.5 px-3 text-left">{t('Hạn TT / Đã trả', 'Due / Paid')}</th>
-                  <th className="py-2.5 px-3 text-center">{t('Chứng từ', 'Docs')}</th>
+                  <th className="py-2.5 px-3 text-left">{t('Trigger / Hạn TT', 'Trigger / Due')}</th>
+                  <th className="py-2.5 px-3 text-left">{t('PR No. / Portal', 'PR No. / Portal')}</th>
                   <th className="py-2.5 px-3 text-center">{t('Trạng thái', 'Status')}</th>
                   <th className="py-2.5 px-3 text-right">{t('Thao tác', 'Actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EFE7DC]">
                 {loading ? (
-                  <tr><td colSpan={7} className="py-8 text-center text-[#6e5543]">{t('Đang tải công nợ NCC...', 'Loading AP schedule...')}</td></tr>
+                  <tr><td colSpan={9} className="py-8 text-center text-[#6e5543]">{t('Đang tải Payment Tracking...', 'Loading Payment Tracking...')}</td></tr>
                 ) : filteredPayments.length === 0 ? (
-                  <tr><td colSpan={7} className="py-8 text-center text-[#6e5543]">{t('Chưa có lịch thanh toán nào. Bấm "Thêm đợt thanh toán" để tạo từ PO.', 'No payment schedules yet.')}</td></tr>
+                  <tr><td colSpan={9} className="py-8 text-center text-[#6e5543]">{t('Chưa có đợt thanh toán nào.', 'No payment schedules yet.')}</td></tr>
                 ) : filteredPayments.map(p => (
-                  <tr key={p.id} className="hover:bg-[#FAF7F2]">
-                    <td className="py-2.5 px-3">
-                      <div className="font-bold text-[#3B281A]">{p.po_no || '—'}</div>
-                      <div className="text-[11px] text-[#6e5543]">{p.supplier_name}</div>
+                  <tr key={p.id} className={`hover:bg-[#FAF7F2] ${selectedPayIds.includes(p.id) ? 'bg-blue-50/50' : ''}`}>
+                    <td className="py-2.5 px-2 text-center">
+                      <input
+                        type="checkbox"
+                        checked={selectedPayIds.includes(p.id)}
+                        onChange={() => toggleSelectPay(p.id)}
+                        className="accent-[#234E36] cursor-pointer"
+                      />
+                    </td>
+                    <td className="py-2.5 px-3 whitespace-nowrap">
+                      <div className="font-mono font-bold text-[#3B281A]">{p.po_no || '—'}</div>
+                      {p.po_cloud_no && <div className="text-[10px] font-mono text-[#224B85]">Cloud: {p.po_cloud_no}</div>}
                     </td>
                     <td className="py-2.5 px-3">
-                      <div className="font-semibold text-[#3B281A]">{p.payment_stage}</div>
+                      <div className="font-semibold text-[#3B281A] max-w-[180px] truncate" title={p.supplier_name}>{p.supplier_name}</div>
+                      {p.payment_term_code && (
+                        <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded bg-blue-50 text-[#224B85] border border-blue-200 font-mono text-[10px] font-bold">
+                          {p.payment_term_code}
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <div className="font-semibold text-[#3B281A]">
+                        {p.payment_stage} {Number(p.payment_pct) > 0 ? `(${p.payment_pct}%)` : ''}
+                      </div>
                       {p.invoice_ref && <div className="text-[10px] font-mono text-[#6e5543]">HĐ: {p.invoice_ref}</div>}
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono font-bold text-[#224B85] whitespace-nowrap">{fmtVnd(p.amount_vnd)}</td>
-                    <td className="py-2.5 px-3 font-mono text-[11px]">
+                    <td className="py-2.5 px-3 font-mono text-[11px] whitespace-nowrap">
+                      {p.trigger_date && <div className="text-[10px] text-[#7A6351]">Trg: {p.trigger_date}</div>}
                       <div className={p.is_overdue ? 'text-rose-700 font-bold' : p.is_due_7d ? 'text-amber-800 font-bold' : 'text-[#3B281A]'}>
-                        {p.due_date || '—'}
+                        Due: {p.due_date || '—'}
                       </div>
                       {p.paid_date && <div className="text-[10px] text-[#234E36]">Paid: {p.paid_date}</div>}
                     </td>
-                    <td className="py-2.5 px-3 text-center">
-                      <button
-                        type="button"
-                        disabled={!canUpdate}
-                        onClick={() => toggleDocs(p)}
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border cursor-pointer disabled:cursor-default ${p.docs_complete ? 'bg-emerald-50 text-[#234E36] border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'}`}
-                      >
-                        {p.docs_complete ? t('✓ Đủ bộ', '✓ Complete') : t('Thiếu CT', 'Missing')}
-                      </button>
+                    <td className="py-2.5 px-3 font-mono text-[11px] whitespace-nowrap">
+                      {p.pr_no ? <div className="font-bold text-[#234E36]">{p.pr_no}</div> : <span className="text-[#A08F80]">—</span>}
+                      {p.submit_portal_date && <div className="text-[10px] text-[#6e5543]">Portal: {p.submit_portal_date}</div>}
                     </td>
                     <td className="py-2.5 px-3 text-center">
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${payBadge(p.effective_status)}`}>
@@ -557,11 +706,6 @@ export default function ApContractsPanel({ user, onToast, mode = 'both' }: Props
                       </span>
                     </td>
                     <td className="py-2.5 px-3 text-right whitespace-nowrap space-x-1">
-                      {p.drive_url && (
-                        <a href={p.drive_url} target="_blank" rel="noreferrer" className="inline-flex items-center px-1.5 py-1 rounded border border-[#D6BCA5] text-[#224B85] hover:bg-blue-50" title="Google Drive">
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
-                      )}
                       {canUpdate && p.status !== 'Paid' && (
                         <button type="button" onClick={() => markPaid(p)} className="px-2 py-1 rounded bg-[#234E36] text-white text-[10px] font-bold hover:bg-[#1a3a28] cursor-pointer" title={t('Đánh dấu đã trả', 'Mark Paid')}>
                           <CheckCircle2 className="w-3 h-3 inline mr-0.5" />Paid
@@ -661,6 +805,7 @@ export default function ApContractsPanel({ user, onToast, mode = 'both' }: Props
           )}
         </div>
       </div>
+      )}
 
       {/* Payment Modal */}
       {showPayForm && (
@@ -704,8 +849,36 @@ export default function ApContractsPanel({ user, onToast, mode = 'both' }: Props
                 <NumberInput value={payForm.amount_vnd} onChange={v => setPayForm(f => ({ ...f, amount_vnd: v }))} className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] font-mono" />
               </label>
               <label className="block">
-                <span className="font-semibold text-[#6e5543]">{t('Hạn thanh toán', 'Due Date')}</span>
+                <span className="font-semibold text-[#6e5543]">{t('Số PO Nội bộ (BN)', 'BN PO No.')}</span>
+                <input value={payForm.po_no} onChange={e => setPayForm(f => ({ ...f, po_no: e.target.value }))} className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] font-mono" />
+              </label>
+              <label className="block">
+                <span className="font-semibold text-[#224B85]">{t('Số PO Cloud', 'PO Cloud No.')}</span>
+                <input value={payForm.po_cloud_no} onChange={e => setPayForm(f => ({ ...f, po_cloud_no: e.target.value }))} className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-blue-300 font-mono" />
+              </label>
+              <label className="block">
+                <span className="font-semibold text-[#6e5543]">{t('Mã Payment Term', 'Payment Term')}</span>
+                <input value={payForm.payment_term_code} onChange={e => setPayForm(f => ({ ...f, payment_term_code: e.target.value }))} placeholder="2T-10 / 1T-30..." className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] font-mono" />
+              </label>
+              <label className="block">
+                <span className="font-semibold text-[#6e5543]">{t('% Thanh toán đợt này', 'Payment %')}</span>
+                <NumberInput format={false} value={payForm.payment_pct} onChange={v => setPayForm(f => ({ ...f, payment_pct: v }))} className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] font-mono" />
+              </label>
+              <label className="block">
+                <span className="font-semibold text-[#6e5543]">{t('Trigger Date (PO / Giao)', 'Trigger Date')}</span>
+                <input type="date" value={payForm.trigger_date} onChange={e => setPayForm(f => ({ ...f, trigger_date: e.target.value }))} className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5]" />
+              </label>
+              <label className="block">
+                <span className="font-semibold text-[#6e5543]">{t('Hạn thanh toán (Due Date)', 'Due Date')}</span>
                 <input type="date" value={payForm.due_date} onChange={e => setPayForm(f => ({ ...f, due_date: e.target.value }))} className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5]" />
+              </label>
+              <label className="block">
+                <span className="font-semibold text-[#6e5543]">{t('Ngày gửi Portal', 'Submit Portal Date')}</span>
+                <input type="date" value={payForm.submit_portal_date} onChange={e => setPayForm(f => ({ ...f, submit_portal_date: e.target.value }))} className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5]" />
+              </label>
+              <label className="block">
+                <span className="font-semibold text-[#6e5543]">{t('Số PR (Payment Request)', 'PR No.')}</span>
+                <input value={payForm.pr_no} onChange={e => setPayForm(f => ({ ...f, pr_no: e.target.value }))} className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] font-mono" />
               </label>
               <label className="block">
                 <span className="font-semibold text-[#6e5543]">{t('Trạng thái', 'Status')}</span>

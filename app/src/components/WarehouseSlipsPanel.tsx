@@ -647,7 +647,7 @@ export default function WarehouseSlipsPanel({
                           <div className="min-w-0">
                             <div className="font-semibold text-[#3B281A]">{pName(it.barcode, it.product_name) || it.barcode}</div>
                             <div className="font-mono text-[10px] text-[#6e5543] mt-0.5">
-                              {it.barcode} • {t('YC (ERP):', 'Req (ERP):')} <strong>{it.qty}</strong> {it.unit}
+                              {it.barcode} • {t('YC (Cloud):', 'Req (Cloud):')} <strong>{it.qty}</strong> {it.unit}
                               {bpu > 1 && <span className="ml-1.5 px-1.5 py-0.5 rounded bg-blue-50 text-[#224B85] font-sans font-semibold">{bpu} kiện/bộ = {Number(it.qty) * bpu} kiện</span>}
                               {slipIs9005 && upb > 1 && <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-50 text-amber-900 font-sans font-semibold">{upb} pcs/thùng = {Number(it.qty) / upb} thùng CBM</span>}
                             </div>
@@ -884,7 +884,7 @@ export default function WarehouseSlipsPanel({
               <div className="bg-[#F8F4EC] p-3.5 rounded-xl border border-[#D6BCA5] space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-[#3B281A]">
-                    {t(`Chọn hàng hóa từ Master Data (Hiện tồn ERP ${warehouseCode})`, `Pick from Master Data (ERP ${warehouseCode} stock)`)}
+                    {t(`Chọn hàng hóa từ Master Data (Hiện tồn Cloud ${warehouseCode})`, `Pick from Master Data (Cloud ${warehouseCode} stock)`)}
                   </span>
                   <button
                     type="button"
@@ -992,7 +992,7 @@ export default function WarehouseSlipsPanel({
 
                           {overStock && (
                             <div className="text-[10px] text-[#9A2B26] font-semibold">
-                              ⚠ {t(`Cảnh báo: Số lượng xuất (${it.qty}) vượt tồn ERP ${warehouseCode} hiện tại (${it.stock_cur})!`, `Warning: Outbound qty (${it.qty}) exceeds ERP ${warehouseCode} stock (${it.stock_cur})!`)}
+                              ⚠ {t(`Cảnh báo: Số lượng xuất (${it.qty}) vượt tồn Cloud ${warehouseCode} hiện tại (${it.stock_cur})!`, `Warning: Outbound qty (${it.qty}) exceeds Cloud ${warehouseCode} stock (${it.stock_cur})!`)}
                             </div>
                           )}
                         </div>

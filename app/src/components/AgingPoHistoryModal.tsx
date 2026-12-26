@@ -102,9 +102,9 @@ export default function AgingPoHistoryModal({ item, reportMonth, onClose, onOpen
       label: t('Tất cả nguồn', 'All Sources'),
       count: receipts.length + internalPos.length + erpMonthly.length + warehouseSlips.length,
     },
-    { id: 'receipts', label: t('Phiếu nhập PO (ERP)', 'ERP PO Receipts'), count: receipts.length },
+    { id: 'receipts', label: t('Phiếu nhập PO (Cloud)', 'Cloud PO Receipts'), count: receipts.length },
     { id: 'internal_pos', label: t('PO Nội bộ', 'Internal POs'), count: internalPos.length },
-    { id: 'erp_monthly', label: t('Lịch sử XNT ERP', 'ERP Monthly In/Out'), count: erpMonthly.length },
+    { id: 'erp_monthly', label: t('Lịch sử XNT Cloud', 'Cloud Monthly In/Out'), count: erpMonthly.length },
     { id: 'slips', label: t('Phiếu Kho 9005/3001', 'Warehouse Slips'), count: warehouseSlips.length },
   ];
 
@@ -220,10 +220,10 @@ export default function AgingPoHistoryModal({ item, reportMonth, onClose, onOpen
               </div>
 
               <div className="bg-[#F8F4EC] border border-[#E6DDD1] rounded-lg px-3 py-2">
-                <div className="text-[11px] text-[#6e5543]">{t('Số đơn PO / Phiếu nhập', 'POs / ERP Receipts')}</div>
+                <div className="text-[11px] text-[#6e5543]">{t('Số đơn PO / Phiếu nhập', 'POs / Cloud Receipts')}</div>
                 <div className="text-base font-bold text-[#3B281A] mt-0.5">
                   {loading ? '...' : `${(summary.distinct_po_nos || []).length} PO`}
-                  <span className="text-xs font-normal text-[#6e5543]"> · {summary.receipts_count || 0} {t('dòng ERP', 'lines')}</span>
+                  <span className="text-xs font-normal text-[#6e5543]"> · {summary.receipts_count || 0} {t('dòng Cloud', 'lines')}</span>
                 </div>
                 <div className="text-[11px] text-[#6e5543]">
                   Normal: <strong>{summary.receipts_normal_count || 0}</strong> · Adjust: <strong>{summary.receipts_adjust_count || 0}</strong>
@@ -231,7 +231,7 @@ export default function AgingPoHistoryModal({ item, reportMonth, onClose, onOpen
               </div>
 
               <div className="bg-[#F8F4EC] border border-[#E6DDD1] rounded-lg px-3 py-2">
-                <div className="text-[11px] text-[#6e5543]">{t('Tổng SL nhập ERP (PO)', 'Total ERP Receipt Qty')}</div>
+                <div className="text-[11px] text-[#6e5543]">{t('Tổng SL nhập Cloud (PO)', 'Total Cloud Receipt Qty')}</div>
                 <div className="text-base font-bold text-[#234E36] mt-0.5">
                   {loading ? '...' : fmtNum(summary.receipts_total_qty || 0)} <span className="text-xs font-normal text-[#6e5543]">pcs</span>
                 </div>
@@ -250,7 +250,7 @@ export default function AgingPoHistoryModal({ item, reportMonth, onClose, onOpen
                       : t('Chưa có trong PurchasSlipDetail', 'Not in PurchasSlipDetail')}
                 </div>
                 <div className="text-[11px] text-[#6e5543] mt-0.5">
-                  {t('Tháng có nhập ERP', 'ERP Inbound Months')}: <strong>{summary.erp_inbound_months || 0}</strong> ({fmtNum(summary.erp_total_income_qty || 0)} pcs)
+                  {t('Tháng có nhập Cloud', 'Cloud Inbound Months')}: <strong>{summary.erp_inbound_months || 0}</strong> ({fmtNum(summary.erp_total_income_qty || 0)} pcs)
                 </div>
               </div>
             </div>
@@ -321,7 +321,7 @@ export default function AgingPoHistoryModal({ item, reportMonth, onClose, onOpen
 
           {loading ? (
             <div className="bg-white border border-[#E6DDD1] rounded-xl py-12 text-center text-sm text-[#6e5543]">
-              {t('Đang tải lịch sử PO & biến động tồn kho ERP...', 'Loading PO receipts & ERP inventory movement history...')}
+              {t('Đang tải lịch sử PO & biến động tồn kho Cloud...', 'Loading PO receipts & Cloud inventory movement history...')}
             </div>
           ) : error ? (
             <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-sm text-[#9A2B26] flex items-center gap-2">
@@ -330,13 +330,13 @@ export default function AgingPoHistoryModal({ item, reportMonth, onClose, onOpen
             </div>
           ) : (
             <div className="space-y-4">
-              {/* Section 1: ERP Purchase Receipts (PurchasSlipDetail) */}
+              {/* Section 1: Cloud Purchase Receipts (PurchasSlipDetail) */}
               {showReceipts && (
                 <div className="bg-white border border-[#E6DDD1] rounded-xl overflow-hidden">
                   <div className="px-4 py-2.5 bg-[#F8F4EC] border-b border-[#E6DDD1] flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 font-bold text-sm text-[#3B281A]">
                       <FileSpreadsheet className="w-4 h-4 text-[#224B85]" />
-                      {t('1. Lịch sử Phiếu nhập PO từ ERP (PurchasSlipDetail)', '1. ERP Purchase Receipts (PurchasSlipDetail)')}
+                      {t('1. Lịch sử Phiếu nhập PO từ Cloud (PurchasSlipDetail)', '1. Cloud Purchase Receipts (PurchasSlipDetail)')}
                     </div>
                     <span className="text-xs text-[#6e5543]">
                       {receipts.length} {t('dòng chứng từ', 'receipt lines')}
@@ -345,8 +345,8 @@ export default function AgingPoHistoryModal({ item, reportMonth, onClose, onOpen
                   {receipts.length === 0 ? (
                     <div className="px-4 py-5 text-xs text-[#6e5543]">
                       {t(
-                        'Chưa có chứng từ nhập PO cho Barcode này trong bảng PurchasSlipDetail (hiện dữ liệu PO ERP mới import kỳ gần nhất 09–12/2026 tại 3001; lô tồn cũ hơn hoặc hàng điều chuyển kho xem ở mục Biến động XNT ERP bên dưới).',
-                        'No ERP PO receipt lines in PurchasSlipDetail for this Barcode yet (check Internal POs or ERP Monthly Inbound timeline below for older/transferred batches).'
+                        'Chưa có chứng từ nhập PO cho Barcode này trong bảng PurchasSlipDetail (hiện dữ liệu PO Cloud mới import kỳ gần nhất 09–12/2026 tại 3001; lô tồn cũ hơn hoặc hàng điều chuyển kho xem ở mục Biến động XNT Cloud bên dưới).',
+                        'No Cloud PO receipt lines in PurchasSlipDetail for this Barcode yet (check Internal POs or Cloud Monthly Inbound timeline below for older/transferred batches).'
                       )}
                     </div>
                   ) : (
@@ -358,7 +358,7 @@ export default function AgingPoHistoryModal({ item, reportMonth, onClose, onOpen
                             <th className="py-2 px-3 text-left">{t('Ngày nhập PO', 'Purchased Date')}</th>
                             <th className="py-2 px-3 text-left">{t('Số PO', 'PO No.')}</th>
                             <th className="py-2 px-3 text-left">{t('Ngày đặt', 'Order Date')}</th>
-                            <th className="py-2 px-3 text-left">{t('Số Slip ERP', 'Slip No.')}</th>
+                            <th className="py-2 px-3 text-left">{t('Số Slip Cloud', 'Slip No.')}</th>
                             <th className="py-2 px-3 text-left">{t('Phân loại', 'Division')}</th>
                             <th className="py-2 px-3 text-left">{t('Nhà cung cấp', 'Supplier')}</th>
                             <th className="py-2 px-3 text-right">{t('SL Nhập', 'Qty')}</th>
@@ -467,13 +467,13 @@ export default function AgingPoHistoryModal({ item, reportMonth, onClose, onOpen
                 </div>
               )}
 
-              {/* Section 3: ERP 16-Month In/Out History (erp_snapshots) */}
+              {/* Section 3: Cloud 16-Month In/Out History (erp_snapshots) */}
               {showErpMonthly && (
                 <div className="bg-white border border-[#E6DDD1] rounded-xl overflow-hidden">
                   <div className="px-4 py-2.5 bg-[#F8F4EC] border-b border-[#E6DDD1] flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 font-bold text-sm text-[#3B281A]">
                       <Calendar className="w-4 h-4 text-[#8B5E3C]" />
-                      {t('3. Lịch sử Nhập / Xuất / Tồn theo tháng (ERP InventoryPLU)', '3. Monthly ERP In / Out / Closing Timeline')}
+                      {t('3. Lịch sử Nhập / Xuất / Tồn theo tháng (Cloud InventoryPLU)', '3. Monthly Cloud In / Out / Closing Timeline')}
                     </div>
                     <span className="text-xs text-[#6e5543]">
                       {erpMonthly.length} {t('dòng tháng', 'month rows')} · {t('Dòng tô xanh = có nhập kho (tạo lô FIFO)', 'Highlighted = Inbound month (FIFO layer)')}
@@ -481,7 +481,7 @@ export default function AgingPoHistoryModal({ item, reportMonth, onClose, onOpen
                   </div>
                   {erpMonthly.length === 0 ? (
                     <div className="px-4 py-4 text-xs text-[#6e5543]">
-                      {t('Chưa có lịch sử InventoryPLU hàng tháng cho Barcode này.', 'No monthly ERP snapshot rows for this Barcode.')}
+                      {t('Chưa có lịch sử InventoryPLU hàng tháng cho Barcode này.', 'No monthly Cloud snapshot rows for this Barcode.')}
                     </div>
                   ) : (
                     <div className="overflow-x-auto max-h-[340px]">
@@ -618,8 +618,8 @@ export default function AgingPoHistoryModal({ item, reportMonth, onClose, onOpen
         <div className="px-5 py-3 bg-white border-t border-[#E6DDD1] flex items-center justify-between text-xs text-[#6e5543]">
           <span>
             {t(
-              'Mẹo: Nhấp vào các tab trên để lọc riêng Phiếu nhập PO ERP, PO nội bộ, XNT theo tháng hoặc Phiếu kho.',
-              'Tip: Use tabs above to filter ERP PO receipts, internal POs, monthly XNT, or warehouse slips.'
+              'Mẹo: Nhấp vào các tab trên để lọc riêng Phiếu nhập PO Cloud, PO nội bộ, XNT theo tháng hoặc Phiếu kho.',
+              'Tip: Use tabs above to filter Cloud PO receipts, internal POs, monthly XNT, or warehouse slips.'
             )}
           </span>
           <button

@@ -337,7 +337,7 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast, o
               {data?.sources && (
                 <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#F8F4EC] border border-[#D6BCA5] text-[#6e5543] font-semibold">
                   {Object.entries(data.sources).map(([k, v]) =>
-                    `${k}: ${v === 'imported' ? t('File Aging gốc', 'Imported Sheet') : v === 'imported_category' ? t('Category Aging + FIFO', 'Category Sheet + FIFO') : t('Tính FIFO từ ERP', 'ERP FIFO')}`
+                    `${k}: ${v === 'imported' ? t('File Aging gốc', 'Imported Sheet') : v === 'imported_category' ? t('Category Aging + FIFO', 'Category Sheet + FIFO') : t('Tính FIFO từ Cloud', 'Cloud FIFO')}`
                   ).join(' • ')}
                 </span>
               )}
@@ -577,7 +577,7 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast, o
                   ['summary', t('Tổng hợp Store', 'Store Summary'), Store],
                   ['master_category', t('Theo Master Category', 'By Master Category'), Package],
                   ['layer1', t('Theo Layer 1', 'By Layer 1'), Layers],
-                  ['category', t('Theo Category ERP', 'By ERP Category'), Warehouse],
+                  ['category', t('Theo Category Cloud', 'By Cloud Category'), Warehouse],
                   ['barcode', t('Chi tiết Barcode (FIFO)', 'Barcode FIFO Detail'), Package],
                 ] as const).map(([m, lbl, Icon]) => (
                   <button
@@ -719,7 +719,7 @@ export default function AgingStockPanel({ user, initialStore = 'ALL', onToast, o
                       )}
                       {viewMode === 'category' && (
                         <>
-                          <th className="py-2.5 px-2.5">Category ERP</th>
+                          <th className="py-2.5 px-2.5">Category Cloud</th>
                           <th className="py-2.5 px-2.5">Layer 1–4</th>
                         </>
                       )}

@@ -23,10 +23,16 @@ import {
 export const merchandiseRouter = Router();
 
 function computePoTotals(rawItems, rawVatRate, rawPayMode, rawDepPct) {
+  const defaultVat = Math.max(0, Number(rawVatRate ?? 8) || 0);
   const items = (Array.isArray(rawItems) ? rawItems : []).map(it => {
     const qty = Math.max(1, Number(it.qty) || 1);
     const unitPrice = Math.max(0, Number(it.unit_price) || 0);
-    const lineTotal = Math.round(qty * unitPrice);
+    const discPct = Math.max(0, Math.min(100, Number(it.discount_pct) || 0));
+    const unitAfterDisc = it.unit_price_after_disc !== undefined && Number(it.unit_price_after_disc) > 0 && discPct === 0
+      ? Math.round(Number(it.unit_price_after_disc))
+      : Math.round(unitPrice * (1 - discPct / 100));
+    const lineTotal = Math.round(qty * unitAfterDisc);
+    const itemVatRate = it.vat_rate !== undefined && it.vat_rate !== '' ? Math.max(0, Number(it.vat_rate) || 0) : defaultVat;
     return {
       product_code: String(it.product_code || '').trim(),
       barcode: String(it.barcode || '').trim(),
@@ -36,13 +42,16 @@ function computePoTotals(rawItems, rawVatRate, rawPayMode, rawDepPct) {
       qty,
       received_qty: Math.max(0, Number(it.received_qty) || 0),
       unit_price: unitPrice,
+      discount_pct: discPct,
+      unit_price_after_disc: unitAfterDisc,
+      vat_rate: itemVatRate,
       line_total: lineTotal,
       remark: String(it.remark || '').trim(),
     };
   });
   const subtotal = items.reduce((s, it) => s + it.line_total, 0);
-  const vatRate = Math.max(0, Number(rawVatRate ?? 8) || 0);
-  const vatAmount = Math.round((subtotal * vatRate) / 100);
+  const vatRate = defaultVat;
+  const vatAmount = Math.round(items.reduce((s, it) => s + (it.line_total * it.vat_rate) / 100, 0));
   const totalAfterVat = subtotal + vatAmount;
   const paymentMode = String(rawPayMode || '50_50').trim();
   const depPct = paymentMode === '50_50'
@@ -55,6 +64,103 @@ function computePoTotals(rawItems, rawVatRate, rawPayMode, rawDepPct) {
   return { items, subtotal, vatRate, vatAmount, totalAfterVat, paymentMode, depPct, depositAmount, balanceAmount };
 }
 
+function addWorkingDaysIso(isoDate, workingDays) {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return '';
+  const d = new Date(`${isoDate}T00:00:00Z`);
+  let left = Math.max(0, Number(workingDays) || 0);
+  while (left > 0) {
+    d.setUTCDate(d.getUTCDate() + 1);
+    const dow = d.getUTCDay();
+    if (dow !== 0 && dow !== 6) left--;
+  }
+  return d.toISOString().slice(0, 10);
+}
+
+function addDaysFromEndOfMonthIso(isoDate, days) {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return '';
+  const [y, m] = isoDate.split('-').map(Number);
+  const eom = new Date(Date.UTC(y, m, 0)); // last day of month
+  eom.setUTCDate(eom.getUTCDate() + Math.max(0, Number(days) || 0));
+  return eom.toISOString().slice(0, 10);
+}
+
+async function nextBnPoNo(dateIso) {
+  const baseDate = /^\d{4}-\d{2}-\d{2}$/.test(String(dateIso || '')) ? String(dateIso) : getVnIsoDate();
+  const yymmdd = `${baseDate.slice(2, 4)}${baseDate.slice(5, 7)}${baseDate.slice(8, 10)}`;
+  const prefix = `BN${yymmdd}`;
+  const existing = await dbAll(`SELECT po_no FROM purchase_orders WHERE po_no = ? OR po_no LIKE ?`, [prefix, `${prefix}_%`]);
+  if (existing.length === 0) return prefix;
+  let maxIdx = 0;
+  for (const r of existing) {
+    const m = String(r.po_no || '').match(/_(\d+)$/);
+    if (m) maxIdx = Math.max(maxIdx, Number(m[1]));
+    else maxIdx = Math.max(maxIdx, 1);
+  }
+  return `${prefix}_${maxIdx + 1}`;
+}
+
+async function syncPoPaymentsOnPoMutation(po, actorName) {
+  if (!po || !po.id) return;
+  if (Number(po.is_sample)) return; // Sample POs are NEVER tracked in Payment Tracking
+  const existingPays = await dbAll(`SELECT * FROM po_payments WHERE po_id = ? OR po_no = ? ORDER BY payment_no ASC, id ASC`, [po.id, po.po_no]);
+  const termCode = String(po.payment_term_code || '').trim();
+  const term = termCode ? await dbGet(`SELECT * FROM payment_terms WHERE code = ?`, [termCode]) : null;
+  const actualDate = String(po.actual_delivery_date || '').trim();
+
+  if (existingPays.length === 0) {
+    const total = Number(po.total_after_vat) || 0;
+    if (total <= 0) return;
+    if (term && term.payment_type === '2 TIMES' && Number(term.p2_pct) > 0) {
+      const amt1 = Math.round((total * Number(term.p1_pct)) / 100);
+      const amt2 = total - amt1;
+      const due1 = addWorkingDaysIso(po.po_date, term.p1_days);
+      const due2 = actualDate ? addDaysFromEndOfMonthIso(actualDate, term.p2_days) : '';
+      await dbBatch([
+        {
+          sql: `INSERT INTO po_payments (po_id, po_no, po_cloud_no, supplier_code, supplier_name, payment_stage, payment_term_code, payment_no, payment_pct, amount_vnd, trigger_date, due_date, status, created_by)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          args: [po.id, po.po_no, po.po_cloud_no || '', po.supplier_code || '', po.supplier_name, `Đợt 1 (${term.p1_pct}%)`, term.code, 1, term.p1_pct, amt1, po.po_date || '', due1, 'Pending', actorName],
+        },
+        {
+          sql: `INSERT INTO po_payments (po_id, po_no, po_cloud_no, supplier_code, supplier_name, payment_stage, payment_term_code, payment_no, payment_pct, amount_vnd, trigger_date, due_date, status, created_by)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          args: [po.id, po.po_no, po.po_cloud_no || '', po.supplier_code || '', po.supplier_name, `Đợt 2 (${term.p2_pct}%)`, term.code, 2, term.p2_pct, amt2, actualDate, due2, 'Pending', actorName],
+        },
+      ]);
+    } else {
+      const days = term ? Number(term.p1_days) || 30 : 30;
+      const due1 = actualDate ? addDaysFromEndOfMonthIso(actualDate, days) : '';
+      await dbRun(
+        `INSERT INTO po_payments (po_id, po_no, po_cloud_no, supplier_code, supplier_name, payment_stage, payment_term_code, payment_no, payment_pct, amount_vnd, trigger_date, due_date, status, created_by)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [po.id, po.po_no, po.po_cloud_no || '', po.supplier_code || '', po.supplier_name, 'Thanh toán 100%', term?.code || termCode || '1T-30', 1, 100, total, actualDate, due1, 'Pending', actorName]
+      );
+    }
+    return;
+  }
+
+  // Sync PO Cloud No. & recalculate due_date when actual_delivery_date is filled
+  for (const pay of existingPays) {
+    let nextTrigger = pay.trigger_date || '';
+    let nextDue = pay.due_date || '';
+    if (actualDate && pay.status !== 'Paid') {
+      const isDeliveryTriggered = (term?.payment_type === '2 TIMES' && Number(pay.payment_no) === 2)
+        || (term?.payment_type !== '2 TIMES' && Number(pay.payment_no) === 1);
+      if (isDeliveryTriggered) {
+        nextTrigger = actualDate;
+        const dDays = term ? (Number(pay.payment_no) === 2 ? Number(term.p2_days) : Number(term.p1_days)) : 30;
+        if (!nextDue || pay.trigger_date !== actualDate) {
+          nextDue = addDaysFromEndOfMonthIso(actualDate, dDays);
+        }
+      }
+    }
+    await dbRun(
+      `UPDATE po_payments SET po_id = ?, po_cloud_no = ?, trigger_date = ?, due_date = ?, updated_at = ? WHERE id = ?`,
+      [po.id, po.po_cloud_no || pay.po_cloud_no || '', nextTrigger, nextDue, getVnDateTime(), pay.id]
+    );
+  }
+}
+
 async function fetchPoWithItems(id) {
   const po = await dbGet(`SELECT * FROM purchase_orders WHERE id = ?`, [id]);
   if (!po) return null;
@@ -63,8 +169,8 @@ async function fetchPoWithItems(id) {
 }
 
 // Static /next-no and /calendar MUST stay before /:id (CS-005)
-merchandiseRouter.get('/api/purchase-orders/next-no', requirePerm('merchandise', 'view'), wrap(async (_req, res) => {
-  res.json({ po_no: await nextPoNo() });
+merchandiseRouter.get('/api/purchase-orders/next-no', requirePerm('merchandise', 'view'), wrap(async (req, res) => {
+  res.json({ po_no: await nextBnPoNo(req.query.date) });
 }));
 
 function extractIsoDateFromText(val) {
@@ -87,8 +193,9 @@ merchandiseRouter.get('/api/purchase-orders/calendar', requireAnyPerm(['merchand
 
   const pos = await dbAll(`
     SELECT id, po_no, revision_no, po_date, po_category, supplier_code, supplier_name,
-           ship_to_warehouse, delivery_schedule, final_inspection_date,
-           total_after_vat, deposit_paid, balance_paid, status, notes
+           ship_to_warehouse, delivery_schedule, requested_delivery_date, confirmed_delivery_date,
+           actual_delivery_date, final_inspection_date, po_cloud_no, purchase_slip_no,
+           is_sample, total_after_vat, deposit_paid, balance_paid, status, description, notes
     FROM purchase_orders
     WHERE status != 'Cancelled'
     ORDER BY po_date DESC, id DESC
@@ -102,10 +209,13 @@ merchandiseRouter.get('/api/purchase-orders/calendar', requireAnyPerm(['merchand
   let unscheduledCount = 0;
 
   const enrichedPos = pos.map(po => {
-    const deliveryDate = extractIsoDateFromText(po.delivery_schedule);
+    const reqDate = extractIsoDateFromText(po.requested_delivery_date);
+    const confDate = extractIsoDateFromText(po.confirmed_delivery_date);
+    const actDate = extractIsoDateFromText(po.actual_delivery_date);
+    const deliveryDate = actDate || confDate || reqDate || extractIsoDateFromText(po.delivery_schedule);
     const inspectionDate = extractIsoDateFromText(po.final_inspection_date);
     const poDate = extractIsoDateFromText(po.po_date);
-    const isDone = ['Delivered', 'Completed'].includes(po.status);
+    const isDone = Boolean(actDate) || ['Delivered', 'Completed'].includes(po.status);
     const isOverdue = !isDone && Boolean(deliveryDate) && deliveryDate < today;
     if (isOverdue) overdueCount++;
     if (!isDone && !deliveryDate) unscheduledCount++;
@@ -116,7 +226,9 @@ merchandiseRouter.get('/api/purchase-orders/calendar', requireAnyPerm(['merchand
         event_id: `del-${po.id}`,
         po_id: po.id,
         po_no: po.po_no,
-        event_type: 'delivery',
+        po_cloud_no: po.po_cloud_no || '',
+        is_sample: Number(po.is_sample) ? 1 : 0,
+        event_type: actDate ? 'delivered' : 'delivery',
         date: deliveryDate,
         supplier_name: po.supplier_name,
         po_category: po.po_category,
@@ -124,7 +236,7 @@ merchandiseRouter.get('/api/purchase-orders/calendar', requireAnyPerm(['merchand
         total_after_vat: po.total_after_vat,
         status: po.status,
         is_overdue: isOverdue,
-        label: po.delivery_schedule,
+        label: actDate ? `Đã nhận thực tế (${actDate})` : confDate ? `NCC xác nhận giao` : `Dự kiến giao`,
       });
     }
     if (inspectionDate) {
@@ -183,6 +295,7 @@ merchandiseRouter.get('/api/purchase-orders/calendar', requireAnyPerm(['merchand
       overdue_count: overdueCount,
       unscheduled_count: unscheduledCount,
     },
+    all_events: events.sort((a, b) => a.date.localeCompare(b.date) || a.po_no.localeCompare(b.po_no)),
     month_events: monthEvents,
     all_pos: enrichedPos,
   };
@@ -190,29 +303,37 @@ merchandiseRouter.get('/api/purchase-orders/calendar', requireAnyPerm(['merchand
 }));
 
 merchandiseRouter.put('/api/purchase-orders/:id/schedule', requireAnyPerm(['merchandise.orders', 'update'], ['merchandise', 'update']), wrap(async (req, res) => {
-  const ex = await dbGet(`SELECT id, po_no, delivery_schedule, final_inspection_date, ship_to_warehouse FROM purchase_orders WHERE id = ?`, [req.params.id]);
+  const ex = await dbGet(`SELECT * FROM purchase_orders WHERE id = ?`, [req.params.id]);
   if (!ex) return res.status(404).json({ error: 'Không tìm thấy đơn PO' });
   const b = req.body || {};
-  const nextDel = b.delivery_schedule !== undefined ? String(b.delivery_schedule).trim() : ex.delivery_schedule;
-  const nextInsp = b.final_inspection_date !== undefined ? String(b.final_inspection_date).trim() : ex.final_inspection_date;
-  const nextWh = b.ship_to_warehouse !== undefined ? String(b.ship_to_warehouse).trim() : ex.ship_to_warehouse;
+  const nextDel = b.delivery_schedule !== undefined ? String(b.delivery_schedule).trim() : (ex.delivery_schedule || '');
+  const nextConf = b.confirmed_delivery_date !== undefined ? String(b.confirmed_delivery_date).trim() : (nextDel || ex.confirmed_delivery_date || '');
+  const nextAct = b.actual_delivery_date !== undefined ? String(b.actual_delivery_date).trim() : (ex.actual_delivery_date || '');
+  const nextInsp = b.final_inspection_date !== undefined ? String(b.final_inspection_date).trim() : (ex.final_inspection_date || '');
+  const nextWh = b.ship_to_warehouse !== undefined ? String(b.ship_to_warehouse).trim() : (ex.ship_to_warehouse || '3001');
+  const nextCloud = b.po_cloud_no !== undefined ? String(b.po_cloud_no).trim() : (ex.po_cloud_no || '');
+  const nextSlip = b.purchase_slip_no !== undefined ? String(b.purchase_slip_no).trim() : (ex.purchase_slip_no || '');
+  const nextStatus = nextAct && !['Delivered', 'Completed'].includes(ex.status) ? 'Delivered' : ex.status;
   await dbRun(
-    `UPDATE purchase_orders SET delivery_schedule = ?, final_inspection_date = ?, ship_to_warehouse = ?, updated_at = ? WHERE id = ?`,
-    [nextDel, nextInsp, nextWh, getVnDateTime(), req.params.id]
+    `UPDATE purchase_orders SET delivery_schedule = ?, confirmed_delivery_date = ?, actual_delivery_date = ?, final_inspection_date = ?, ship_to_warehouse = ?, po_cloud_no = ?, purchase_slip_no = ?, status = ?, updated_at = ? WHERE id = ?`,
+    [nextDel, nextConf, nextAct, nextInsp, nextWh, nextCloud, nextSlip, nextStatus, getVnDateTime(), req.params.id]
   );
+  const updatedPo = await dbGet(`SELECT * FROM purchase_orders WHERE id = ?`, [req.params.id]);
+  await syncPoPaymentsOnPoMutation(updatedPo, req.user?.full_name || req.user?.email || 'Admin');
   clearServerCache();
-  await logAudit(req, 'UPDATE_PO_SCHEDULE', 'PURCHASE_ORDER', ex.po_no, `Cập nhật lịch giao ${ex.po_no}: giao=${nextDel || '—'}, QC=${nextInsp || '—'}, kho=${nextWh || '—'}`);
+  await logAudit(req, 'UPDATE_PO_SCHEDULE', 'PURCHASE_ORDER', ex.po_no, `Cập nhật lịch giao ${ex.po_no}: xác nhận=${nextConf || '—'}, thực nhận=${nextAct || '—'}, PO Cloud=${nextCloud || '—'}`);
   res.json({ ok: true });
 }));
 
 merchandiseRouter.get('/api/purchase-orders', requirePerm('merchandise', 'view'), wrap(async (req, res) => {
   const status = String(req.query.status || '').trim();
   const category = String(req.query.po_category || '').trim();
+  const sampleFilter = String(req.query.is_sample || '').trim();
   const supplier = String(req.query.supplier || '').trim();
   const q = String(req.query.q || '').trim();
-  const limit = Math.max(1, Math.min(200, Number(req.query.limit) || 40));
+  const limit = Math.max(1, Math.min(200, Number(req.query.limit) || 60));
   const offset = Math.max(0, Number(req.query.offset) || 0);
-  const cacheKey = `po:${status}:${category}:${supplier}:${q}:${limit}:${offset}`;
+  const cacheKey = `po:${status}:${category}:${sampleFilter}:${supplier}:${q}:${limit}:${offset}`;
   const cached = getServerCache(cacheKey);
   if (cached) {
     res.setHeader('X-Total-Count', String(cached.total));
@@ -223,23 +344,38 @@ merchandiseRouter.get('/api/purchase-orders', requirePerm('merchandise', 'view')
   const params = [];
   if (status) { where += ` AND status = ?`; params.push(status); }
   if (category) { where += ` AND po_category = ?`; params.push(category); }
+  if (sampleFilter === '1') { where += ` AND COALESCE(is_sample, 0) = 1`; }
+  else if (sampleFilter === '0') { where += ` AND COALESCE(is_sample, 0) = 0`; }
   if (supplier && supplier !== 'ALL') { where += ` AND supplier_name = ?`; params.push(supplier); }
   if (q) {
-    where += ` AND (po_no LIKE ? OR supplier_name LIKE ? OR vendor_legal_name LIKE ? OR contract_no LIKE ?)`;
-    params.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
+    where += ` AND (po_no LIKE ? OR po_cloud_no LIKE ? OR purchase_slip_no LIKE ? OR supplier_name LIKE ? OR vendor_legal_name LIKE ? OR contract_no LIKE ?)`;
+    params.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
   }
 
-  const [countRow, pos, summaryRow] = await Promise.all([
+  const today = getVnIsoDate();
+  const [countRow, pos, summaryRow, allPays] = await Promise.all([
     dbGet(`SELECT COUNT(*) as c FROM purchase_orders ${where}`, params),
     dbAll(`SELECT * FROM purchase_orders ${where} ORDER BY po_date DESC, id DESC LIMIT ? OFFSET ?`, [...params, limit, offset]),
     dbGet(`
       SELECT COUNT(*) as total_pos,
              SUM(CASE WHEN status NOT IN ('Completed','Cancelled') THEN 1 ELSE 0 END) as active_pos,
+             SUM(CASE WHEN COALESCE(is_sample,0) = 1 AND status != 'Cancelled' THEN 1 ELSE 0 END) as sample_pos,
+             SUM(CASE WHEN COALESCE(po_cloud_no,'') = '' AND COALESCE(is_sample,0) = 0 AND status != 'Cancelled' THEN 1 ELSE 0 END) as missing_cloud_pos,
              SUM(CASE WHEN COALESCE(final_inspection_date,'') != '' AND status IN ('Confirmed','Inspecting') THEN 1 ELSE 0 END) as inspecting_pos,
-             COALESCE(SUM(CASE WHEN status != 'Cancelled' THEN total_after_vat ELSE 0 END), 0) as total_value_vnd
+             COALESCE(SUM(CASE WHEN status != 'Cancelled' AND COALESCE(is_sample,0) = 0 THEN total_after_vat ELSE 0 END), 0) as total_value_vnd
       FROM purchase_orders
     `),
+    dbAll(`SELECT po_id, po_no, amount_vnd, due_date, status FROM po_payments`),
   ]);
+
+  const paysByPoNo = new Map();
+  for (const pay of allPays) {
+    const key = String(pay.po_no || '').trim();
+    if (!key) continue;
+    const arr = paysByPoNo.get(key) || [];
+    arr.push(pay);
+    paysByPoNo.set(key, arr);
+  }
 
   if (pos.length > 0) {
     const ids = pos.map(p => p.id);
@@ -250,7 +386,28 @@ merchandiseRouter.get('/api/purchase-orders', requirePerm('merchandise', 'view')
       if (!byPo.has(it.po_id)) byPo.set(it.po_id, []);
       byPo.get(it.po_id).push(it);
     }
-    for (const p of pos) p.items = byPo.get(p.id) || [];
+    for (const p of pos) {
+      p.items = byPo.get(p.id) || [];
+      const linkedPays = paysByPoNo.get(String(p.po_no || '').trim()) || [];
+      const paidAmt = linkedPays.filter(x => x.status === 'Paid').reduce((s, x) => s + num(x.amount_vnd), 0);
+      const unpaidAmt = linkedPays.filter(x => x.status !== 'Paid').reduce((s, x) => s + num(x.amount_vnd), 0);
+      const hasOverdue = linkedPays.some(x => x.status !== 'Paid' && x.due_date && x.due_date < today);
+      if (Number(p.is_sample)) {
+        p.payment_status_agg = 'Sample';
+      } else if (linkedPays.length === 0) {
+        p.payment_status_agg = 'Unscheduled';
+      } else if (unpaidAmt <= 0) {
+        p.payment_status_agg = 'Paid';
+      } else if (hasOverdue) {
+        p.payment_status_agg = 'Overdue';
+      } else if (paidAmt > 0) {
+        p.payment_status_agg = 'Partial';
+      } else {
+        p.payment_status_agg = 'Pending';
+      }
+      p.paid_amount = Math.round(paidAmt);
+      p.unpaid_amount = Math.round(unpaidAmt);
+    }
   }
 
   const total = Number(countRow?.c || pos.length);
@@ -276,8 +433,13 @@ merchandiseRouter.post('/api/purchase-orders', requirePerm('merchandise', 'creat
   const calc = computePoTotals(b.items, b.vat_rate, b.payment_mode, b.deposit_pct);
   if (calc.items.length === 0) return res.status(400).json({ error: 'Đơn PO phải có ít nhất 1 dòng sản phẩm.' });
 
-  const poNo = String(b.po_no || '').trim() || (await nextPoNo());
   const poDate = String(b.po_date || getVnIsoDate()).trim();
+  const poNo = String(b.po_no || '').trim() || (await nextBnPoNo(poDate));
+  const isSample = b.is_sample ? 1 : 0;
+  const reqDel = String(b.requested_delivery_date || b.delivery_schedule || '').trim();
+  const confDel = String(b.confirmed_delivery_date || reqDel || '').trim();
+  const actDel = String(b.actual_delivery_date || '').trim();
+  const payTermCode = String(b.payment_term_code || '').trim();
   const createdBy = req.user?.full_name || req.user?.email || 'Admin';
   const nowStr = getVnDateTime();
 
@@ -286,11 +448,13 @@ merchandiseRouter.post('/api/purchase-orders', requirePerm('merchandise', 'creat
       po_no, revision_no, po_date, po_category, contract_no,
       supplier_code, supplier_name, vendor_legal_name, vendor_tax_code,
       vendor_address, vendor_bank_account, vendor_bank_name, vendor_contact,
-      ship_to_warehouse, ship_to_address, delivery_schedule, final_inspection_date,
+      ship_to_warehouse, ship_to_address, delivery_schedule, requested_delivery_date,
+      confirmed_delivery_date, actual_delivery_date, final_inspection_date,
+      po_cloud_no, purchase_slip_no, invoice_no,
       vat_rate, subtotal, vat_amount, total_after_vat,
-      payment_mode, deposit_pct, deposit_amount, balance_amount, payment_terms_note,
-      status, notes, created_by, created_at, updated_at
-    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      payment_mode, payment_term_code, deposit_pct, deposit_amount, balance_amount, payment_terms_note,
+      approval_status, status, is_sample, description, approval_file_url, notes, created_by, created_at, updated_at
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [
       poNo, 1, poDate, String(b.po_category || 'FACTORY').trim(), String(b.contract_no || '').trim(),
       String(b.supplier_code || '').trim(), supplierName,
@@ -298,23 +462,28 @@ merchandiseRouter.post('/api/purchase-orders', requirePerm('merchandise', 'creat
       String(b.vendor_address || '').trim(), String(b.vendor_bank_account || '').trim(),
       String(b.vendor_bank_name || '').trim(), String(b.vendor_contact || '').trim(),
       String(b.ship_to_warehouse || '3001').trim(), String(b.ship_to_address || '').trim(),
-      String(b.delivery_schedule || '').trim(), String(b.final_inspection_date || '').trim(),
+      confDel || reqDel, reqDel, confDel, actDel, String(b.final_inspection_date || '').trim(),
+      String(b.po_cloud_no || '').trim(), String(b.purchase_slip_no || '').trim(), String(b.invoice_no || '').trim(),
       calc.vatRate, calc.subtotal, calc.vatAmount, calc.totalAfterVat,
-      calc.paymentMode, calc.depPct, calc.depositAmount, calc.balanceAmount, String(b.payment_terms_note || '').trim(),
-      String(b.status || 'Draft').trim(), String(b.notes || '').trim(), createdBy, nowStr, nowStr,
+      calc.paymentMode, payTermCode, calc.depPct, calc.depositAmount, calc.balanceAmount, String(b.payment_terms_note || '').trim(),
+      String(b.approval_status || 'Pending').trim(), String(b.status || 'Draft').trim(), isSample,
+      String(b.description || '').trim(), String(b.approval_file_url || '').trim(),
+      String(b.notes || '').trim(), createdBy, nowStr, nowStr,
     ]
   );
   const poId = Number(ins.lastInsertRowid);
   await dbBatch(
     calc.items.map(it => ({
-      sql: `INSERT INTO purchase_order_items (po_id, product_code, barcode, product_name, image_url, unit, qty, received_qty, unit_price, line_total, remark)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-      args: [poId, it.product_code, it.barcode, it.product_name, it.image_url, it.unit, it.qty, it.received_qty, it.unit_price, it.line_total, it.remark],
+      sql: `INSERT INTO purchase_order_items (po_id, product_code, barcode, product_name, image_url, unit, qty, received_qty, unit_price, discount_pct, unit_price_after_disc, vat_rate, line_total, remark)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      args: [poId, it.product_code, it.barcode, it.product_name, it.image_url, it.unit, it.qty, it.received_qty, it.unit_price, it.discount_pct, it.unit_price_after_disc, it.vat_rate, it.line_total, it.remark],
     }))
   );
+  const createdPo = await fetchPoWithItems(poId);
+  await syncPoPaymentsOnPoMutation(createdPo, createdBy);
   clearServerCache();
-  await logAudit(req, 'CREATE_PO', 'PO', poNo, `Tạo Đơn Đặt Hàng ${poNo} (${supplierName}) — ${calc.totalAfterVat.toLocaleString('vi-VN')} đ`, null, { po_no: poNo, total_after_vat: calc.totalAfterVat });
-  res.json({ ok: true, po: await fetchPoWithItems(poId) });
+  await logAudit(req, 'CREATE_PO', 'PO', poNo, `Tạo ${isSample ? 'Đơn Hàng Mẫu' : 'Đơn Đặt Hàng'} ${poNo} (${supplierName}) — ${calc.totalAfterVat.toLocaleString('vi-VN')} đ`, null, { po_no: poNo, is_sample: isSample, total_after_vat: calc.totalAfterVat });
+  res.json({ ok: true, po: createdPo });
 }));
 
 merchandiseRouter.put('/api/purchase-orders/:id', requirePerm('merchandise', 'update'), wrap(async (req, res) => {
@@ -329,16 +498,25 @@ merchandiseRouter.put('/api/purchase-orders/:id', requirePerm('merchandise', 'up
 
   const nextRev = b.bump_revision ? (Number(existing.revision_no) || 1) + 1 : (Number(existing.revision_no) || 1);
   const nowStr = getVnDateTime();
+  const nextIsSample = b.is_sample !== undefined ? (b.is_sample ? 1 : 0) : (Number(existing.is_sample) ? 1 : 0);
+  const nextReqDel = b.requested_delivery_date !== undefined ? String(b.requested_delivery_date).trim() : (existing.requested_delivery_date || '');
+  const nextConfDel = b.confirmed_delivery_date !== undefined ? String(b.confirmed_delivery_date).trim() : (existing.confirmed_delivery_date || b.delivery_schedule || existing.delivery_schedule || '');
+  const nextActDel = b.actual_delivery_date !== undefined ? String(b.actual_delivery_date).trim() : (existing.actual_delivery_date || '');
+  const nextStatus = b.status !== undefined
+    ? String(b.status).trim()
+    : (nextActDel && !['Delivered', 'Completed'].includes(existing.status) ? 'Delivered' : existing.status);
 
   await dbRun(
     `UPDATE purchase_orders SET
       po_no=?, revision_no=?, po_date=?, po_category=?, contract_no=?,
       supplier_code=?, supplier_name=?, vendor_legal_name=?, vendor_tax_code=?,
       vendor_address=?, vendor_bank_account=?, vendor_bank_name=?, vendor_contact=?,
-      ship_to_warehouse=?, ship_to_address=?, delivery_schedule=?, final_inspection_date=?,
+      ship_to_warehouse=?, ship_to_address=?, delivery_schedule=?, requested_delivery_date=?,
+      confirmed_delivery_date=?, actual_delivery_date=?, final_inspection_date=?,
+      po_cloud_no=?, purchase_slip_no=?, invoice_no=?,
       vat_rate=?, subtotal=?, vat_amount=?, total_after_vat=?,
-      payment_mode=?, deposit_pct=?, deposit_amount=?, balance_amount=?, payment_terms_note=?,
-      status=?, notes=?, updated_at=?
+      payment_mode=?, payment_term_code=?, deposit_pct=?, deposit_amount=?, balance_amount=?, payment_terms_note=?,
+      approval_status=?, status=?, is_sample=?, description=?, approval_file_url=?, notes=?, updated_at=?
      WHERE id=?`,
     [
       String(b.po_no || existing.po_no).trim(), nextRev,
@@ -348,26 +526,36 @@ merchandiseRouter.put('/api/purchase-orders/:id', requirePerm('merchandise', 'up
       String(b.vendor_tax_code ?? existing.vendor_tax_code).trim(), String(b.vendor_address ?? existing.vendor_address).trim(),
       String(b.vendor_bank_account ?? existing.vendor_bank_account).trim(), String(b.vendor_bank_name ?? existing.vendor_bank_name).trim(),
       String(b.vendor_contact ?? existing.vendor_contact).trim(), String(b.ship_to_warehouse ?? existing.ship_to_warehouse).trim(),
-      String(b.ship_to_address ?? existing.ship_to_address).trim(), String(b.delivery_schedule ?? existing.delivery_schedule).trim(),
-      String(b.final_inspection_date ?? existing.final_inspection_date).trim(),
+      String(b.ship_to_address ?? existing.ship_to_address).trim(), nextConfDel || nextReqDel || String(b.delivery_schedule ?? existing.delivery_schedule).trim(),
+      nextReqDel, nextConfDel, nextActDel, String(b.final_inspection_date ?? existing.final_inspection_date).trim(),
+      String(b.po_cloud_no ?? existing.po_cloud_no ?? '').trim(),
+      String(b.purchase_slip_no ?? existing.purchase_slip_no ?? '').trim(),
+      String(b.invoice_no ?? existing.invoice_no ?? '').trim(),
       calc.vatRate, calc.subtotal, calc.vatAmount, calc.totalAfterVat,
-      calc.paymentMode, calc.depPct, calc.depositAmount, calc.balanceAmount,
+      calc.paymentMode, String(b.payment_term_code ?? existing.payment_term_code ?? '').trim(),
+      calc.depPct, calc.depositAmount, calc.balanceAmount,
       String(b.payment_terms_note ?? existing.payment_terms_note).trim(),
-      String(b.status ?? existing.status).trim(), String(b.notes ?? existing.notes).trim(),
+      String(b.approval_status ?? existing.approval_status ?? 'Pending').trim(),
+      nextStatus, nextIsSample,
+      String(b.description ?? existing.description ?? '').trim(),
+      String(b.approval_file_url ?? existing.approval_file_url ?? '').trim(),
+      String(b.notes ?? existing.notes).trim(),
       nowStr, poId,
     ]
   );
   await dbBatch([
     { sql: `DELETE FROM purchase_order_items WHERE po_id = ?`, args: [poId] },
     ...calc.items.map(it => ({
-      sql: `INSERT INTO purchase_order_items (po_id, product_code, barcode, product_name, image_url, unit, qty, received_qty, unit_price, line_total, remark)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-      args: [poId, it.product_code, it.barcode, it.product_name, it.image_url, it.unit, it.qty, it.received_qty, it.unit_price, it.line_total, it.remark],
+      sql: `INSERT INTO purchase_order_items (po_id, product_code, barcode, product_name, image_url, unit, qty, received_qty, unit_price, discount_pct, unit_price_after_disc, vat_rate, line_total, remark)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      args: [poId, it.product_code, it.barcode, it.product_name, it.image_url, it.unit, it.qty, it.received_qty, it.unit_price, it.discount_pct, it.unit_price_after_disc, it.vat_rate, it.line_total, it.remark],
     })),
   ]);
+  const updatedPo = await fetchPoWithItems(poId);
+  await syncPoPaymentsOnPoMutation(updatedPo, req.user?.full_name || req.user?.email || 'Admin');
   clearServerCache();
   await logAudit(req, 'UPDATE_PO', 'PO', existing.po_no, `Cập nhật ${existing.po_no} (Rev v${nextRev})`, { revision_no: existing.revision_no, total_after_vat: existing.total_after_vat }, { revision_no: nextRev, total_after_vat: calc.totalAfterVat });
-  res.json({ ok: true, po: await fetchPoWithItems(poId) });
+  res.json({ ok: true, po: updatedPo });
 }));
 
 merchandiseRouter.put('/api/purchase-orders/:id/status', requirePerm('merchandise', 'update'), wrap(async (req, res) => {
@@ -988,21 +1176,31 @@ merchandiseRouter.post('/api/merchandise/ap-payments', requirePerm('merchandise.
   if (!supplierName) return res.status(400).json({ error: 'Vui lòng chọn Nhà cung cấp' });
   const r = await dbRun(`
     INSERT INTO po_payments (
-      po_id, po_no, supplier_code, supplier_name, payment_stage, amount_vnd,
-      due_date, paid_date, status, docs_complete, invoice_ref, drive_url, notes, created_by
-    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      po_id, po_no, po_cloud_no, supplier_code, supplier_name, payment_stage,
+      payment_term_code, payment_no, payment_pct, amount_vnd,
+      trigger_date, due_date, paid_date, status, docs_complete, invoice_ref,
+      submit_portal_date, pr_no, pr_creation_date, drive_url, notes, created_by
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
   `, [
     b.po_id ? Number(b.po_id) : null,
     String(b.po_no || '').trim(),
+    String(b.po_cloud_no || '').trim(),
     String(b.supplier_code || '').trim(),
     supplierName,
     String(b.payment_stage || 'Đặt cọc (Deposit)').trim(),
+    String(b.payment_term_code || '').trim(),
+    Math.max(1, Number(b.payment_no) || 1),
+    Math.max(0, Math.min(100, num(b.payment_pct ?? 100))),
     Math.max(0, num(b.amount_vnd)),
+    String(b.trigger_date || '').trim(),
     String(b.due_date || '').trim(),
     String(b.paid_date || '').trim(),
     String(b.status || 'Pending').trim(),
     b.docs_complete ? 1 : 0,
     String(b.invoice_ref || '').trim(),
+    String(b.submit_portal_date || '').trim(),
+    String(b.pr_no || '').trim(),
+    String(b.pr_creation_date || '').trim(),
     String(b.drive_url || '').trim(),
     String(b.notes || '').trim(),
     req.user.full_name || req.user.email,
@@ -1020,21 +1218,31 @@ merchandiseRouter.put('/api/merchandise/ap-payments/:id', requirePerm('merchandi
   const nextPaidDate = b.paid_date !== undefined ? String(b.paid_date).trim() : (nextStatus === 'Paid' && !ex.paid_date ? getVnIsoDate() : ex.paid_date);
   await dbRun(`
     UPDATE po_payments SET
-      po_id=?, po_no=?, supplier_code=?, supplier_name=?, payment_stage=?, amount_vnd=?,
-      due_date=?, paid_date=?, status=?, docs_complete=?, invoice_ref=?, drive_url=?, notes=?, updated_at=?
+      po_id=?, po_no=?, po_cloud_no=?, supplier_code=?, supplier_name=?, payment_stage=?,
+      payment_term_code=?, payment_no=?, payment_pct=?, amount_vnd=?,
+      trigger_date=?, due_date=?, paid_date=?, status=?, docs_complete=?, invoice_ref=?,
+      submit_portal_date=?, pr_no=?, pr_creation_date=?, drive_url=?, notes=?, updated_at=?
     WHERE id = ?
   `, [
     b.po_id !== undefined ? (b.po_id ? Number(b.po_id) : null) : ex.po_id,
     b.po_no !== undefined ? String(b.po_no).trim() : ex.po_no,
+    b.po_cloud_no !== undefined ? String(b.po_cloud_no).trim() : (ex.po_cloud_no || ''),
     b.supplier_code !== undefined ? String(b.supplier_code).trim() : ex.supplier_code,
     b.supplier_name !== undefined ? String(b.supplier_name).trim() : ex.supplier_name,
     b.payment_stage !== undefined ? String(b.payment_stage).trim() : ex.payment_stage,
+    b.payment_term_code !== undefined ? String(b.payment_term_code).trim() : (ex.payment_term_code || ''),
+    b.payment_no !== undefined ? Math.max(1, Number(b.payment_no) || 1) : (ex.payment_no || 1),
+    b.payment_pct !== undefined ? Math.max(0, Math.min(100, num(b.payment_pct))) : (ex.payment_pct ?? 100),
     b.amount_vnd !== undefined ? Math.max(0, num(b.amount_vnd)) : ex.amount_vnd,
+    b.trigger_date !== undefined ? String(b.trigger_date).trim() : (ex.trigger_date || ''),
     b.due_date !== undefined ? String(b.due_date).trim() : ex.due_date,
     nextPaidDate,
     nextStatus,
     b.docs_complete !== undefined ? (b.docs_complete ? 1 : 0) : ex.docs_complete,
     b.invoice_ref !== undefined ? String(b.invoice_ref).trim() : ex.invoice_ref,
+    b.submit_portal_date !== undefined ? String(b.submit_portal_date).trim() : (ex.submit_portal_date || ''),
+    b.pr_no !== undefined ? String(b.pr_no).trim() : (ex.pr_no || ''),
+    b.pr_creation_date !== undefined ? String(b.pr_creation_date).trim() : (ex.pr_creation_date || ''),
     b.drive_url !== undefined ? String(b.drive_url).trim() : ex.drive_url,
     b.notes !== undefined ? String(b.notes).trim() : ex.notes,
     getVnDateTime(),
@@ -1619,3 +1827,103 @@ merchandiseRouter.get(
     res.send(buf);
   })
 );
+
+// ── Payment Terms Master & Supplier Mapping ─────────────────────────────────
+merchandiseRouter.get('/api/merchandise/payment-terms', requireAnyPerm(['merchandise.ap', 'view'], ['merchandise.orders', 'view'], ['merchandise.suppliers', 'view'], ['merchandise', 'view']), wrap(async (_req, res) => {
+  const [terms, suppliers] = await Promise.all([
+    dbAll(`SELECT * FROM payment_terms ORDER BY code ASC`),
+    dbAll(`SELECT code, sub_code, name, legal_name, contract_no, payment_term_code, payment_terms, tax_code, bank_account, bank_name, address FROM partners WHERE partner_type IN ('FACTORY', 'TRADING') OR COALESCE(code,'') != '' ORDER BY name ASC`),
+  ]);
+  res.json({ terms, suppliers });
+}));
+
+merchandiseRouter.post('/api/merchandise/payment-terms', requireAnyPerm(['merchandise.ap', 'create'], ['merchandise.ap', 'update'], ['merchandise', 'update']), wrap(async (req, res) => {
+  const b = req.body || {};
+  const code = String(b.code || '').trim().toUpperCase();
+  if (!code) return res.status(400).json({ error: 'Vui lòng nhập Mã Payment Term (VD: 2T-10, 1T-30).' });
+  await dbRun(`
+    INSERT INTO payment_terms (code, payment_type, p1_pct, p1_days, p1_condition, p1_vn, p1_en, p2_pct, p2_days, p2_condition, p2_vn, p2_en, updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(code) DO UPDATE SET
+      payment_type=excluded.payment_type, p1_pct=excluded.p1_pct, p1_days=excluded.p1_days, p1_condition=excluded.p1_condition,
+      p1_vn=excluded.p1_vn, p1_en=excluded.p1_en, p2_pct=excluded.p2_pct, p2_days=excluded.p2_days, p2_condition=excluded.p2_condition,
+      p2_vn=excluded.p2_vn, p2_en=excluded.p2_en, updated_at=excluded.updated_at
+  `, [
+    code,
+    String(b.payment_type || '1 TIME').trim(),
+    num(b.p1_pct ?? 100), Math.max(0, Math.round(num(b.p1_days))), String(b.p1_condition || '').trim(),
+    String(b.p1_vn || '').trim(), String(b.p1_en || '').trim(),
+    num(b.p2_pct ?? 0), Math.max(0, Math.round(num(b.p2_days))), String(b.p2_condition || '').trim(),
+    String(b.p2_vn || '').trim(), String(b.p2_en || '').trim(),
+    getVnDateTime(),
+  ]);
+  clearServerCache();
+  await logAudit(req, 'UPSERT_PAYMENT_TERM', 'PAYMENT_TERM', code, `Lưu mã điều khoản thanh toán ${code}`);
+  res.json({ ok: true, code });
+}));
+
+merchandiseRouter.delete('/api/merchandise/payment-terms/:code', requireAnyPerm(['merchandise.ap', 'delete'], ['merchandise', 'delete']), wrap(async (req, res) => {
+  const code = String(req.params.code || '').trim();
+  await dbRun(`DELETE FROM payment_terms WHERE code = ?`, [code]);
+  clearServerCache();
+  res.json({ ok: true });
+}));
+
+merchandiseRouter.put('/api/merchandise/suppliers/:code/payment-term', requireAnyPerm(['merchandise.ap', 'update'], ['merchandise.suppliers', 'update'], ['merchandise', 'update']), wrap(async (req, res) => {
+  const supCode = String(req.params.code || '').trim();
+  const termCode = String(req.body?.payment_term_code || '').trim();
+  await dbRun(`UPDATE partners SET payment_term_code = ? WHERE code = ?`, [termCode, supCode]);
+  clearServerCache();
+  await logAudit(req, 'ASSIGN_SUPPLIER_PAYMENT_TERM', 'PARTNER', supCode, `Gán Payment Term ${termCode || '—'} cho NCC ${supCode}`);
+  res.json({ ok: true });
+}));
+
+merchandiseRouter.post('/api/merchandise/ap-payments/create-pr', requireAnyPerm(['merchandise.ap', 'create'], ['merchandise.ap', 'update']), wrap(async (req, res) => {
+  const ids = (Array.isArray(req.body?.payment_ids) ? req.body.payment_ids : []).map(Number).filter(Boolean);
+  if (!ids.length) return res.status(400).json({ error: 'Vui lòng tick chọn ít nhất 1 đợt thanh toán để tạo Payment Request.' });
+  const ph = ids.map(() => '?').join(',');
+  const rows = await dbAll(`SELECT * FROM po_payments WHERE id IN (${ph}) ORDER BY id ASC`, ids);
+  if (!rows.length) return res.status(404).json({ error: 'Không tìm thấy đợt thanh toán.' });
+
+  const today = getVnIsoDate();
+  const prNo = String(req.body?.pr_no || '').trim() || (await nextSeqDocNo('po_payments', 'pr_no', 'PR'));
+  const submitDate = String(req.body?.submit_portal_date || today).trim();
+
+  await dbBatch(rows.map(r => ({
+    sql: `UPDATE po_payments SET pr_no = ?, pr_creation_date = ?, submit_portal_date = CASE WHEN COALESCE(submit_portal_date,'') = '' THEN ? ELSE submit_portal_date END, updated_at = ? WHERE id = ?`,
+    args: [prNo, today, submitDate, getVnDateTime(), r.id],
+  })));
+
+  const first = rows[0];
+  const partner = first.supplier_code
+    ? await dbGet(`SELECT * FROM partners WHERE code = ?`, [first.supplier_code])
+    : await dbGet(`SELECT * FROM partners WHERE legal_name = ? OR name = ? LIMIT 1`, [first.supplier_name, first.supplier_name]);
+  const poNos = Array.from(new Set(rows.map(r => r.po_no).filter(Boolean)));
+  const cloudNos = Array.from(new Set(rows.map(r => r.po_cloud_no).filter(Boolean)));
+  const invNos = Array.from(new Set(rows.map(r => r.invoice_ref).filter(Boolean)));
+  const totalAmount = Math.round(rows.reduce((s, r) => s + num(r.amount_vnd), 0));
+
+  clearServerCache();
+  await logAudit(req, 'CREATE_PO_PR', 'PO_PAYMENT', prNo, `Tạo Payment Request ${prNo} cho ${poNos.join(', ')} (${totalAmount.toLocaleString('vi-VN')} đ)`);
+
+  res.json({
+    ok: true,
+    pr: {
+      pr_no: prNo,
+      pr_date: today,
+      employee_name: req.user?.full_name || 'Phạm Thị Thảo',
+      department: 'Benom',
+      supplier_name: partner?.legal_name || first.supplier_name,
+      supplier_address: partner?.address || '',
+      bank_account: partner?.bank_account || '',
+      bank_name: partner?.bank_name || '',
+      contract_no: partner?.contract_no || '',
+      deadline: rows.map(r => r.due_date).filter(Boolean).sort()[0] || '',
+      po_nos: poNos,
+      cloud_nos: cloudNos,
+      invoice_nos: invNos,
+      total_amount: totalAmount,
+      rows,
+    },
+  });
+}));

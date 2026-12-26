@@ -547,8 +547,8 @@ export default function SalesCustomerOverviewPanel({
           <span>
             <b>Store 1001 — Aeon Mall Bình Tân (Pop-up):</b>{' '}
             {t(
-              'Số liệu được tách tự động theo máy POS 20 (NV: BÙI PHẠM THANH XUÂN). Báo cáo Layer 1 ERP vẫn đang gộp chung tại Store 3001.',
-              'Automatically isolated by POS Terminal 20 (Staff: BUI PHAM THANH XUAN). ERP Layer 1 category report remains merged under Store 3001.'
+              'Số liệu được tách tự động theo máy POS 20 (NV: BÙI PHẠM THANH XUÂN). Báo cáo Layer 1 Cloud vẫn đang gộp chung tại Store 3001.',
+              'Automatically isolated by POS Terminal 20 (Staff: BUI PHAM THANH XUAN). Cloud Layer 1 category report remains merged under Store 3001.'
             )}
           </span>
         </div>

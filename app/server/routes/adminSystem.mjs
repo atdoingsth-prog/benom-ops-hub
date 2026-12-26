@@ -42,7 +42,8 @@ adminSystemRouter.get('/api/admin/system-status', requirePerm('system', 'export'
     ['spare_parts', 'Kho Ngũ Kim KTV'],
     ['product_guides', 'Thư viện HDLR/HDBQ'],
     ['purchase_orders', 'Đơn Đặt Hàng (PO)'],
-    ['po_payments', 'Công nợ & Thanh toán NCC (AP)'],
+    ['payment_terms', 'Mã Điều khoản Thanh toán (Payment Terms)'],
+    ['po_payments', 'Công nợ & Thanh toán NCC (Payment Tracking)'],
     ['partner_contracts', 'Hợp đồng & NDA NCC'],
     ['clearance_proposals', 'Đề xuất Clearance / Xả hàng'],
     ['npd_projects', 'Dự án NPD & Duyệt Mẫu'],
@@ -103,7 +104,7 @@ adminSystemRouter.get('/api/admin/backup', requirePerm('system', 'export'), wrap
     spare_parts, spare_part_logs, support_logs,
     product_guides, pos_slips, delivery_tracking,
     erp_snapshots, shipping_tariffs, purchase_orders,
-    purchase_order_items, po_payments, partner_contracts, clearance_proposals, npd_projects, qc_lot_inspections,
+    purchase_order_items, payment_terms, po_payments, partner_contracts, clearance_proposals, npd_projects, qc_lot_inspections,
     stock_aging_snapshots, stock_aging_items, erp_purchase_receipts, customer_insights, pos_weekly_sales, pos_receipts, layer1_monthly_sales, store_1001_stock, staff_sales_kpis, order_meta_overrides, sales_channels, sales_bonus_periods, sales_bonus_staff, sales_bonus_transparency, store_cycle_counts, store_cycle_count_items, payment_requests, opex_budgets, audit_logs,
   ] = await Promise.all([
     dbAll('SELECT id, email, full_name, role, department, permissions_json, active, created_at FROM users ORDER BY id ASC'),
@@ -137,6 +138,7 @@ adminSystemRouter.get('/api/admin/backup', requirePerm('system', 'export'), wrap
     dbAll('SELECT * FROM shipping_tariffs ORDER BY id ASC'),
     dbAll('SELECT * FROM purchase_orders ORDER BY id ASC'),
     dbAll('SELECT * FROM purchase_order_items ORDER BY id ASC'),
+    dbAll('SELECT * FROM payment_terms ORDER BY code ASC'),
     dbAll('SELECT * FROM po_payments ORDER BY id ASC'),
     dbAll('SELECT * FROM partner_contracts ORDER BY id ASC'),
     dbAll('SELECT * FROM clearance_proposals ORDER BY id ASC'),
@@ -171,7 +173,7 @@ adminSystemRouter.get('/api/admin/backup', requirePerm('system', 'export'), wrap
     spare_parts, spare_part_logs, support_logs,
     product_guides, pos_slips, delivery_tracking,
     erp_snapshots, shipping_tariffs, purchase_orders,
-    purchase_order_items, po_payments, partner_contracts, clearance_proposals, npd_projects, qc_lot_inspections,
+    purchase_order_items, payment_terms, po_payments, partner_contracts, clearance_proposals, npd_projects, qc_lot_inspections,
     stock_aging_snapshots, stock_aging_items, erp_purchase_receipts, customer_insights, pos_weekly_sales, pos_receipts, layer1_monthly_sales, store_1001_stock, staff_sales_kpis, order_meta_overrides, sales_channels, sales_bonus_periods, sales_bonus_staff, sales_bonus_transparency, store_cycle_counts, store_cycle_count_items, payment_requests, opex_budgets, audit_logs,
   };
   const rowCounts = Object.fromEntries(Object.entries(tables).map(([k, v]) => [k, v.length]));

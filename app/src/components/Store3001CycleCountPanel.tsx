@@ -15,7 +15,7 @@ interface Props {
 }
 
 const REASON_PRESETS = [
-  'Tồn âm ERP (bán vượt tồn / chưa nhập chuyển kho)',
+  'Tồn âm Cloud (bán vượt tồn / chưa nhập chuyển kho)',
   'Lệch mã barcode POS khi thu ngân quét',
   'Hàng trưng bày / mượn chụp hình chưa hoàn trả',
   'Hàng hư hỏng / bể vỡ chưa lập biên bản xuất hủy',
@@ -81,7 +81,7 @@ export default function Store3001CycleCountPanel({
         scope,
         notes:
           scope === 'negative_stock'
-            ? 'Kiểm kê xử lý các mã tồn âm ERP Store 3001'
+            ? 'Kiểm kê xử lý các mã tồn âm Cloud Store 3001'
             : scope === 'low_stock'
               ? 'Kiểm kê nhanh nhóm tồn thấp (≤ 2 sp) Store 3001'
               : 'Kiểm kê định kỳ theo danh sách SKU chọn tay',
@@ -148,8 +148,8 @@ export default function Store3001CycleCountPanel({
           diff_qty: diffQty,
           unit_cost: unitCost,
           diff_value_vnd: Math.round(diffQty * unitCost),
-          reason: erpQty < 0 ? 'Tồn âm ERP (bán vượt tồn / chưa nhập chuyển kho)' : '',
-          resolution: erpQty < 0 ? 'Kiểm đếm thực tế & gửi ACC điều chỉnh ERP' : '',
+          reason: erpQty < 0 ? 'Tồn âm Cloud (bán vượt tồn / chưa nhập chuyển kho)' : '',
+          resolution: erpQty < 0 ? 'Kiểm đếm thực tế & gửi ACC điều chỉnh Cloud' : '',
         },
       ],
     });
@@ -206,7 +206,7 @@ export default function Store3001CycleCountPanel({
       onToast(
         reopen
           ? t(`Đã mở lại phiếu kiểm kê ${activeSession.doc_no}.`, `Reopened ${activeSession.doc_no}.`)
-          : t(`Đã chốt khóa phiếu ${activeSession.doc_no}! Có thể xuất Excel gửi ACC điều chỉnh ERP.`, `Finalized ${activeSession.doc_no}! Ready to export for ERP adjustment.`)
+          : t(`Đã chốt khóa phiếu ${activeSession.doc_no}! Có thể xuất Excel gửi ACC điều chỉnh Cloud.`, `Finalized ${activeSession.doc_no}! Ready to export for Cloud adjustment.`)
       );
       await loadList(activeSession.id);
     } catch (e: any) {
@@ -231,7 +231,7 @@ export default function Store3001CycleCountPanel({
   const handleExport = async (s: any) => {
     try {
       await apiDownload(`/api/warehouse/cycle-counts/${s.id}/export`, `Benom_${s.doc_no}.xlsx`);
-      onToast(t(`Đã xuất Excel điều chỉnh ERP: Benom_${s.doc_no}.xlsx`, `Exported Benom_${s.doc_no}.xlsx`));
+      onToast(t(`Đã xuất Excel điều chỉnh Cloud: Benom_${s.doc_no}.xlsx`, `Exported Benom_${s.doc_no}.xlsx`));
     } catch (e: any) {
       onToast(e.message, 'err');
     }
@@ -250,9 +250,9 @@ export default function Store3001CycleCountPanel({
             {t(`Kiểm kê nhanh Store ${storeCode} (Cycle Count)`, `Store ${storeCode} Quick Cycle Count`)}
           </div>
           <div className="text-[11px] text-[#6e5543] mt-0.5">
-            {t('Đối chiếu tồn thực tế tại cửa hàng với ERP kỳ', 'Reconcile physical store stock against ERP')} <strong>{fmtMonth(meta?.latest_erp_month || '') || '—'}</strong> •{' '}
+            {t('Đối chiếu tồn thực tế tại cửa hàng với Cloud kỳ', 'Reconcile physical store stock against Cloud')} <strong>{fmtMonth(meta?.latest_erp_month || '') || '—'}</strong> •{' '}
             <span className={meta?.negative_stock_count > 0 ? 'text-[#9A2B26] font-bold' : 'text-[#234E36] font-semibold'}>
-              {meta?.negative_stock_count ?? 0} {t('mã tồn âm ERP cần xử lý', 'negative ERP SKUs')}
+              {meta?.negative_stock_count ?? 0} {t('mã tồn âm Cloud cần xử lý', 'negative Cloud SKUs')}
             </span>
           </div>
         </div>
@@ -266,7 +266,7 @@ export default function Store3001CycleCountPanel({
               className="px-3 py-1.5 rounded-lg bg-[#9A2B26] text-white text-xs font-semibold hover:bg-[#7d221e] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
             >
               <ShieldAlert className="w-3.5 h-3.5" />
-              {t('Tạo phiếu từ Tồn Âm ERP', 'Count Negative ERP SKUs')} ({meta?.negative_stock_count ?? 0})
+              {t('Tạo phiếu từ Tồn Âm Cloud', 'Count Negative Cloud SKUs')} ({meta?.negative_stock_count ?? 0})
             </button>
             <button
               type="button"
@@ -300,7 +300,7 @@ export default function Store3001CycleCountPanel({
                 {isFinalized ? t('Đã chốt khóa', 'Finalized') : t('Đang kiểm đếm (Nháp)', 'Draft Counting')}
               </span>
               <span className="text-[11px] text-[#6e5543]">
-                {t('Ngày:', 'Date:')} <strong>{activeSession.count_date}</strong> • ERP: <strong>{fmtMonth(activeSession.erp_month)}</strong>
+                {t('Ngày:', 'Date:')} <strong>{activeSession.count_date}</strong> • Cloud: <strong>{fmtMonth(activeSession.erp_month)}</strong>
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -310,7 +310,7 @@ export default function Store3001CycleCountPanel({
                   onClick={() => handleExport(activeSession)}
                   className="px-2.5 py-1.5 rounded-lg border border-[#234E36] text-[#234E36] bg-white text-xs font-semibold hover:bg-emerald-50 inline-flex items-center gap-1 cursor-pointer"
                 >
-                  <Download className="w-3.5 h-3.5" /> {t('Xuất Excel điều chỉnh ERP', 'Export ERP Adj Excel')}
+                  <Download className="w-3.5 h-3.5" /> {t('Xuất Excel điều chỉnh Cloud', 'Export Cloud Adj Excel')}
                 </button>
               )}
               {canUpdate && !isFinalized && (
@@ -396,7 +396,7 @@ export default function Store3001CycleCountPanel({
                       >
                         <div>
                           <div className="font-semibold text-[#3B281A]">{pName(p.barcode, p.name_vn, p.name_en)}</div>
-                          <div className="font-mono text-[10px] text-[#6e5543]">{p.barcode} • ERP 3001: {p.stock_3001 ?? 0}</div>
+                          <div className="font-mono text-[10px] text-[#6e5543]">{p.barcode} • Cloud 3001: {p.stock_3001 ?? 0}</div>
                         </div>
                         <span className="text-[11px] font-bold text-[#234E36]">+ {t('Thêm', 'Add')}</span>
                       </button>
@@ -412,12 +412,12 @@ export default function Store3001CycleCountPanel({
                 <thead>
                   <tr className="bg-[#F8F4EC] border-b border-[#E6DDD1] text-[#6e5543]">
                     <th className="py-2 px-2.5">SKU / {t('Sản phẩm', 'Product')}</th>
-                    <th className="py-2 px-2 text-right">{t('Tồn ERP', 'ERP Qty')}</th>
+                    <th className="py-2 px-2 text-right">{t('Tồn Cloud', 'Cloud Qty')}</th>
                     <th className="py-2 px-2 text-center">{t('Tồn Thực tế', 'Counted')}</th>
                     <th className="py-2 px-2 text-right">{t('Chênh lệch', 'Variance')}</th>
                     <th className="py-2 px-2 text-right">{t('Giá trị lệch', 'Variance Value')}</th>
                     <th className="py-2 px-2.5">{t('Nguyên nhân', 'Reason')}</th>
-                    <th className="py-2 px-2.5">{t('Đề xuất xử lý ERP', 'ERP Action')}</th>
+                    <th className="py-2 px-2.5">{t('Đề xuất xử lý Cloud', 'Cloud Action')}</th>
                     {!isFinalized && <th className="py-2 px-2"></th>}
                   </tr>
                 </thead>
@@ -513,7 +513,7 @@ export default function Store3001CycleCountPanel({
           <div className="p-6 text-center text-xs text-[#6e5543]">{t('Đang tải...', 'Loading...')}</div>
         ) : sessions.length === 0 ? (
           <div className="p-8 text-center text-xs text-[#6e5543]">
-            {t('Chưa có phiếu kiểm kê nào cho Store 3001. Nhấn nút phía trên để tạo phiếu kiểm kê xử lý tồn âm ERP.', 'No cycle counts yet. Click a button above to start counting.')}
+            {t('Chưa có phiếu kiểm kê nào cho Store 3001. Nhấn nút phía trên để tạo phiếu kiểm kê xử lý tồn âm Cloud.', 'No cycle counts yet. Click a button above to start counting.')}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -521,7 +521,7 @@ export default function Store3001CycleCountPanel({
               <thead>
                 <tr className="bg-[#F8F4EC] border-b border-[#E6DDD1] text-[#6e5543]">
                   <th className="py-2 px-3">{t('Số Phiếu', 'Doc No.')}</th>
-                  <th className="py-2 px-3">{t('Ngày / Kỳ ERP', 'Date / ERP')}</th>
+                  <th className="py-2 px-3">{t('Ngày / Kỳ Cloud', 'Date / Cloud')}</th>
                   <th className="py-2 px-3 text-right">{t('Số SKU', 'SKUs')}</th>
                   <th className="py-2 px-3 text-right">{t('SKU lệch', 'Variances')}</th>
                   <th className="py-2 px-3 text-right">{t('Giá trị lệch', 'Net Diff Value')}</th>
@@ -534,7 +534,7 @@ export default function Store3001CycleCountPanel({
                 {sessions.map(s => (
                   <tr key={s.id} className={`hover:bg-[#FAF7F2] ${activeSession?.id === s.id ? 'bg-emerald-50/40' : ''}`}>
                     <td className="py-2 px-3 font-mono font-bold text-[#3B281A]">{s.doc_no}</td>
-                    <td className="py-2 px-3 text-[#6e5543]">{s.count_date} • ERP {fmtMonth(s.erp_month)}</td>
+                    <td className="py-2 px-3 text-[#6e5543]">{s.count_date} • Cloud {fmtMonth(s.erp_month)}</td>
                     <td className="py-2 px-3 text-right font-mono">{s.sku_count}</td>
                     <td className={`py-2 px-3 text-right font-mono font-bold ${s.variance_skus > 0 ? 'text-[#9A2B26]' : 'text-[#234E36]'}`}>
                       {s.variance_skus}
@@ -560,7 +560,7 @@ export default function Store3001CycleCountPanel({
                           type="button"
                           onClick={() => handleExport(s)}
                           className="p-1 rounded border border-[#D6BCA5] text-[#234E36] hover:bg-emerald-50 cursor-pointer align-middle"
-                          title={t('Xuất Excel điều chỉnh ERP', 'Export Excel')}
+                          title={t('Xuất Excel điều chỉnh Cloud', 'Export Excel')}
                         >
                           <Download className="w-3.5 h-3.5" />
                         </button>

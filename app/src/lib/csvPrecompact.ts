@@ -1,4 +1,4 @@
-// Browser-side pre-compaction for large ERP (9005/3001) & POS (transaction_detail) CSVs.
+// Browser-side pre-compaction for large Cloud (9005/3001) & POS (transaction_detail) CSVs.
 // Strips unused columns and zero/deleted rows BEFORE network upload so 15-25 MB exports shrink to ~0.3-1.5 MB.
 
 function splitCsvLine(line: string): string[] {

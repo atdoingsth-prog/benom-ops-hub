@@ -631,7 +631,7 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
               <div className="font-bold text-sm text-[#3B281A] flex items-center gap-1.5">
                 <ClipboardList className="w-4 h-4 text-[#3B281A]" /> {t('Biên Bản Kiểm Định Kỹ Thuật & Thu Hồi Sản Phẩm (BM-03)', 'Technical Inspection & Product Return (BM-03)')}
               </div>
-              <div className="text-[11px] text-[#6e5543]">{t('Áp dụng đổi mới 1-1 / thu hồi Cấp độ 3 về DC 9005 (Claim NCC hoặc gia công B-grade & Inventory Adjustment).', 'For 1-for-1 exchanges / Tier-3 returns to DC 9005 (Vendor claim or B-grade rework & ERP Adjustment).')}</div>
+              <div className="text-[11px] text-[#6e5543]">{t('Áp dụng đổi mới 1-1 / thu hồi Cấp độ 3 về DC 9005 (Claim NCC hoặc gia công B-grade & Inventory Adjustment).', 'For 1-for-1 exchanges / Tier-3 returns to DC 9005 (Vendor claim or B-grade rework & Cloud Adjustment).')}</div>
             </div>
             {canUpdateTicketOrLog && (
               <button
@@ -675,7 +675,7 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
                     </div>
                     <div className="text-[11px]"><strong>{t('Nguyên nhân:', 'Root cause:')}</strong> {item.root_cause}</div>
                     <div className="text-[11px] text-[#224B85]"><strong>{t('Xử lý:', 'Action:')}</strong> {item.customer_resolution} • {item.warehouse_disposition}</div>
-                    {item.inv_adj_code && <div className="text-[10px] font-mono text-[#234E36]">ERP Adj: {item.inv_adj_code}</div>}
+                    {item.inv_adj_code && <div className="text-[10px] font-mono text-[#234E36]">Cloud Adj: {item.inv_adj_code}</div>}
                   </div>
                   <div className="flex items-center gap-2 pt-2 border-t border-[#EFE7DC]">
                     <button onClick={() => setActiveBm03(item)} className="flex-1 py-1.5 rounded-lg bg-[#3B281A] text-white text-xs font-semibold cursor-pointer">

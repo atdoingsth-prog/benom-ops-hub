@@ -358,7 +358,7 @@ export default function SlipEmailModal({ slipId, onClose, onPrint, onToast }: Pr
                           <th className="p-1.5 border border-[#3B281A] text-center">STT</th>
                           <th className="p-1.5 border border-[#3B281A] text-left">Barcode</th>
                           <th className="p-1.5 border border-[#3B281A] text-left">Tên sản phẩm</th>
-                          <th className="p-1.5 border border-[#3B281A] text-center">SL ERP</th>
+                          <th className="p-1.5 border border-[#3B281A] text-center">SL Cloud</th>
                           <th className="p-1.5 border border-[#3B281A] text-center">Kho (Kiện/Thùng)</th>
                           {includeActual && <th className="p-1.5 border border-[#3B281A] text-center">Thực tế</th>}
                           <th className="p-1.5 border border-[#3B281A] text-left">Ghi chú dòng</th>

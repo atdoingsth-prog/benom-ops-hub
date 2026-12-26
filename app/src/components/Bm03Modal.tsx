@@ -234,7 +234,7 @@ export default function Bm03Modal({ initial, readOnly = false, onClose, onSaved,
               <select disabled={readOnly} value={form.status} onChange={e => setForm({ ...form, status: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg bg-white font-semibold">
                 <option value="Open">{t('Open (Chờ duyệt SCM)', 'Open (Pending SCM)')}</option>
                 <option value="Approved">{t('Approved (Đã duyệt thu hồi)', 'Approved (Return Approved)')}</option>
-                <option value="Closed">{t('Closed (Đã điều chỉnh ERP)', 'Closed (ERP Adjusted)')}</option>
+                <option value="Closed">{t('Closed (Đã điều chỉnh Cloud)', 'Closed (Cloud Adjusted)')}</option>
               </select>
             </div>
             <div>
@@ -322,7 +322,7 @@ export default function Bm03Modal({ initial, readOnly = false, onClose, onSaved,
                 <input disabled={readOnly} value={form.replacement_code} onChange={e => setForm({ ...form, replacement_code: e.target.value })} placeholder={t('Mã SKU mới / ngày giao...', 'New SKU / delivery date...')} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg bg-white" />
               </div>
               <div>
-                <label className="font-semibold text-[#6e5543]">{t('Mã Inventory Adjustment (ERP)', 'Inventory Adjustment Code (ERP)')}</label>
+                <label className="font-semibold text-[#6e5543]">{t('Mã Inventory Adjustment (Cloud)', 'Inventory Adjustment Code (Cloud)')}</label>
                 <input disabled={readOnly} value={form.inv_adj_code} onChange={e => setForm({ ...form, inv_adj_code: e.target.value })} placeholder={t('Mã điều chỉnh tồn kho...', 'Adjustment document ID...')} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg bg-white font-mono" />
               </div>
             </div>
