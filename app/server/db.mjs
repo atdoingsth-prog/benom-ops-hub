@@ -1204,7 +1204,7 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_opex_b_month ON opex_budgets(opex_month, dept)`,
 ];
 
-const SCHEMA_VERSION = '2026-12-26-v33';
+const SCHEMA_VERSION = '2026-12-26-v34';
 
 // Shared Unicode-safe predicate for upholstered sofa line (Sofa + Ghế Bành) — max 2 stacking layers
 export function isSofaProduct(name) {
@@ -2210,6 +2210,93 @@ export async function initDb() {
     sql: `UPDATE partners SET payment_term_code = ? WHERE code = ? AND COALESCE(payment_term_code, '') = ''`,
     args: [term, code],
   }))).catch(() => {});
+
+  // One-time 2026 PO baseline seed (18 POs + 131 line items + 23 payments) for fresh Turso Cloud DBs
+  const poSeedRow = await dbGet(`SELECT value FROM schema_meta WHERE key = 'po_202612_seed_v1'`).catch(() => null);
+  if (!poSeedRow) {
+    try {
+      const existingPoCount = Number((await dbGet(`SELECT COUNT(*) as c FROM purchase_orders`).catch(() => null))?.c || 0);
+      const poSeedPath = path.join(__dirname, 'seeds', 'po_202612.json.gz');
+      if (existingPoCount === 0 && fs.existsSync(poSeedPath)) {
+        const seed = JSON.parse(zlib.gunzipSync(fs.readFileSync(poSeedPath)).toString('utf8'));
+        const pos = Array.isArray(seed.pos) ? seed.pos : [];
+        const items = Array.isArray(seed.items) ? seed.items : [];
+        const payments = Array.isArray(seed.payments) ? seed.payments : [];
+        const poIdByOldId = new Map();
+        const poIdByNo = new Map();
+
+        const poCols = [
+          'po_no', 'revision_no', 'po_date', 'po_category', 'contract_no',
+          'supplier_code', 'supplier_name', 'vendor_legal_name', 'vendor_tax_code',
+          'vendor_address', 'vendor_bank_account', 'vendor_bank_name',
+          'ship_to_warehouse', 'delivery_schedule', 'requested_delivery_date',
+          'confirmed_delivery_date', 'actual_delivery_date',
+          'po_cloud_no', 'purchase_slip_no', 'invoice_no',
+          'subtotal', 'vat_rate', 'vat_amount', 'total_after_vat',
+          'payment_mode', 'payment_term_code', 'deposit_pct', 'deposit_amount', 'balance_amount',
+          'approval_status', 'status', 'description', 'approval_file_url',
+          'is_sample', 'notes', 'created_by', 'created_at', 'updated_at',
+        ];
+        const poPlaceholders = poCols.map(() => '?').join(',');
+        for (const p of pos) {
+          const r = await dbRun(
+            `INSERT OR IGNORE INTO purchase_orders (${poCols.join(',')}) VALUES (${poPlaceholders})`,
+            poCols.map(c => (p[c] === undefined ? '' : p[c]))
+          );
+          const inserted = r?.lastInsertRowid
+            ? { id: Number(r.lastInsertRowid) }
+            : await dbGet(`SELECT id FROM purchase_orders WHERE po_no = ?`, [p.po_no]);
+          if (inserted?.id) {
+            if (p.id != null) poIdByOldId.set(Number(p.id), Number(inserted.id));
+            poIdByNo.set(String(p.po_no || ''), Number(inserted.id));
+          }
+        }
+
+        const itemCols = [
+          'po_id', 'product_code', 'barcode', 'product_name', 'image_url',
+          'unit', 'qty', 'received_qty', 'unit_price', 'discount_pct',
+          'unit_price_after_disc', 'vat_rate', 'line_total', 'remark',
+        ];
+        const itemPlaceholders = itemCols.map(() => '?').join(',');
+        const itemStmts = [];
+        for (const it of items) {
+          const mappedPoId = poIdByOldId.get(Number(it.po_id));
+          if (!mappedPoId) continue;
+          itemStmts.push({
+            sql: `INSERT INTO purchase_order_items (${itemCols.join(',')}) VALUES (${itemPlaceholders})`,
+            args: itemCols.map(c => (c === 'po_id' ? mappedPoId : (it[c] === undefined ? '' : it[c]))),
+          });
+        }
+        for (let i = 0; i < itemStmts.length; i += 80) {
+          await dbBatch(itemStmts.slice(i, i + 80));
+        }
+
+        const payCols = [
+          'po_id', 'po_no', 'supplier_code', 'supplier_name', 'payment_stage',
+          'amount_vnd', 'due_date', 'paid_date', 'status', 'docs_complete',
+          'invoice_ref', 'drive_url', 'notes', 'created_by', 'created_at',
+          'updated_at', 'po_cloud_no', 'payment_term_code', 'payment_no',
+          'payment_pct', 'trigger_date', 'submit_portal_date', 'pr_no', 'pr_creation_date',
+        ];
+        const payPlaceholders = payCols.map(() => '?').join(',');
+        const payStmts = [];
+        for (const pay of payments) {
+          const mappedPoId = poIdByOldId.get(Number(pay.po_id)) ?? poIdByNo.get(String(pay.po_no || '')) ?? null;
+          payStmts.push({
+            sql: `INSERT INTO po_payments (${payCols.join(',')}) VALUES (${payPlaceholders})`,
+            args: payCols.map(c => (c === 'po_id' ? mappedPoId : (pay[c] === undefined ? '' : pay[c]))),
+          });
+        }
+        for (let i = 0; i < payStmts.length; i += 80) {
+          await dbBatch(payStmts.slice(i, i + 80));
+        }
+        console.log(`[DB] Seeded 2026 PO baseline (${pos.length} POs, ${itemStmts.length} items, ${payStmts.length} payments).`);
+      }
+      await dbRun(`INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('po_202612_seed_v1', datetime('now', '+7 hours'))`);
+    } catch (err) {
+      console.error('[DB] po_202612_seed_v1 failed:', err.message);
+    }
+  }
 
   // P2: Dynamic POS terminal -> store_code config + backfill Store 1001
   await dbRun(
