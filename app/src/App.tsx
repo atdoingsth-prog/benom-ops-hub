@@ -1,8 +1,8 @@
 import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
-  BarChart3, BookOpen, Briefcase, Building2, Calculator, ChevronDown, ChevronRight, Database, History,
-  Home, KeyRound, Layers, LayoutDashboard, LogOut, Package, PackagePlus, Settings, ShieldCheck, ShoppingBag,
-  Sparkles, Tag, Truck, Users, Wallet, Warehouse
+  Award, BarChart3, BookOpen, Briefcase, Calculator, ChevronDown, ChevronRight, Database, Globe,
+  Handshake, History, Home, KeyRound, Layers, LayoutDashboard, LogOut, Megaphone, Package, Palette,
+  Search, ShieldCheck, ShoppingBag, Sparkles, Tag, Target, TrendingUp, Truck, Users, Wallet, Warehouse
 } from 'lucide-react';
 import {
   apiGet,
@@ -16,11 +16,12 @@ import {
   ROLE_META,
 } from './api';
 import { useI18n } from './i18n';
-import LoginScreen from './components/LoginScreen';
 import AppLauncherHome, { LauncherBoxItem } from './components/AppLauncherHome';
 import SubModuleLauncher, { SubModuleHeaderBar, SubModuleTile } from './components/SubModuleLauncher';
+import type { CommandItem } from './components/CommandPaletteModal';
 
 // On-demand lazy chunks: views & modals only download when opened
+const LoginScreen = lazy(() => import('./components/LoginScreen'));
 const DashboardView = lazy(() => import('./views/DashboardView'));
 const MerchandiseView = lazy(() => import('./views/MerchandiseView'));
 const OrdersDispatchView = lazy(() => import('./views/OrdersDispatchView'));
@@ -30,6 +31,7 @@ const WarehouseErpView = lazy(() => import('./views/WarehouseErpView'));
 const WarrantyQcView = lazy(() => import('./views/WarrantyQcView'));
 const MasterDataView = lazy(() => import('./views/MasterDataView'));
 const SalesView = lazy(() => import('./views/SalesView'));
+const BrandingMarketingView = lazy(() => import('./views/BrandingMarketingView'));
 const PaymentOpexView = lazy(() => import('./views/PaymentOpexView'));
 const ShippingQuotePanel = lazy(() => import('./components/ShippingQuotePanel'));
 
@@ -38,6 +40,7 @@ const ShareUsersModal = lazy(() => import('./components/ShareUsersModal'));
 const ChangePasswordModal = lazy(() => import('./components/ChangePasswordModal'));
 const AuditLogModal = lazy(() => import('./components/AuditLogModal'));
 const BackupHealthModal = lazy(() => import('./components/BackupHealthModal'));
+const CommandPaletteModal = lazy(() => import('./components/CommandPaletteModal'));
 
 function ViewFallback() {
   const { t } = useI18n();
@@ -52,15 +55,16 @@ function ViewFallback() {
 const MODULE_META: Record<string, { labelVi: string; labelEn: string; dept: string; permKey: string }> = {
   dashboard: { labelVi: 'Dashboard Tổng quan', labelEn: 'Executive Dashboard', dept: 'home', permKey: 'dashboard' },
   sales: { labelVi: 'Sales & Insight', labelEn: 'Sales & Insight', dept: 'home', permKey: 'sales' },
+  merchandise: { labelVi: 'Đặt hàng & NCC (PO)', labelEn: 'Merchandise & PO', dept: 'dept_product', permKey: 'merchandise' },
+  master: { labelVi: 'Master & HDLR', labelEn: 'Master & Guides', dept: 'dept_product', permKey: 'master' },
+  marketing: { labelVi: 'Branding & Marketing', labelEn: 'Branding & Marketing', dept: 'home', permKey: 'marketing' },
   orders: { labelVi: 'Điều phối', labelEn: 'Dispatch', dept: 'dept_ops', permKey: 'orders' },
   quote: { labelVi: 'Báo giá Ship & Lắp đặt', labelEn: 'Shipping & Install Quote', dept: 'dept_ops', permKey: 'quote' },
   warehouse: { labelVi: 'Kho vận & Cloud', labelEn: 'Warehouse & Cloud', dept: 'dept_ops', permKey: 'warehouse' },
   delivery3pl: { labelVi: 'Báo cáo 3PL (POS)', labelEn: '3PL Report (POS)', dept: 'dept_ops', permKey: 'delivery3pl' },
   allowance: { labelVi: 'Phụ cấp KTV', labelEn: 'Tech Allowance', dept: 'dept_ops', permKey: 'allowance' },
-  merchandise: { labelVi: 'Đặt hàng & NCC (PO)', labelEn: 'Merchandise & PO', dept: 'dept_product', permKey: 'merchandise' },
-  master: { labelVi: 'Master & HDLR', labelEn: 'Master & Guides', dept: 'dept_product', permKey: 'master' },
+  opex: { labelVi: 'Brand Admin & OPEX', labelEn: 'Brand Admin & OPEX', dept: 'dept_ops', permKey: 'opex' },
   warranty: { labelVi: 'Bảo hành & QC', labelEn: 'Warranty & QC', dept: 'home', permKey: 'warranty' },
-  opex: { labelVi: 'Brand Admin & OPEX', labelEn: 'Brand Admin & OPEX', dept: 'home', permKey: 'opex' },
 };
 
 const VALID_TABS = new Set(['home', 'dept_ops', 'dept_product', ...Object.keys(MODULE_META)]);
@@ -110,7 +114,20 @@ export default function App() {
   const [showAudit, setShowAudit] = useState(false);
   const [showBackup, setShowBackup] = useState(false);
   const [showSettingsMenu, setShowSettingsMenu] = useState(false);
+  const [showCmdPalette, setShowCmdPalette] = useState(false);
   const [toast, setToast] = useState<{ msg: string; tone: 'ok' | 'err' } | null>(null);
+
+  // Global Ctrl+K / Cmd+K Command Palette shortcut
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShowCmdPalette(prev => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const showToast = (msg: string, tone: 'ok' | 'err' = 'ok') => {
     setToast({ msg, tone });
@@ -271,6 +288,17 @@ export default function App() {
         gradient: 'bg-gradient-to-br from-[#8C5B32] to-[#5C381A]',
       });
     }
+    if (canDo(user, 'opex', 'view')) {
+      list.push({
+        id: 'opex',
+        labelVi: 'Brand Admin & OPEX',
+        labelEn: 'Brand Admin & OPEX',
+        descVi: 'Đề nghị thanh toán, dự chi OPEX theo phòng ban & luồng duyệt RACI #6',
+        descEn: 'Payment requests, department OPEX budgets & RACI #6 approval flow',
+        icon: Wallet,
+        gradient: 'bg-gradient-to-br from-[#2F6B4A] to-[#1C422D]',
+      });
+    }
     return list;
   }, [user]);
 
@@ -341,79 +369,284 @@ export default function App() {
     return list;
   }, [user]);
 
-  // Top-level Launcher Boxes: #1 Standalone Dashboard + 4 Department Boxes
+  // Top-level Launcher Boxes (Exact 6-module sequence: Tổng quan -> Sales & Insight -> Product -> Branding & Marketing -> Operations (+OPEX) -> QC & Hậu mãi)
   const launcherBoxes: LauncherBoxItem[] = useMemo(() => {
     if (!user) return [];
     const boxes: LauncherBoxItem[] = [];
+
+    // 1. Tổng quan
     if (canDo(user, 'dashboard', 'view')) {
       boxes.push({
         id: 'dashboard',
-        isStandalone: true,
-        labelVi: 'Dashboard',
-        labelEn: 'Dashboard',
-        subtitleVi: 'Sales • Ops • Kho • 3PL • Phụ cấp • SP',
-        subtitleEn: 'Sales • Ops • WH • 3PL • Pay • Products',
+        labelVi: 'Tổng quan',
+        labelEn: 'Overview',
+        subtitleVi: 'Dashboard 6 trụ cột: Sales • Ops • Kho • 3PL • Phụ cấp • SP',
+        subtitleEn: '6-Pillar Executive Dashboard',
         icon: LayoutDashboard,
-        gradient: 'bg-gradient-to-br from-[#2F6B4A] to-[#1C422D]',
+        toneClass: 'bg-[#E8F1EC] text-[#234E36]',
       });
     }
+
+    // 2. Sales & Insight
     if (canDo(user, 'sales', 'view')) {
+      const salesChildren = [
+        {
+          id: 'sales:overview',
+          perm: 'sales.overview',
+          labelVi: 'Khách hàng & Thanh toán',
+          labelEn: 'Customer & Payment',
+          icon: BarChart3,
+          toneClass: 'bg-[#E8EFF8] text-[#224B85]',
+          onSelect: () => navigateTo('sales', { subTab: 'overview' }),
+        },
+        {
+          id: 'sales:performance',
+          perm: 'sales.performance',
+          labelVi: 'Bán hàng, Giá & Lợi nhuận',
+          labelEn: 'Sales & Margin',
+          icon: TrendingUp,
+          toneClass: 'bg-[#E8F1EC] text-[#234E36]',
+          onSelect: () => navigateTo('sales', { subTab: 'performance' }),
+        },
+        {
+          id: 'sales:staff',
+          perm: 'sales.staff',
+          labelVi: 'Hiệu suất Nhân viên',
+          labelEn: 'Staff Performance',
+          icon: Target,
+          toneClass: 'bg-[#EFE8DF] text-[#3B281A]',
+          onSelect: () => navigateTo('sales', { subTab: 'staff' }),
+        },
+        {
+          id: 'sales:insight',
+          perm: 'sales.insight',
+          labelVi: 'Customer Insight 5W+1H',
+          labelEn: 'Customer Insight',
+          icon: Users,
+          toneClass: 'bg-[#F8ECE0] text-[#9E5619]',
+          onSelect: () => navigateTo('sales', { subTab: 'insight' }),
+        },
+        {
+          id: 'sales:bonus',
+          perm: 'sales.bonus',
+          labelVi: 'Phụ cấp & Thưởng NV',
+          labelEn: 'Staff Bonus',
+          icon: Award,
+          toneClass: 'bg-[#F5EBD8] text-[#7A4B1E]',
+          onSelect: () => navigateTo('sales', { subTab: 'bonus' }),
+        },
+      ]
+        .filter(item => canDo(user, item.perm, 'view'))
+        .map(({ perm: _perm, ...rest }) => rest);
+
       boxes.push({
         id: 'sales',
-        labelVi: 'Sales',
-        labelEn: 'Sales',
-        subtitleVi: 'KH & Thanh toán • Giá & LN • 5W+1H',
-        subtitleEn: 'Customers • Margin • 5W+1H',
+        labelVi: 'Sales & Insight',
+        labelEn: 'Sales & Insight',
+        subtitleVi: 'KH & Thanh toán • Margin/BCG • Hiệu suất NV • 5W+1H • Thưởng',
+        subtitleEn: 'Customers • Margin/BCG • Staff KPI • 5W+1H • Bonus',
         icon: Users,
-        gradient: 'bg-gradient-to-br from-[#2C64B3] to-[#1A3B6E]',
+        toneClass: 'bg-[#E8EFF8] text-[#224B85]',
+        children: salesChildren.length > 0 ? salesChildren : undefined,
       });
     }
-    if (opsTiles.length > 0) {
-      boxes.push({
-        id: 'dept_ops',
-        labelVi: 'Operations',
-        labelEn: 'Operations',
-        subtitleVi: 'Điều phối • Báo giá • Kho • 3PL • Phụ cấp',
-        subtitleEn: 'Dispatch • Quote • WH • 3PL • Allowance',
-        icon: Truck,
-        gradient: 'bg-gradient-to-br from-[#C97B35] to-[#8F4F1B]',
-      });
-    }
+
+    // 3. Product
     if (productTiles.length > 0) {
+      const prodToneById: Record<string, string> = {
+        'merch:portfolio': 'bg-[#E6F1EE] text-[#1D544A]',
+        'merch:hub': 'bg-[#F1EAF5] text-[#5D3573]',
+        'merch:clearance': 'bg-[#F8ECE0] text-[#9E5619]',
+        'merch:npd': 'bg-[#EFE8F3] text-[#542C60]',
+        master: 'bg-[#F5E8E2] text-[#8F3F24]',
+      };
       boxes.push({
         id: 'dept_product',
         labelVi: 'Product',
         labelEn: 'Product',
-        subtitleVi: 'Bubble Matrix • Merchandise • Clearance • NPD • Master',
-        subtitleEn: 'Bubble Matrix • Merchandise • Clearance • NPD • Master',
+        subtitleVi: 'PO & NCC • Bubble Matrix • Clearance • NPD • Master SKU',
+        subtitleEn: 'PO & Suppliers • Portfolio • Clearance • NPD • Master',
         icon: Package,
-        gradient: 'bg-gradient-to-br from-[#7B4B94] to-[#4E2C61]',
+        toneClass: 'bg-[#F1EAF5] text-[#5D3573]',
+        children: productTiles.map(tile => ({
+          id: tile.id,
+          labelVi: tile.labelVi,
+          labelEn: tile.labelEn,
+          icon: tile.icon,
+          toneClass: prodToneById[tile.id] || 'bg-[#EFE8DF] text-[#3B281A]',
+          onSelect: () => {
+            if (tile.id.startsWith('merch:')) navigateTo('merchandise', { subTab: tile.id.slice(6) });
+            else navigateTo(tile.id);
+          },
+        })),
       });
     }
+
+    // 4. Branding & Marketing (Roadmap 30 ngày)
+    if (canDo(user, 'marketing', 'view')) {
+      const mktChildren = [
+        {
+          id: 'mkt:campaigns',
+          perm: 'marketing.campaigns',
+          labelVi: 'Chiến dịch & Ngân sách',
+          labelEn: 'Campaigns & Budget',
+          icon: Megaphone,
+          toneClass: 'bg-[#F5E8E2] text-[#8F3F24]',
+          onSelect: () => navigateTo('marketing', { subTab: 'campaigns' }),
+        },
+        {
+          id: 'mkt:briefs',
+          perm: 'marketing.briefs',
+          labelVi: 'Brief & Brand Assets',
+          labelEn: 'Briefs & Brand Assets',
+          icon: Palette,
+          toneClass: 'bg-[#F1EAF5] text-[#5D3573]',
+          onSelect: () => navigateTo('marketing', { subTab: 'briefs' }),
+        },
+        {
+          id: 'mkt:consignment',
+          perm: 'marketing.consignment',
+          labelVi: 'Ký gửi & Co-Branding',
+          labelEn: 'Consignment Partners',
+          icon: Handshake,
+          toneClass: 'bg-[#E8F1EC] text-[#234E36]',
+          onSelect: () => navigateTo('marketing', { subTab: 'consignment' }),
+        },
+        {
+          id: 'mkt:ecom',
+          perm: 'marketing.ecom',
+          labelVi: 'Đơn E-Com & Website',
+          labelEn: 'E-Com & Website',
+          icon: Globe,
+          toneClass: 'bg-[#E8EFF8] text-[#224B85]',
+          onSelect: () => navigateTo('marketing', { subTab: 'ecom' }),
+        },
+      ]
+        .filter(item => canDo(user, item.perm, 'view'))
+        .map(({ perm: _perm, ...rest }) => rest);
+
+      boxes.push({
+        id: 'marketing',
+        labelVi: 'Branding & Marketing',
+        labelEn: 'Branding & Marketing',
+        subtitleVi: 'Chiến dịch & ROAS • Brief Thiết kế • Ký gửi • E-Commerce',
+        subtitleEn: 'Campaigns & ROAS • Creative Briefs • Consignment • E-Com',
+        icon: Megaphone,
+        toneClass: 'bg-[#F5E8E2] text-[#8F3F24]',
+        children: mktChildren.length > 0 ? mktChildren : undefined,
+      });
+    }
+
+    // 5. Operations (bao gồm cả Brand Admin & OPEX)
+    if (opsTiles.length > 0) {
+      const opsToneById: Record<string, string> = {
+        orders_3pl: 'bg-[#E6F2F4] text-[#1D5B6B]',
+        orders: 'bg-[#F8ECE0] text-[#9E5619]',
+        quote: 'bg-[#F1EAF5] text-[#5D3573]',
+        warehouse: 'bg-[#EFE8DF] text-[#3B281A]',
+        allowance: 'bg-[#F5EBD8] text-[#7A4B1E]',
+        opex: 'bg-[#E8F1EC] text-[#234E36]',
+      };
+      boxes.push({
+        id: 'dept_ops',
+        labelVi: 'Operations',
+        labelEn: 'Operations',
+        subtitleVi: 'Đơn & 3PL • Điều phối • Báo giá • Kho • Phụ cấp • OPEX',
+        subtitleEn: 'Orders & 3PL • Dispatch • Quote • WH • Allowance • OPEX',
+        icon: Truck,
+        toneClass: 'bg-[#F8ECE0] text-[#9E5619]',
+        children: opsTiles.map(tile => ({
+          id: tile.id,
+          labelVi: tile.labelVi,
+          labelEn: tile.labelEn,
+          icon: tile.icon,
+          toneClass: opsToneById[tile.id] || 'bg-[#EFE8DF] text-[#3B281A]',
+          onSelect: () => {
+            if (tile.id === 'orders_3pl') navigateTo('orders', { subTab: 'orders' });
+            else navigateTo(tile.id);
+          },
+        })),
+      });
+    }
+
+    // 6. QC & Hậu mãi
     if (canDo(user, 'warranty', 'view')) {
       boxes.push({
         id: 'warranty',
         labelVi: 'QC & Hậu mãi',
-        labelEn: 'QC & After-Sales',
-        subtitleVi: 'BM-02 • BM-03 • BM-04 • QC Xưởng',
-        subtitleEn: 'BM-02 • BM-03 • BM-04 • Factory QC',
+        labelEn: 'QC & Warranty',
+        subtitleVi: 'BM-02 • BM-03 • BM-04 • QC Xưởng & AQL',
+        subtitleEn: 'BM-02 • BM-03 • BM-04 • Factory QC & AQL',
         icon: ShieldCheck,
-        gradient: 'bg-gradient-to-br from-[#B83B35] to-[#7D201B]',
+        toneClass: 'bg-[#F8E7E6] text-[#9A2B26]',
       });
     }
-    if (canDo(user, 'opex', 'view')) {
-      boxes.push({
-        id: 'opex',
-        labelVi: 'Brand Admin & OPEX',
-        labelEn: 'Brand Admin & OPEX',
-        subtitleVi: 'Đề nghị TT • Dự chi OPEX • RACI #6',
-        subtitleEn: 'Payment Requests • OPEX • RACI #6',
-        icon: Wallet,
-        gradient: 'bg-gradient-to-br from-[#224B85] to-[#142D52]',
-      });
-    }
+
     return boxes;
-  }, [user, opsTiles.length, productTiles.length]);
+  }, [user, opsTiles, productTiles]);
+
+  const commandItems: CommandItem[] = useMemo(() => {
+    if (!user) return [];
+    const list: CommandItem[] = [
+      {
+        id: 'cmd-home',
+        labelVi: 'Trang chủ benom hub',
+        labelEn: 'benom hub Home',
+        groupVi: 'Điều hướng',
+        groupEn: 'Navigation',
+        keywords: 'home trang chu',
+        icon: Home,
+        toneClass: 'bg-[#EFE8DF] text-[#3B281A]',
+        onSelect: () => navigateTo('home'),
+      },
+    ];
+    for (const box of launcherBoxes) {
+      if (box.children && box.children.length > 0) {
+        for (const sub of box.children) {
+          list.push({
+            id: `cmd-${sub.id}`,
+            labelVi: sub.labelVi,
+            labelEn: sub.labelEn,
+            groupVi: box.labelVi,
+            groupEn: box.labelEn,
+            keywords: `${sub.id} ${box.labelVi} ${box.labelEn}`,
+            icon: sub.icon,
+            toneClass: sub.toneClass,
+            onSelect: sub.onSelect,
+          });
+        }
+      } else {
+        list.push({
+          id: `cmd-${box.id}`,
+          labelVi: box.labelVi,
+          labelEn: box.labelEn,
+          groupVi: 'Phân hệ chính',
+          groupEn: 'Main Module',
+          keywords: `${box.id} ${box.subtitleVi || ''} ${box.subtitleEn || ''}`,
+          icon: box.icon,
+          toneClass: box.toneClass,
+          onSelect: () => navigateTo(box.id),
+        });
+      }
+    }
+    return list;
+  }, [user, launcherBoxes]);
+
+  const headerDateLabel = useMemo(() => {
+    const now = new Date();
+    const parts = new Intl.DateTimeFormat(lang === 'en' ? 'en-US' : 'vi-VN', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      weekday: 'short',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    }).formatToParts(now);
+    const wd = parts.find(p => p.type === 'weekday')?.value || '';
+    const d = parts.find(p => p.type === 'day')?.value || '';
+    const m = parts.find(p => p.type === 'month')?.value || '';
+    const y = parts.find(p => p.type === 'year')?.value || '';
+    return `${d}/${m}/${y} (${wd})`;
+  }, [lang]);
 
   const quickSwitcherOptions = useMemo(() => {
     if (!user) return [];
@@ -432,29 +665,30 @@ export default function App() {
   if (checkingAuth) {
     return (
       <div className="min-h-screen bg-[#F8F4EC] flex items-center justify-center text-sm text-[#6e5543]">
-        {t('Đang tải benom hub 2.0...', 'Loading benom hub 2.0...')}
+        {t('Đang tải benom hub 3.0...', 'Loading benom hub 3.0...')}
       </div>
     );
   }
 
   if (!user) {
     return (
-      <LoginScreen
-        onSuccess={u => {
-          setUser(u);
-          if (!applyKtvFastEntry(u, false)) {
-            setTabState('home');
-            window.history.replaceState(null, '', '#home');
-          }
-        }}
-      />
+      <Suspense fallback={<div className="min-h-screen bg-[#F8F4EC]" />}>
+        <LoginScreen
+          onSuccess={u => {
+            setUser(u);
+            if (!applyKtvFastEntry(u, false)) {
+              setTabState('home');
+              window.history.replaceState(null, '', '#home');
+            }
+          }}
+        />
+      </Suspense>
     );
   }
 
   const canManageUsers = canDo(user, 'system', 'update');
   const canViewBackup = canDo(user, 'system', 'export');
   const canViewAudit = canDo(user, 'system', 'view');
-  const isSysAdmin = canManageUsers || canViewBackup;
   const roleMeta = ROLE_META[user.role] || ROLE_META[normalizeRole(user.role)];
   const roleShortBadge = (lang === 'en' ? roleMeta?.shortEn : roleMeta?.shortVi) || user.role;
 
@@ -464,41 +698,48 @@ export default function App() {
     : activeDeptId === 'dept_product' ? 'Product'
     : null;
 
+  const nameParts = String(user?.full_name || 'B').trim().split(/\s+/).filter(Boolean);
+  const userInitials = nameParts.length <= 1
+    ? (nameParts[0] || 'B').slice(0, 2).toUpperCase()
+    : (nameParts[0][0] + nameParts[nameParts.length - 1][0]).toUpperCase();
+
   return (
     <div className="min-h-screen flex flex-col bg-[#F8F4EC] text-[#2A1E15]">
-      {/* Clean Slim Top Navigation Bar (No Left Sidebar) */}
-      <header className="no-print sticky top-0 z-30 bg-[#3B281A] text-[#F8F4EC] border-b border-[#563C28] shadow-sm">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
-          {/* Left: Brand + Breadcrumb + Quick Switcher */}
+      {/* Compact Warm Light Header (benom hub 3.0 — #FFFDF9 + hairline #E6DDD1 + Espresso #3B281A) */}
+      <header className="no-print sticky top-0 z-30 bg-[#FFFDF9]/95 backdrop-blur-md text-[#3B281A] border-b border-[#E6DDD1]">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-[52px] flex items-center justify-between gap-3">
+          {/* Left: Brand + Clean Breadcrumb + Quick Switcher */}
           <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => navigateTo('home')}
-              className="flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer shrink-0"
-              title={t('Về màn hình chính benom hub 2.0', 'Back to benom hub 2.0 Home')}
+              className="flex items-center gap-1.5 hover:opacity-80 transition-opacity cursor-pointer shrink-0"
+              title={t('Về màn hình chính benom hub 3.0', 'Back to benom hub 3.0 Home')}
             >
-              <span className="text-lg sm:text-xl font-extrabold tracking-tight text-[#F8F4EC]">benom hub</span>
-              <span className="px-1.5 py-0.5 rounded-md bg-[#D6BCA5] text-[#3B281A] text-[10px] font-black leading-none">2.0</span>
+              <span className="text-[19px] font-extrabold tracking-tight text-[#3B281A] leading-none">benom</span>
+              <span className="px-1.5 py-0.5 rounded-md bg-[#F3ECE1] border border-[#E6DDD1] text-[#563C28] text-[10px] font-extrabold tracking-tight leading-none">
+                hub 3.0
+              </span>
             </button>
 
             {tab !== 'home' && (
               <div className="flex items-center gap-1.5 min-w-0">
-                <ChevronRight className="w-4 h-4 text-[#BFA58C] shrink-0" />
+                <ChevronRight className="w-3.5 h-3.5 text-[#C5B097] shrink-0" />
                 <button
                   type="button"
                   onClick={() => navigateTo('home')}
-                  className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#563C28]/70 hover:bg-[#563C28] text-[11px] font-semibold text-[#F8F4EC] cursor-pointer shrink-0"
+                  className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold text-[#6E5543] hover:bg-[#F3ECE1] hover:text-[#3B281A] transition-colors cursor-pointer shrink-0"
                 >
                   <Home className="w-3.5 h-3.5" />
                   {t('Trang chủ', 'Home')}
                 </button>
                 {activeDeptLabel && activeDeptId && (
                   <>
-                    <ChevronRight className="hidden sm:block w-3.5 h-3.5 text-[#BFA58C] shrink-0" />
+                    <ChevronRight className="hidden sm:block w-3.5 h-3.5 text-[#C5B097] shrink-0" />
                     <button
                       type="button"
                       onClick={() => navigateTo(activeDeptId)}
-                      className="hidden sm:inline-flex items-center px-2 py-1 rounded-lg bg-[#563C28]/70 hover:bg-[#563C28] text-[11px] font-semibold text-[#F8F4EC] cursor-pointer shrink-0"
+                      className="hidden sm:inline-flex items-center px-2 py-1 rounded-lg text-[11px] font-semibold text-[#6E5543] hover:bg-[#F3ECE1] hover:text-[#3B281A] transition-colors cursor-pointer shrink-0"
                     >
                       {activeDeptLabel}
                     </button>
@@ -508,9 +749,9 @@ export default function App() {
                   aria-label={t('Chuyển nhanh phân hệ', 'Switch module')}
                   value={MODULE_META[tab] ? tab : 'home'}
                   onChange={(e) => navigateTo(e.target.value)}
-                  className="bg-[#563C28] text-[#F8F4EC] border border-[#7A593E] rounded-lg px-2.5 py-1 text-xs font-bold focus:outline-none focus:border-[#D6BCA5] cursor-pointer max-w-[160px] sm:max-w-[220px] truncate"
+                  className="bg-[#F8F4EC] text-[#3B281A] border border-[#E6DDD1] hover:border-[#C9B39B] rounded-lg px-2.5 py-1 text-xs font-bold focus:outline-none focus:border-[#3B281A] cursor-pointer max-w-[165px] sm:max-w-[220px] truncate transition-colors"
                 >
-                  <option value="home">🏠 {t('Trang chủ', 'Home')}</option>
+                  <option value="home">{t('Trang chủ', 'Home')}</option>
                   {quickSwitcherOptions.map(opt => (
                     <option key={opt.id} value={opt.id}>{opt.label}</option>
                   ))}
@@ -519,20 +760,41 @@ export default function App() {
             )}
           </div>
 
-          {/* Right: Language Toggle + Account & Admin Dropdown */}
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            <div className="inline-flex rounded-lg bg-[#563C28] p-0.5 text-[10px] font-bold">
+          {/* Right: Ctrl+K Quick Jump + VN Date + Language Toggle + Account Dropdown */}
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowCmdPalette(true)}
+              className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-[#F8F4EC] hover:bg-[#F1E8DC] border border-[#E6DDD1] text-[#7A6656] hover:text-[#3B281A] text-xs transition-colors cursor-pointer"
+              title={t('Tìm nhanh phân hệ (Ctrl+K)', 'Quick jump (Ctrl+K)')}
+            >
+              <Search className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden md:inline text-[11px] font-medium">{t('Tìm nhanh...', 'Quick jump...')}</span>
+              <kbd className="hidden md:inline-block px-1.5 py-0.5 rounded bg-[#FFFDF9] border border-[#E6DDD1] text-[9px] font-mono font-bold text-[#8C7A6B]">
+                Ctrl K
+              </kbd>
+            </button>
+
+            <span className="hidden lg:inline-block text-[11px] font-medium text-[#8C7A6B] tnum px-1">
+              {headerDateLabel}
+            </span>
+
+            <div className="inline-flex rounded-lg bg-[#F3ECE1] border border-[#E6DDD1] p-0.5 text-[10px] font-bold">
               <button
                 type="button"
                 onClick={() => setLang('vi')}
-                className={`px-2 py-0.5 rounded cursor-pointer ${lang === 'vi' ? 'bg-[#F8F4EC] text-[#3B281A]' : 'text-[#D6BCA5]'}`}
+                className={`px-2 py-0.5 rounded-md cursor-pointer transition-colors ${
+                  lang === 'vi' ? 'bg-[#FFFDF9] text-[#3B281A] shadow-xs' : 'text-[#8C7A6B] hover:text-[#3B281A]'
+                }`}
               >
                 VI
               </button>
               <button
                 type="button"
                 onClick={() => setLang('en')}
-                className={`px-2 py-0.5 rounded cursor-pointer ${lang === 'en' ? 'bg-[#F8F4EC] text-[#3B281A]' : 'text-[#D6BCA5]'}`}
+                className={`px-2 py-0.5 rounded-md cursor-pointer transition-colors ${
+                  lang === 'en' ? 'bg-[#FFFDF9] text-[#3B281A] shadow-xs' : 'text-[#8C7A6B] hover:text-[#3B281A]'
+                }`}
               >
                 EN
               </button>
@@ -543,26 +805,24 @@ export default function App() {
                 type="button"
                 onClick={() => setShowSettingsMenu(prev => !prev)}
                 aria-expanded={showSettingsMenu}
-                className={`py-1.5 px-2.5 sm:px-3 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                  isSysAdmin
-                    ? 'bg-[#D6BCA5] text-[#3B281A] hover:bg-[#e4d0bc]'
-                    : 'bg-[#563C28] text-[#F8F4EC] hover:bg-[#6a4b33]'
-                }`}
+                className="py-1 pl-1.5 pr-2.5 rounded-xl bg-[#F8F4EC] hover:bg-[#EFE6D8] border border-[#E6DDD1] text-[#3B281A] text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors"
               >
-                <Settings className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden sm:inline max-w-[140px] truncate">{user.full_name}</span>
-                <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform ${showSettingsMenu ? 'rotate-180' : ''}`} />
+                <span className="w-6 h-6 rounded-lg bg-[#3B281A] text-[#F8F4EC] text-[10px] font-extrabold flex items-center justify-center shrink-0">
+                  {userInitials}
+                </span>
+                <span className="hidden sm:inline max-w-[135px] truncate">{user.full_name}</span>
+                <ChevronDown className={`w-3.5 h-3.5 text-[#8C7A6B] shrink-0 transition-transform ${showSettingsMenu ? 'rotate-180' : ''}`} />
               </button>
 
               {showSettingsMenu && (
                 <>
                   <div className="fixed inset-0 z-30" onClick={() => setShowSettingsMenu(false)} />
-                  <div className="absolute right-0 top-full mt-2 w-60 z-40 bg-[#2C1D13] border border-[#6a4b33] rounded-xl shadow-2xl p-2 space-y-1 text-[#F8F4EC]">
-                    <div className="px-2.5 py-2 border-b border-[#563C28]">
+                  <div className="absolute right-0 top-full mt-2 w-60 z-40 bg-[#FFFDF9] border border-[#E6DDD1] rounded-2xl shadow-[0_18px_42px_-12px_rgba(59,40,26,0.22)] p-2 space-y-1 text-[#3B281A] animate-benom-ribbon">
+                    <div className="px-2.5 py-2 border-b border-[#EFE6D8]">
                       <div className="text-xs font-bold truncate">{user.full_name}</div>
                       <div className="flex items-center justify-between gap-2 mt-1">
-                        <span className="px-1.5 py-0.5 rounded bg-[#563C28] text-[10px] font-semibold">{roleShortBadge}</span>
-                        <span className="text-[10px] text-[#D6BCA5]">{dbMode === 'turso-cloud' ? 'Cloud 24/7' : 'Local SQLite'}</span>
+                        <span className="px-1.5 py-0.5 rounded-md bg-[#F3ECE1] text-[#563C28] text-[10px] font-bold">{roleShortBadge}</span>
+                        <span className="text-[10px] text-[#8C7A6B]">{dbMode === 'turso-cloud' ? 'Cloud 24/7' : 'Local SQLite'}</span>
                       </div>
                     </div>
 
@@ -570,9 +830,9 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => { setShowSettingsMenu(false); setShowShare(true); }}
-                        className="w-full py-2 px-2.5 rounded-lg hover:bg-[#563C28] text-xs font-semibold flex items-center gap-2 text-left cursor-pointer"
+                        className="w-full py-2 px-2.5 rounded-xl hover:bg-[#F8F4EC] text-xs font-semibold flex items-center gap-2 text-left cursor-pointer"
                       >
-                        <Users className="w-3.5 h-3.5 text-[#D6BCA5] shrink-0" />
+                        <Users className="w-3.5 h-3.5 text-[#7A6656] shrink-0" />
                         <span>{t('Chia sẻ & Phân quyền', 'Share & Roles')}</span>
                       </button>
                     )}
@@ -580,9 +840,9 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => { setShowSettingsMenu(false); setShowBackup(true); }}
-                        className="w-full py-2 px-2.5 rounded-lg hover:bg-[#563C28] text-xs font-medium flex items-center gap-2 text-left cursor-pointer"
+                        className="w-full py-2 px-2.5 rounded-xl hover:bg-[#F8F4EC] text-xs font-medium flex items-center gap-2 text-left cursor-pointer"
                       >
-                        <Database className="w-3.5 h-3.5 text-[#D6BCA5] shrink-0" />
+                        <Database className="w-3.5 h-3.5 text-[#7A6656] shrink-0" />
                         <span>{t('Sao lưu & Hệ thống', 'Backup & System')}</span>
                       </button>
                     )}
@@ -590,25 +850,25 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => { setShowSettingsMenu(false); setShowAudit(true); }}
-                        className="w-full py-2 px-2.5 rounded-lg hover:bg-[#563C28] text-xs font-medium flex items-center gap-2 text-left cursor-pointer"
+                        className="w-full py-2 px-2.5 rounded-xl hover:bg-[#F8F4EC] text-xs font-medium flex items-center gap-2 text-left cursor-pointer"
                       >
-                        <History className="w-3.5 h-3.5 text-[#D6BCA5] shrink-0" />
+                        <History className="w-3.5 h-3.5 text-[#7A6656] shrink-0" />
                         <span>{t('Nhật ký kiểm toán', 'Audit Logs')}</span>
                       </button>
                     )}
                     <button
                       type="button"
                       onClick={() => { setShowSettingsMenu(false); setShowChangePwd(true); }}
-                      className="w-full py-2 px-2.5 rounded-lg hover:bg-[#563C28] text-xs font-medium flex items-center gap-2 text-left cursor-pointer"
+                      className="w-full py-2 px-2.5 rounded-xl hover:bg-[#F8F4EC] text-xs font-medium flex items-center gap-2 text-left cursor-pointer"
                     >
-                      <KeyRound className="w-3.5 h-3.5 text-[#D6BCA5] shrink-0" />
+                      <KeyRound className="w-3.5 h-3.5 text-[#7A6656] shrink-0" />
                       <span>{t('Đổi mật khẩu', 'Change Password')}</span>
                     </button>
-                    <div className="pt-1 border-t border-[#563C28]">
+                    <div className="pt-1 border-t border-[#EFE6D8]">
                       <button
                         type="button"
                         onClick={() => { setShowSettingsMenu(false); handleLogout(); }}
-                        className="w-full py-2 px-2.5 rounded-lg hover:bg-rose-900/60 text-rose-200 text-xs font-semibold flex items-center gap-2 text-left cursor-pointer"
+                        className="w-full py-2 px-2.5 rounded-xl hover:bg-[#F8E7E6] text-[#9A2B26] text-xs font-semibold flex items-center gap-2 text-left cursor-pointer"
                       >
                         <LogOut className="w-3.5 h-3.5 shrink-0" />
                         <span>{t('Đăng xuất', 'Sign Out')}</span>
@@ -634,14 +894,15 @@ export default function App() {
 
       {/* Full-Width Workspace Canvas */}
       <main className="no-print flex-1 w-full">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-5 sm:py-6">
-          {tab === 'home' ? (
-            <AppLauncherHome
-              items={launcherBoxes}
-              userName={user.full_name}
-              onSelect={(id) => navigateTo(id)}
-            />
-          ) : tab === 'dept_ops' ? (
+        {tab === 'home' ? (
+          <AppLauncherHome
+            items={launcherBoxes}
+            userName={user.full_name}
+            onSelect={(id) => navigateTo(id)}
+          />
+        ) : (
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 sm:py-5">
+          {tab === 'dept_ops' ? (
             <SubModuleLauncher
               title="Operations"
               subtitle={t(
@@ -767,15 +1028,38 @@ export default function App() {
                   onConsumeIntent={() => setNavIntent(null)}
                 />
               )}
-              {tab === 'opex' && canDo(user, 'opex', 'view') && (
-                <PaymentOpexView
+              {tab === 'marketing' && canDo(user, 'marketing', 'view') && (
+                <BrandingMarketingView
                   user={user}
                   onToast={showToast}
+                  onNavigate={navigateTo}
+                  navIntent={tab === 'marketing' ? navIntent : null}
+                  onConsumeIntent={() => setNavIntent(null)}
                 />
+              )}
+              {tab === 'opex' && canDo(user, 'opex', 'view') && (
+                <div className="space-y-4">
+                  <SubModuleHeaderBar
+                    moduleLabel="Operations"
+                    currentLabel={t('Brand Admin & OPEX', 'Brand Admin & OPEX')}
+                    onBack={() => navigateTo('dept_ops')}
+                    siblings={opsTiles.map(x => ({ id: x.id, label: lang === 'en' ? x.labelEn : x.labelVi }))}
+                    activeId="opex"
+                    onSelectSibling={(id) => {
+                      if (id === 'orders_3pl') navigateTo('orders', { subTab: 'orders' });
+                      else navigateTo(id);
+                    }}
+                  />
+                  <PaymentOpexView
+                    user={user}
+                    onToast={showToast}
+                  />
+                </div>
               )}
             </Suspense>
           )}
         </div>
+        )}
       </main>
 
       {/* Toast Notification */}
@@ -807,6 +1091,7 @@ export default function App() {
         )}
         {showAudit && canViewAudit && <AuditLogModal onClose={() => setShowAudit(false)} onToast={showToast} />}
         {showBackup && canViewBackup && <BackupHealthModal onClose={() => setShowBackup(false)} onToast={showToast} />}
+        {showCmdPalette && <CommandPaletteModal items={commandItems} onClose={() => setShowCmdPalette(false)} />}
       </Suspense>
     </div>
   );

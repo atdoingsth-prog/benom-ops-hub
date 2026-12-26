@@ -758,19 +758,31 @@ export default function SalesCustomerOverviewPanel({
             </div>
           )}
 
-          {/* 9 Compact Interactive Chart Boxes (Click Any Box to Pop-Up Full Pie Chart + Table) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-            {compactCards.map(card => {
+          {/* 9 Compact Interactive Chart Boxes (Unified benom hub 3.0 Soft Warm Surface) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {compactCards.map((card, idx) => {
               const Icon = card.icon;
+              const softTones = [
+                'bg-[#E8EFF8] text-[#224B85]',
+                'bg-[#E8F1EC] text-[#234E36]',
+                'bg-[#F8ECE0] text-[#9E5619]',
+                'bg-[#F1EAF5] text-[#5D3573]',
+                'bg-[#E6F2F4] text-[#1D5B6B]',
+                'bg-[#F5EBD8] text-[#7A4B1E]',
+                'bg-[#F8E7E6] text-[#9A2B26]',
+                'bg-[#EFE8DF] text-[#3B281A]',
+                'bg-[#F5E8E2] text-[#8F3F24]',
+              ];
+              const softCls = softTones[idx % softTones.length];
               return (
                 <button
                   key={card.key}
                   type="button"
                   onClick={() => setActiveCard(card.key)}
-                  className="group bg-[#FFFDF9] border border-[#E6DAC8] hover:border-[#B57335] rounded-2xl p-4 shadow-sm hover:shadow-md transition-all text-left flex items-center gap-3.5 cursor-pointer"
+                  className="group bg-[#FFFDF9] border border-[#E6DDD1] hover:border-[#C9B39B] rounded-[22px] p-4 shadow-[0_8px_22px_-12px_rgba(59,40,26,0.14)] hover:shadow-[0_16px_30px_-14px_rgba(59,40,26,0.2)] hover:-translate-y-0.5 transition-all text-left flex items-center gap-3.5 cursor-pointer"
                 >
-                  <div className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${card.accent} text-white flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform`}>
-                    <Icon className="w-5 h-5" />
+                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform ${softCls}`}>
+                    <Icon className="w-5 h-5" strokeWidth={1.9} />
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-1">

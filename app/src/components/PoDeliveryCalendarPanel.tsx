@@ -300,7 +300,7 @@ export default function PoDeliveryCalendarPanel({ user, onToast, onOpenPo, onCre
       {/* Header + View Switcher (Day / Week / Month) */}
       <div className="bg-white rounded-2xl border border-[#E6DDD1] p-4 shadow-xs flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#224B85] to-[#163259] text-white inline-flex items-center justify-center">
+          <span className="w-10 h-10 rounded-2xl bg-[#E8EFF8] text-[#224B85] inline-flex items-center justify-center">
             <Calendar className="w-4 h-4" />
           </span>
           <div>

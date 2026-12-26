@@ -31,15 +31,20 @@ export default function LoginScreen({ onSuccess }: Props) {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8F4EC] flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-white rounded-2xl shadow-xl border border-[#E6DDD1] overflow-hidden">
-        <div className="bg-[#3B281A] text-[#F8F4EC] px-7 py-7 text-center relative">
-          <div className="absolute top-3 right-3 inline-flex rounded-lg bg-[#563C28] p-0.5 text-[10px] font-bold">
-            <button type="button" onClick={() => setLang('vi')} className={`px-2 py-0.5 rounded cursor-pointer ${lang === 'vi' ? 'bg-[#F8F4EC] text-[#3B281A]' : 'text-[#D6BCA5]'}`}>VI</button>
-            <button type="button" onClick={() => setLang('en')} className={`px-2 py-0.5 rounded cursor-pointer ${lang === 'en' ? 'bg-[#F8F4EC] text-[#3B281A]' : 'text-[#D6BCA5]'}`}>EN</button>
+    <div className="min-h-screen benom-warm-atmosphere flex items-center justify-center p-4">
+      <div className="w-full max-w-md bg-[#FFFDF9] rounded-3xl shadow-[0_22px_50px_-18px_rgba(59,40,26,0.2)] border border-[#E6DDD1] overflow-hidden">
+        <div className="bg-[#FFFDF9] border-b border-[#EFE6D8] px-7 pt-7 pb-6 text-center relative">
+          <div className="absolute top-3.5 right-3.5 inline-flex rounded-lg bg-[#F3ECE1] border border-[#E6DDD1] p-0.5 text-[10px] font-bold">
+            <button type="button" onClick={() => setLang('vi')} className={`px-2 py-0.5 rounded-md cursor-pointer ${lang === 'vi' ? 'bg-[#FFFDF9] text-[#3B281A] shadow-xs' : 'text-[#8C7A6B]'}`}>VI</button>
+            <button type="button" onClick={() => setLang('en')} className={`px-2 py-0.5 rounded-md cursor-pointer ${lang === 'en' ? 'bg-[#FFFDF9] text-[#3B281A] shadow-xs' : 'text-[#8C7A6B]'}`}>EN</button>
           </div>
-          <div className="text-4xl font-bold tracking-tight">benom hub 2.0</div>
-          <div className="text-xs uppercase tracking-widest text-[#D6BCA5] mt-1">Kohnan Việt Nam</div>
+          <div className="inline-flex items-center gap-2 justify-center">
+            <span className="text-3xl font-extrabold tracking-tight text-[#3B281A]">benom</span>
+            <span className="px-2 py-0.5 rounded-lg bg-[#F3ECE1] border border-[#E6DDD1] text-[#563C28] text-xs font-extrabold">
+              hub 3.0
+            </span>
+          </div>
+          <div className="text-[11px] uppercase tracking-[0.18em] text-[#8C7A6B] mt-1.5 font-semibold">Kohnan Việt Nam</div>
         </div>
 
         <form onSubmit={handleSubmit} className="p-7 space-y-4">

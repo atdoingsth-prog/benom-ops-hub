@@ -221,8 +221,8 @@ export default function MerchandiseView({
           rightSlot={rightLinks}
         />
 
-        {/* 4-Pill Sub-Tab Bar inside PO */}
-        <div className="bg-white rounded-xl border border-[#E6DDD1] p-1.5 flex flex-wrap items-center gap-1.5 shadow-xs">
+        {/* Pill Sub-Tab Bar inside PO (unified benom hub 3.0 Warm Paper strip) */}
+        <div className="bg-[#FFFDF9] rounded-2xl border border-[#E6DDD1] p-1.5 flex flex-wrap items-center gap-1.5 shadow-[0_4px_14px_-10px_rgba(59,40,26,0.12)]">
           {poSubTabs.map(st => {
             const Icon = st.icon;
             const active = poTab === st.id;
@@ -231,10 +231,10 @@ export default function MerchandiseView({
                 key={st.id}
                 type="button"
                 onClick={() => setPoTab(st.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
                   active
-                    ? 'bg-[#3B281A] text-white shadow-xs'
-                    : 'text-[#4E3828] hover:bg-[#FAF7F2]'
+                    ? 'bg-[#3B281A] text-[#FFFDF9] shadow-xs'
+                    : 'text-[#6E5543] hover:bg-[#F8F4EC] hover:text-[#3B281A]'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />

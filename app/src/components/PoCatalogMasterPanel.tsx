@@ -174,8 +174,8 @@ export default function PoCatalogMasterPanel({
       {/* Header Banner */}
       <div className="bg-white rounded-2xl border border-[#E6DDD1] p-4 shadow-xs flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <span className={`w-9 h-9 rounded-xl text-white inline-flex items-center justify-center ${
-            isFactory ? 'bg-gradient-to-br from-[#7B4B94] to-[#4E2C61]' : 'bg-gradient-to-br from-[#224B85] to-[#163259]'
+          <span className={`w-10 h-10 rounded-2xl inline-flex items-center justify-center ${
+            isFactory ? 'bg-[#F1EAF5] text-[#5D3573]' : 'bg-[#E8EFF8] text-[#224B85]'
           }`}>
             {isFactory ? <Factory className="w-4 h-4" /> : <Store className="w-4 h-4" />}
           </span>

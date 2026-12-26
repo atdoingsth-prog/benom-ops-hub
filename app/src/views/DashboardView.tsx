@@ -85,7 +85,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
         <div>
           <h1 className="text-2xl font-extrabold text-[#3B281A] flex items-center gap-2">
             <LayoutDashboard className="w-6 h-6 text-[#234E36]" />
-            {t('Tổng quan Điều hành — benom hub 2.0', 'Executive Overview — benom hub 2.0')}
+            {t('Tổng quan Điều hành — benom hub 3.0', 'Executive Overview — benom hub 3.0')}
           </h1>
           <p className="text-xs text-[#6e5543] mt-0.5">
             {t(
@@ -103,8 +103,8 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#2C64B3] to-[#1A3B6E] text-white flex items-center justify-center shadow-sm">
-                  <Users className="w-5 h-5" />
+                <div className="w-11 h-11 rounded-2xl bg-[#E8EFF8] text-[#224B85] flex items-center justify-center shrink-0">
+                  <Users className="w-5 h-5" strokeWidth={1.9} />
                 </div>
                 <div>
                   <h2 className="text-sm font-extrabold text-[#3B281A]">Sales</h2>
@@ -178,8 +178,8 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#C97B35] to-[#8F4F1B] text-white flex items-center justify-center shadow-sm">
-                  <Truck className="w-5 h-5" />
+                <div className="w-11 h-11 rounded-2xl bg-[#F8ECE0] text-[#9E5619] flex items-center justify-center shrink-0">
+                  <Truck className="w-5 h-5" strokeWidth={1.9} />
                 </div>
                 <div>
                   <h2 className="text-sm font-extrabold text-[#3B281A]">Operations</h2>
@@ -255,8 +255,8 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#5B4636] to-[#3B281A] text-white flex items-center justify-center shadow-sm">
-                  <Warehouse className="w-5 h-5" />
+                <div className="w-11 h-11 rounded-2xl bg-[#EFE8DF] text-[#3B281A] flex items-center justify-center shrink-0">
+                  <Warehouse className="w-5 h-5" strokeWidth={1.9} />
                 </div>
                 <div>
                   <h2 className="text-sm font-extrabold text-[#3B281A]">Warehouse</h2>
@@ -340,8 +340,8 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#2D7A8C] to-[#194E5C] text-white flex items-center justify-center shadow-sm">
-                  <BarChart3 className="w-5 h-5" />
+                <div className="w-11 h-11 rounded-2xl bg-[#E6F2F4] text-[#1D5B6B] flex items-center justify-center shrink-0">
+                  <BarChart3 className="w-5 h-5" strokeWidth={1.9} />
                 </div>
                 <div>
                   <h2 className="text-sm font-extrabold text-[#3B281A]">Logistics (3PL)</h2>
@@ -400,8 +400,8 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#8C5B32] to-[#5C381A] text-white flex items-center justify-center shadow-sm">
-                  <Calculator className="w-5 h-5" />
+                <div className="w-11 h-11 rounded-2xl bg-[#F5EBD8] text-[#7A4B1E] flex items-center justify-center shrink-0">
+                  <Calculator className="w-5 h-5" strokeWidth={1.9} />
                 </div>
                 <div>
                   <h2 className="text-sm font-extrabold text-[#3B281A]">Allowance</h2>
@@ -466,8 +466,8 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#7B4B94] to-[#4E2C61] text-white flex items-center justify-center shadow-sm">
-                  <Package className="w-5 h-5" />
+                <div className="w-11 h-11 rounded-2xl bg-[#F1EAF5] text-[#5D3573] flex items-center justify-center shrink-0">
+                  <Package className="w-5 h-5" strokeWidth={1.9} />
                 </div>
                 <div>
                   <h2 className="text-sm font-extrabold text-[#3B281A]">Products</h2>

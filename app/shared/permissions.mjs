@@ -88,10 +88,10 @@ export const ACTIONS = [
 export const PERMISSION_GROUPS = [
   { id: 'dashboard', labelVi: 'Dashboard Tổng quan', labelEn: 'Executive Dashboard' },
   { id: 'sales', labelVi: 'Sales & Insight', labelEn: 'Sales & Insight' },
-  { id: 'ops', labelVi: 'Operations (3PL · Điều phối · Kho · Phụ cấp)', labelEn: 'Operations (3PL · Dispatch · WH · Allowance)' },
   { id: 'product', labelVi: 'Product (Đặt hàng PO · Master & HDLR)', labelEn: 'Product (Merchandise PO · Master & Guides)' },
+  { id: 'marketing', labelVi: 'Branding & Marketing (RACI #2, #3, #4)', labelEn: 'Branding & Marketing (RACI #2, #3, #4)' },
+  { id: 'ops', labelVi: 'Operations (3PL · Điều phối · Kho · Phụ cấp · OPEX)', labelEn: 'Operations (3PL · Dispatch · WH · Allowance · OPEX)' },
   { id: 'quality', labelVi: 'QC & Hậu mãi (BM-02/03/04)', labelEn: 'QC & After-Sales (BM-02/03/04)' },
-  { id: 'admin_opex', labelVi: 'Brand Admin & OPEX (RACI #6)', labelEn: 'Brand Admin & OPEX (RACI #6)' },
   { id: 'system', labelVi: 'Hệ thống & Quản trị', labelEn: 'System & Governance' },
 ];
 
@@ -399,12 +399,46 @@ export const MODULES = [
     actions: ['view', 'create', 'update'],
   },
 
-  // Brand Admin & OPEX (RACI #6)
+  // Branding & Marketing (Roadmap Tuần 2 — RACI #2, #3, #4)
+  {
+    key: 'marketing.campaigns',
+    group: 'marketing',
+    parent: 'marketing',
+    labelVi: 'Marketing: Chiến dịch & Ngân sách (RACI #3)',
+    labelEn: 'Marketing: Campaigns & Budget (RACI #3)',
+    actions: ['view', 'create', 'update', 'delete', 'export', 'approve'],
+  },
+  {
+    key: 'marketing.briefs',
+    group: 'marketing',
+    parent: 'marketing',
+    labelVi: 'Marketing: Brief Thiết kế & Brand Assets',
+    labelEn: 'Marketing: Creative Briefs & Brand Assets',
+    actions: ['view', 'create', 'update', 'delete', 'approve'],
+  },
+  {
+    key: 'marketing.consignment',
+    group: 'marketing',
+    parent: 'marketing',
+    labelVi: 'Marketing: Đối tác Ký gửi & Co-Branding (RACI #2)',
+    labelEn: 'Marketing: Consignment & Co-Branding (RACI #2)',
+    actions: ['view', 'create', 'update', 'delete', 'export'],
+  },
+  {
+    key: 'marketing.ecom',
+    group: 'marketing',
+    parent: 'marketing',
+    labelVi: 'Marketing: Đơn E-Commerce & Website (RACI #4)',
+    labelEn: 'Marketing: E-Commerce & Website Orders (RACI #4)',
+    actions: ['view', 'create', 'update', 'delete', 'export'],
+  },
+
+  // Brand Admin & OPEX (RACI #6 — thuộc Operations)
   {
     key: 'opex',
-    group: 'admin_opex',
-    labelVi: 'Đề nghị Thanh toán & Dự chi OPEX (RACI #6)',
-    labelEn: 'Payment Requests & OPEX Budget (RACI #6)',
+    group: 'ops',
+    labelVi: 'Operations: Đề nghị Thanh toán & Dự chi OPEX (RACI #6)',
+    labelEn: 'Operations: Payment Requests & OPEX Budget (RACI #6)',
     actions: ['view', 'create', 'update', 'delete', 'export', 'approve'],
     noteVi: 'A = Brand Manager duyệt (A), BOD ký (FA) & ACC xác nhận chi',
   },
@@ -430,7 +464,7 @@ export const MODULES = [
 ];
 
 // Parent modules that automatically roll up from their granular child sub-modules
-export const PARENT_MODULE_KEYS = ['sales', 'orders', 'warehouse', 'allowance', 'merchandise', 'master', 'warranty'];
+export const PARENT_MODULE_KEYS = ['sales', 'orders', 'warehouse', 'allowance', 'merchandise', 'master', 'warranty', 'marketing'];
 const CHILDREN_BY_PARENT = new Map();
 for (const p of PARENT_MODULE_KEYS) {
   CHILDREN_BY_PARENT.set(p, MODULES.filter(m => m.parent === p));
@@ -475,6 +509,7 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     merchandise: { view: true, create: false, update: false, delete: false, export: false },
     master: { view: true, create: false, update: true, delete: false, export: false },
     warranty: { view: true, create: true, update: true, delete: false },
+    marketing: { view: true, create: true, update: true, delete: false, export: true, approve: false },
     opex: { view: true, create: true, update: true, delete: false, export: true, approve: false },
     system: { view: true, update: false, export: false },
   }),
@@ -489,6 +524,7 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     merchandise: { view: true, create: true, update: true, delete: false, export: true },
     master: { view: true, create: true, update: true, delete: true, export: true },
     warranty: { view: true, create: true, update: true, delete: false },
+    marketing: { view: true, create: true, update: true, delete: false, export: true, approve: false },
     opex: { view: true, create: true, update: true, delete: false, export: true, approve: false },
     system: { view: true, update: false, export: false },
   }),
@@ -515,6 +551,7 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     'warranty.qc': {},
     'warranty.qc_lot': {},
     'warranty.support': {},
+    marketing: { view: true, create: true, update: true, delete: false, export: true, approve: false },
     opex: { view: true, create: true, update: true, delete: false, export: true, approve: false },
     system: {},
   }),
@@ -548,6 +585,7 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     'warranty.qc': {},
     'warranty.qc_lot': {},
     'warranty.support': { view: true, create: true, update: true },
+    marketing: {},
     opex: {},
     system: {},
   }),
@@ -562,6 +600,7 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     merchandise: { view: true },
     master: { view: true },
     warranty: { view: true },
+    marketing: { view: true },
     opex: { view: true },
     system: {},
   }),
@@ -710,7 +749,7 @@ export function hasPermission(user, module, action = 'view') {
 
 export function getVisibleModules(user) {
   if (!user) return [];
-  const topKeys = ['dashboard', 'sales', 'orders', 'quote', 'warehouse', 'delivery3pl', 'allowance', 'merchandise', 'master', 'warranty', 'opex'];
+  const topKeys = ['dashboard', 'sales', 'orders', 'quote', 'warehouse', 'delivery3pl', 'allowance', 'merchandise', 'master', 'warranty', 'marketing', 'opex'];
   return topKeys.filter(k => hasPermission(user, k, 'view'));
 }
 

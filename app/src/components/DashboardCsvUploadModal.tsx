@@ -142,8 +142,8 @@ export default function DashboardCsvUploadModal({ user, initialType, onClose, on
         {/* Modal Header */}
         <div className="px-5 py-4 bg-[#FBF7F0] border-b border-[#E6DAC8] flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${active.color} text-white flex items-center justify-center shrink-0 shadow-sm`}>
-              <ActiveIcon className="w-5 h-5" />
+            <div className="w-10 h-10 rounded-2xl bg-[#EFE8DF] text-[#3B281A] flex items-center justify-center shrink-0">
+              <ActiveIcon className="w-5 h-5" strokeWidth={1.9} />
             </div>
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-extrabold text-[#3B281A] truncate">

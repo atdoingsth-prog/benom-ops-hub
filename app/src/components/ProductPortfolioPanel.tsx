@@ -305,7 +305,7 @@ export default function ProductPortfolioPanel({ onToast, onNavigate }: Props) {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <span className="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-gradient-to-br from-[#2F6B4A] to-[#1C422D] text-white">
+              <span className="inline-flex items-center justify-center w-9 h-9 rounded-2xl bg-[#E8F1EC] text-[#234E36]">
                 <Sparkles className="w-4 h-4" />
               </span>
               <div>
