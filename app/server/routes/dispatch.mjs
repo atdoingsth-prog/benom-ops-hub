@@ -955,6 +955,7 @@ dispatchRouter.post('/api/orders/:id/generate-handover', requirePerm('orders', '
     noKtv ? '' : o.ktv2_code,
     ktvsJson, 'Pending'
   ]);
+  clearServerCache({ keepRawAnalytics: true });
   res.json({ id: r.lastInsertRowid, doc_no: docNo, doc_type: docType });
 }));
 
@@ -1132,13 +1133,14 @@ dispatchRouter.put('/api/handovers/:id', requirePerm('orders', 'update'), wrap(a
           }
         } else {
           await dbRun(
-            `UPDATE orders SET status='Done', delivery_date=COALESCE(NULLIF(?,''), NULLIF(delivery_date,''), ?), completed_at=COALESCE(NULLIF(completed_at,''), COALESCE(NULLIF(?,''), ?)) WHERE id=?`,
-            [newDate, getVnIsoDate(), newDate, getVnIsoDate(), targetOrderId]
+            `UPDATE orders SET status='Done', install_status=CASE WHEN ? = 1 THEN 'Đã lắp & Nghiệm thu' WHEN ? = 1 THEN 'Không yêu cầu' ELSE install_status END, delivery_date=COALESCE(NULLIF(?,''), NULLIF(delivery_date,''), ?), completed_at=COALESCE(NULLIF(completed_at,''), COALESCE(NULLIF(?,''), ?)) WHERE id=?`,
+            [isBenomInstall ? 1 : 0, isSelfInstall ? 1 : 0, newDate, getVnIsoDate(), newDate, getVnIsoDate(), targetOrderId]
           );
         }
       }
     }
   }
+  clearServerCache({ keepRawAnalytics: true });
   res.json({ ok: true });
 }));
 

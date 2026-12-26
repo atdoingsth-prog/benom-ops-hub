@@ -3,7 +3,7 @@ import {
   dbAll, dbBatch, dbGet, isSofaProduct, SAFE_STACK_HEIGHT_CM, SOFA_MAX_STACK,
 } from '../db.mjs';
 import { requireAnyPerm, requirePerm } from '../auth.mjs';
-import { getServerCache, setServerCache } from '../lib/cache.mjs';
+import { getOrComputeCache, getServerCache, setServerCache } from '../lib/cache.mjs';
 import {
   batchQueryByIds, clearServerCache, getVnDateTime, getVnYearMonth, logAudit, num, wrap,
 } from '../lib/helpers.mjs';
@@ -25,10 +25,8 @@ export const dashboardRouter = Router();
 
 // ─── 6-PILLAR EXECUTIVE HUB SUMMARY (benom hub 2.0 Dashboard) ───
 dashboardRouter.get('/api/dashboard/hub-summary', requirePerm('dashboard', 'view'), wrap(async (_req, res) => {
-  const cached = getServerCache('dashboard:hub_summary');
-  if (cached) return res.json(cached);
-
-  const vnYm = getVnYearMonth();
+  const payload = await getOrComputeCache('dashboard:hub_summary', 45000, async () => {
+    const vnYm = getVnYearMonth();
   const vnNowDt = getVnDateTime();
 
   const [
@@ -337,7 +335,9 @@ dashboardRouter.get('/api/dashboard/hub-summary', requirePerm('dashboard', 'view
     },
   };
 
-  res.json(setServerCache('dashboard:hub_summary', payload, 45000));
+  return payload;
+  });
+  res.json(payload);
 }));
 
 dashboardRouter.get('/api/dashboard', requirePerm('dashboard', 'view'), wrap(async (_req, res) => {

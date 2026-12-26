@@ -4,7 +4,7 @@ import readline from 'node:readline';
 import * as XLSX from 'xlsx';
 import { dbAll, dbBatch, dbBulkWrite, dbGet, dbRun } from '../db.mjs';
 import { requirePerm } from '../auth.mjs';
-import { getServerCache, setServerCache } from '../lib/cache.mjs';
+import { getOrComputeCache, getServerCache, setServerCache } from '../lib/cache.mjs';
 import {
   clearServerCache,
   fastCsvLine,
@@ -734,10 +734,7 @@ warehouseAgingRouter.get('/api/warehouse/aging-stock', requirePerm('warehouse', 
   const meta = await getAgingAvailableMonths();
   const resolvedMonth = monthParam && meta.available_months.includes(monthParam) ? monthParam : meta.defaultMonth;
   const fullKey = `aging:full:${resolvedMonth}:${store}`;
-  let data = getServerCache(fullKey);
-  if (!data) {
-    data = setServerCache(fullKey, await buildAgingReport(resolvedMonth, store, meta), 45000);
-  }
+  const data = await getOrComputeCache(fullKey, 45000, () => buildAgingReport(resolvedMonth, store, meta));
   if (!includeItems) {
     const itemsCount = Array.isArray(data.items) ? data.items.length : 0;
     return res.json({ ...data, items: undefined, items_count: itemsCount });

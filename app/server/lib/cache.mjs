@@ -1,6 +1,19 @@
 import { dbRun } from '../db.mjs';
 
 const _serverCache = new Map();
+const _inFlight = new Map();
+const MAX_CACHE_ENTRIES = 250;
+
+// Heavy 15-min raw analytical bases that only change on CSV imports / Master Product / Supplier updates
+const RAW_ANALYTICS_KEYS = new Set([
+  'raw:pos_receipts_lean',
+  'raw:pos_slip_net_excl_map',
+  'raw:pos_terminal_store_map',
+  'raw:layer1_monthly_3001',
+  'raw:product_name_lookup',
+  'sales:perf:raw_base',
+  'product:portfolio:raw_base',
+]);
 
 export function getServerCache(key) {
   const hit = _serverCache.get(key);
@@ -10,12 +23,51 @@ export function getServerCache(key) {
 }
 
 export function setServerCache(key, val, ttlMs = 45000) {
+  if (_serverCache.has(key)) _serverCache.delete(key);
   _serverCache.set(key, { exp: Date.now() + ttlMs, val });
+  while (_serverCache.size > MAX_CACHE_ENTRIES) {
+    const oldestKey = _serverCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    _serverCache.delete(oldestKey);
+  }
   return val;
 }
 
-export function clearServerCache() {
-  _serverCache.clear();
+/**
+ * Singleflight cache helper: coalesces concurrent uncached requests for the same key
+ * so 15+ simultaneous users trigger only 1 DB/compute pass instead of a cache stampede.
+ */
+export async function getOrComputeCache(key, ttlMs, computeFn) {
+  const hit = getServerCache(key);
+  if (hit !== undefined) return hit;
+  const pending = _inFlight.get(key);
+  if (pending) return pending;
+  const promise = Promise.resolve()
+    .then(computeFn)
+    .then(val => {
+      if (val !== undefined) setServerCache(key, val, ttlMs);
+      return val;
+    })
+    .finally(() => {
+      if (_inFlight.get(key) === promise) _inFlight.delete(key);
+    });
+  _inFlight.set(key, promise);
+  return promise;
+}
+
+export function clearServerCache(opts) {
+  const keepRawAnalytics = Boolean(opts && typeof opts === 'object' && opts.keepRawAnalytics);
+  if (!keepRawAnalytics) {
+    _serverCache.clear();
+    _inFlight.clear();
+    return;
+  }
+  for (const k of Array.from(_serverCache.keys())) {
+    if (!RAW_ANALYTICS_KEYS.has(k)) _serverCache.delete(k);
+  }
+  for (const k of Array.from(_inFlight.keys())) {
+    if (!RAW_ANALYTICS_KEYS.has(k)) _inFlight.delete(k);
+  }
 }
 
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000;

@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Calculator, CheckCircle2, Download, Lock, Search, ShieldCheck, SlidersHorizontal, Unlock, Users, X } from 'lucide-react';
+import { AlertTriangle, Calculator, CheckCircle2, Download, Lock, RefreshCw, Search, ShieldCheck, SlidersHorizontal, Unlock, Users, X } from 'lucide-react';
 import { apiDownload, apiGet, apiSend, AuthUser, canDo, fmtMonth, fmtVnd, NavIntent, normalizeRole } from '../api';
 import { useI18n } from '../i18n';
 import SubModuleLauncher, { SubModuleHeaderBar } from '../components/SubModuleLauncher';
@@ -75,7 +75,7 @@ export default function AllowanceView({ user, onToast, onNavigate, navIntent, on
     const silent = Boolean(opts?.silent);
     if (!silent) setLoading(true);
     try {
-      const res = await apiGet(`/api/allowance?month=${encodeURIComponent(m)}&scope=${encodeURIComponent(s)}`, { cacheMs: 120000, force });
+      const res = await apiGet(`/api/allowance?month=${encodeURIComponent(m)}&scope=${encodeURIComponent(s)}`, { cacheMs: 15000, force });
       setData(res);
     } catch (e: any) {
       onToast(e.message, 'err');
@@ -86,6 +86,17 @@ export default function AllowanceView({ user, onToast, onNavigate, navIntent, on
 
   useEffect(() => {
     if (subTab === 'calc') load(month, scope);
+  }, [month, scope, subTab]);
+
+  useEffect(() => {
+    if (subTab !== 'calc') return;
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        load(month, scope, true, { silent: true });
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
   }, [month, scope, subTab]);
 
   useEffect(() => {
@@ -229,6 +240,16 @@ export default function AllowanceView({ user, onToast, onNavigate, navIntent, on
                 <option value="bm01_only">{t('Chặt theo SOP (Chỉ đơn đã ký BM-01 / Nghiệm thu)', 'Strict SOP (Signed BM-01 / Accepted Only)')}</option>
                 <option value="all">{t('Xem dự kiến (Bao gồm đơn chưa xong)', 'Forecast (Incl. Pending Jobs)')}</option>
               </select>
+
+              <button
+                onClick={() => load(month, scope, true)}
+                disabled={loading}
+                title={t('Tải lại bảng phụ cấp mới nhất sau khi cập nhật biên bản', 'Reload latest allowance after handover updates')}
+                className="px-3 py-2 rounded-lg border border-[#D6BCA5] bg-white text-xs font-semibold text-[#3B281A] flex items-center gap-1.5 hover:bg-[#FAF7F2] cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                {t('Làm mới', 'Refresh')}
+              </button>
 
               {canExport && (
                 <button

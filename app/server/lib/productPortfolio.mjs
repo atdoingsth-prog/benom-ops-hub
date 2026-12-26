@@ -1,5 +1,5 @@
 import { dbAll } from '../db.mjs';
-import { getServerCache, setServerCache } from './cache.mjs';
+import { getOrComputeCache, getServerCache, setServerCache } from './cache.mjs';
 import { resolveBusinessModel } from './posCache.mjs';
 
 const RAW_TTL_MS = 15 * 60 * 1000;
@@ -164,10 +164,8 @@ function cleanCategoryLabel(rawCat) {
 }
 
 async function loadPortfolioRawBase() {
-  const cached = getServerCache('product:portfolio:raw_base');
-  if (cached) return cached;
-
-  const [products, erp3001, erp9005Latest, suppliers] = await Promise.all([
+  return getOrComputeCache('product:portfolio:raw_base', RAW_TTL_MS, async () => {
+    const [products, erp3001, erp9005Latest, suppliers] = await Promise.all([
     dbAll(`
       SELECT barcode, sku, name_vn, name_en, version_vn, version_en,
              category, product_family, sub_family, product_type,
@@ -247,7 +245,7 @@ async function loadPortfolioRawBase() {
   const allQuarters = Array.from(new Set(allMonths.map(ymToQuarter).filter(Boolean))).sort();
   const allYears = Array.from(new Set(allMonths.map(m => m.slice(0, 4)).filter(Boolean))).sort();
 
-  const base = {
+  return {
     prodMap,
     partnerNameByCode,
     erpFallbackMeta,
@@ -261,7 +259,7 @@ async function loadPortfolioRawBase() {
     latestMonth3001,
     latestMonth9005,
   };
-  return setServerCache('product:portfolio:raw_base', base, RAW_TTL_MS);
+  });
 }
 
 function resolveTargetMonths(allMonths, periodMode, period) {

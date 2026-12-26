@@ -31,7 +31,12 @@ async function computeAllowance(monthInput, scopeInput = 'completed') {
         AND length(COALESCE(NULLIF(delivery_date,''), order_date)) >= 7
       ORDER BY ym DESC
     `),
-    dbAll(`SELECT id, order_id, invoice_no, doc_no, status FROM handovers WHERE doc_type = 'BM-01' AND status != 'Cancelled'`),
+    dbAll(`
+      SELECT id, order_id, invoice_no, doc_no, doc_type, install_mode, status
+      FROM handovers
+      WHERE status != 'Cancelled'
+        AND (doc_type = 'BM-01' OR (doc_type = 'BM-05' AND LOWER(COALESCE(install_mode,'')) LIKE '%benom lắp%'))
+    `),
     dbAll('SELECT month_ym, locked_by, locked_at, grand_total, order_count, notes FROM allowance_locks ORDER BY month_ym DESC'),
   ]);
   const available_months = monthsRows.map(r => r.ym).filter(Boolean);
@@ -58,12 +63,18 @@ async function computeAllowance(monthInput, scopeInput = 'completed') {
 
   const bm01ByOrderId = new Map();
   const bm01ByInvoice = new Map();
+  const isBetterHandover = (prev, next) => {
+    if (!prev) return true;
+    const score = (h) => (h.status === 'Completed' ? 4 : 0) + (h.doc_type === 'BM-01' ? 2 : 1);
+    return score(next) >= score(prev);
+  };
   for (const h of bm01Rows) {
-    if (h.order_id && (!bm01ByOrderId.has(h.order_id) || h.status === 'Completed')) {
+    if (h.order_id && isBetterHandover(bm01ByOrderId.get(h.order_id), h)) {
       bm01ByOrderId.set(h.order_id, h);
     }
-    if (h.invoice_no && (!bm01ByInvoice.has(h.invoice_no) || h.status === 'Completed')) {
-      bm01ByInvoice.set(h.invoice_no, h);
+    const invKey = String(h.invoice_no || '').trim();
+    if (invKey && isBetterHandover(bm01ByInvoice.get(invKey), h)) {
+      bm01ByInvoice.set(invKey, h);
     }
   }
 
@@ -73,7 +84,16 @@ async function computeAllowance(monthInput, scopeInput = 'completed') {
 
   for (const o of orders) {
     if (o.status === 'Cancelled') continue;
-    const bm01 = bm01ByOrderId.get(o.id) || bm01ByInvoice.get(o.invoice_no) || null;
+    const invKey = String(o.invoice_no || '').trim();
+    let bm01 = bm01ByOrderId.get(o.id) || (invKey ? bm01ByInvoice.get(invKey) : null) || null;
+    if (!bm01 && o.merged_invoices) {
+      for (const mInv of String(o.merged_invoices).split(',').map(s => s.trim()).filter(Boolean)) {
+        if (bm01ByInvoice.has(mInv)) {
+          bm01 = bm01ByInvoice.get(mInv);
+          break;
+        }
+      }
+    }
     const hasCompletedBm01 = bm01?.status === 'Completed';
     const isHistoricalInstallDone = /đã lắp|nghiệm thu/i.test(o.install_status || '');
     const isPendingOrder = ['New', 'In Transit'].includes(o.status) || /chờ lắp/i.test(o.install_status || '');
@@ -95,11 +115,11 @@ async function computeAllowance(monthInput, scopeInput = 'completed') {
       bm01_id: bm01?.id || null,
       bm01_doc_no: bm01?.doc_no || '',
       bm01_status: hasCompletedBm01
-        ? 'Đã ký BM-01'
+        ? (bm01?.doc_type === 'BM-05' ? 'Đã ký BM-05 (Lắp đặt)' : 'Đã ký BM-01')
         : isHistoricalInstallDone
           ? 'Đã nghiệm thu (Lịch sử)'
           : bm01
-            ? `BM-01 ${bm01.status}`
+            ? `${bm01.doc_type || 'BM-01'} ${bm01.status}`
             : 'Chưa có BM-01',
       is_verified_bm01: isVerified,
     });

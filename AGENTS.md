@@ -4,7 +4,7 @@
 
 ## 1. Tech Stack & Hosting ($0 Free Tier)
 - **Frontend:** React 19 + TypeScript + Vite 6 + Tailwind v4 (`app/src/`), App Launcher UX (no sidebar).
-- **Backend:** Express ESM (`app/server/index.mjs` mounts 12 domain routers + 5 sub-routers = 17 modular files in `app/server/routes/`).
+- **Backend:** Express ESM (`app/server/index.mjs` mounts 12 domain routers + 7 sub-routers = 19 modular files in `app/server/routes/`).
 - **Database:** Local SQLite (`app/data/benom_ops.db`) / Turso Cloud libSQL (`50` tables: `49` business + `schema_meta`, schema `2026-12-24-v30`).
 - **Deploy:** Render Free (`512 MB` RAM) + GitHub auto-deploy on push to `main` + `cron-job.org` 10m keep-alive (`08:00–20:00` GMT+7).
 
@@ -20,7 +20,7 @@
 | `warehouse.mjs` *(mounts `warehouseAgingRoutes.mjs`, `store1001Routes.mjs`, `cycleCountRoutes.mjs`)* | WH 9005 (Slips/Stock/MaxStack/Reconcile), Store 3001 (+ Cycle Count), Store 1001 Pop-up, Aging FIFO, ERP CSV, Spare Parts | `warehouse_slips`, `warehouse_slip_items`, `erp_snapshots`, `stock_aging_*`, `erp_purchase_receipts`, `store_1001_stock`, `store_cycle_counts*`, `spare_parts*` |
 | `allowance.mjs` | KTV Monthly Allowance, Mùng 02 Cut-off & Missing BM-01 Alerts, Lock/Unlock (`423`), Rate table | `orders`, `handovers`, `allowance_locks`, `staff` |
 | `opex.mjs` | Brand Admin & Payment Requests (4-step RACI #6), OPEX Budget vs Actual, Cross-Module Pull (PO/3PL/Bonus) | `payment_requests`, `opex_budgets` |
-| `merchandise.mjs` | POs, Suppliers, AP & Contracts/NDA, Clearance (RACI #5), NPD (RACI #1) | `purchase_orders*`, `partners`, `po_payments`, `partner_contracts`, `clearance_proposals`, `npd_projects` |
+| `merchandise.mjs` *(mounts `merchandiseApRoutes.mjs`, `merchandisePortfolioRoutes.mjs`)* | POs & Calendar, Suppliers, AP/Contracts/Payment Terms, Clearance (RACI #5), NPD (RACI #1), Portfolio Matrix | `purchase_orders*`, `partners`, `po_payments`, `payment_terms`, `partner_contracts`, `clearance_proposals`, `npd_projects` |
 | `master.mjs` | Master Data 680+ SKUs, Naming Dict, HDLR/HDBQ Guides | `products`, `warehouses`, `product_guides` |
 | `warrantyQc.mjs` | BM-02 Warranty, BM-03, BM-04, QC Returns, QC Lot AQL/CAPA, Support Logs | `warranty_tickets`, `bm03_*`, `bm04_*`, `qc_factory_returns`, `qc_lot_inspections`, `support_logs` |
 

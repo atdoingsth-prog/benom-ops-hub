@@ -1,5 +1,5 @@
 import { dbAll } from '../db.mjs';
-import { getServerCache, setServerCache } from './cache.mjs';
+import { getOrComputeCache, getServerCache, setServerCache } from './cache.mjs';
 import { resolveBusinessModel } from './posCache.mjs';
 import { getSlipContextForPerformance } from './salesOverview.mjs';
 
@@ -43,10 +43,8 @@ const SERVICE_BARCODES = new Set([
 ]);
 
 async function loadRawCommercialBase() {
-  const cached = getServerCache('sales:perf:raw_base');
-  if (cached) return cached;
-
-  const [products, erp3001, erp9005Latest, posWeekly] = await Promise.all([
+  return getOrComputeCache('sales:perf:raw_base', 15 * 60 * 1000, async () => {
+    const [products, erp3001, erp9005Latest, posWeekly] = await Promise.all([
     dbAll(`SELECT barcode, name_vn, name_en, category, product_family, product_type, supplier_code, supplier_name, retail_price, cost_price, item_type, min_stock_3001 FROM products`),
     dbAll(`SELECT target_month, barcode, product_name, supplier_code, sales_qty, sales_amt, cogs, close_qty, close_cst FROM erp_snapshots WHERE store_code = '3001'`),
     dbAll(`
@@ -113,7 +111,8 @@ async function loadRawCommercialBase() {
     allQuarters,
     allYears,
   };
-  return setServerCache('sales:perf:raw_base', base, 900000);
+  return base;
+  });
 }
 
 export async function computeSalesPerformance(params = {}) {

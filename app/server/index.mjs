@@ -50,7 +50,7 @@ app.use((req, res, next) => {
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       return res.send(raw);
     }
-    zlib.gzip(raw, { level: 6 }, (err, gz) => {
+    zlib.gzip(raw, { level: 4 }, (err, gz) => {
       if (err) {
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         return res.send(raw);
@@ -67,10 +67,15 @@ app.use((req, res, next) => {
 });
 
 // Auto-clear short-TTL read cache on successful write mutations
+// Preserve heavy 15-min raw POS/ERP/Portfolio caches unless the mutation touches POS, ERP, Master, or Admin DB
+const RAW_INVALIDATING_PATH_RE = /^\/(sales\/import|erp\/|delivery-tracking\/upload-pos|master\/|admin\/|warehouse\/aging-stock\/import|warehouse\/purchase-receipts\/import|merchandise\/suppliers|merchandise\/npd\/\d+\/convert-sku)/i;
 app.use('/api', (req, res, next) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.on('finish', () => {
-      if (res.statusCode < 400) clearServerCache();
+      if (res.statusCode < 400) {
+        const fullWipe = RAW_INVALIDATING_PATH_RE.test(req.path || '');
+        clearServerCache(fullWipe ? undefined : { keepRawAnalytics: true });
+      }
     });
   }
   next();
@@ -95,6 +100,11 @@ app.use(warrantyQcRouter);
 app.use(salesRouter);
 app.use(opexRouter);
 app.use(adminSystemRouter);
+
+// Explicit 404 for unknown /api/* routes (prevents hanging HTTP sockets in production)
+app.all('/api/*', (_req, res) => {
+  res.status(404).json({ error: 'API endpoint not found' });
+});
 
 // Global API error handler
 app.use((err, _req, res, _next) => {
@@ -145,12 +155,13 @@ if (fs.existsSync(DIST_DIR)) {
   app.use('/assets', express.static(path.join(DIST_DIR, 'assets'), { maxAge: '1y', immutable: true }));
   app.use(express.static(DIST_DIR, { index: false, maxAge: '1h' }));
   app.get('*', (req, res) => {
-    if (!req.path.startsWith('/api')) {
-      const indexPath = path.join(DIST_DIR, 'index.html');
-      if (sendGzippedFile(req, res, indexPath, false)) return;
-      res.setHeader('Cache-Control', 'no-cache');
-      res.sendFile(indexPath);
+    if (req.path.startsWith('/api')) {
+      return res.status(404).json({ error: 'API endpoint not found' });
     }
+    const indexPath = path.join(DIST_DIR, 'index.html');
+    if (sendGzippedFile(req, res, indexPath, false)) return;
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(indexPath);
   });
 }
 

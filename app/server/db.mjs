@@ -1216,6 +1216,11 @@ export const SAFE_STACK_HEIGHT_CM = 120;
 
 export async function initDb() {
   if (_initialized) return;
+  // Enable WAL mode & busy timeout on Local SQLite for safe concurrent multi-user reads + writes
+  if (!isCloudDb()) {
+    await dbRun('PRAGMA journal_mode = WAL').catch(() => {});
+    await dbRun('PRAGMA busy_timeout = 5000').catch(() => {});
+  }
   // Execute all CREATE TABLE / CREATE INDEX statements in 1 batch round-trip (huge Turso Cloud cold-start win)
   await dbBatch(SCHEMA_STATEMENTS.map(sql => ({ sql, args: [] })));
   const metaRow = await dbGet(`SELECT value FROM schema_meta WHERE key = 'schema_version'`).catch(() => null);

@@ -11,6 +11,7 @@ interface Props {
 const ENTITY_OPTIONS_VI = [
   ['', 'Tất cả phân hệ'],
   ['PO', 'Đơn Đặt Hàng (PO)'],
+  ['PAYMENT_TERM', 'Điều khoản Thanh toán (Payment Terms)'],
   ['PO_PAYMENT', 'Công nợ & Thanh toán NCC (AP)'],
   ['PARTNER_CONTRACT', 'Hợp đồng & NDA NCC'],
   ['CLEARANCE', 'Đề xuất Clearance / Xả hàng'],
@@ -47,6 +48,7 @@ const ENTITY_OPTIONS_VI = [
 const ENTITY_OPTIONS_EN = [
   ['', 'All Modules'],
   ['PO', 'Purchase Orders (PO)'],
+  ['PAYMENT_TERM', 'Supplier Payment Terms'],
   ['PO_PAYMENT', 'Supplier AP Payments'],
   ['PARTNER_CONTRACT', 'Supplier Contracts & NDA'],
   ['CLEARANCE', 'Clearance / Markdown Proposals'],

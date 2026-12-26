@@ -1,5 +1,5 @@
 import { dbAll, dbGet } from '../db.mjs';
-import { getServerCache, setServerCache } from './cache.mjs';
+import { getOrComputeCache, getServerCache, setServerCache } from './cache.mjs';
 
 const RAW_TTL_MS = 15 * 60 * 1000; // 15 min — invalidated immediately on any CSV import/mutation via clearServerCache()
 
@@ -80,24 +80,23 @@ export function resolveBusinessModel(productType, supplierCode = '', supplierNam
  * so switching months / weeks / quarters / years does 0 Turso Cloud round-trips.
  */
 export async function loadPosReceiptsLean() {
-  const cached = getServerCache('raw:pos_receipts_lean');
-  if (cached) return cached;
-
-  const [rows, termMap] = await Promise.all([
-    dbAll(`
-      SELECT slip_no, store_code, pos_terminal, trading_dt, sales_date, sales_month, hour,
-             div_type, items, net_sales_incl, disc_on_total, disc_pct, sales_staff,
-             cash, credit, receivable, vnpay, bank, momo, change_voucher, excess_voucher,
-             reason_return, reason_delete, reason_tran_void
-      FROM pos_receipts
-      ORDER BY trading_dt ASC, slip_no ASC
-    `),
-    loadTerminalStoreMap(),
-  ]);
-  for (const r of rows) {
-    r.store_code = resolveStoreCode(r.store_code, r.pos_terminal, termMap);
-  }
-  return setServerCache('raw:pos_receipts_lean', rows, RAW_TTL_MS);
+  return getOrComputeCache('raw:pos_receipts_lean', RAW_TTL_MS, async () => {
+    const [rows, termMap] = await Promise.all([
+      dbAll(`
+        SELECT slip_no, store_code, pos_terminal, trading_dt, sales_date, sales_month, hour,
+               div_type, items, net_sales_incl, disc_on_total, disc_pct, sales_staff,
+               cash, credit, receivable, vnpay, bank, momo, change_voucher, excess_voucher,
+               reason_return, reason_delete, reason_tran_void
+        FROM pos_receipts
+        ORDER BY trading_dt ASC, slip_no ASC
+      `),
+      loadTerminalStoreMap(),
+    ]);
+    for (const r of rows) {
+      r.store_code = resolveStoreCode(r.store_code, r.pos_terminal, termMap);
+    }
+    return rows;
+  });
 }
 
 /**
@@ -105,21 +104,20 @@ export async function loadPosReceiptsLean() {
  * Prioritizes exact POS tax-excluded amounts over hardcoded / 1.08 division (P1).
  */
 export async function loadPosSlipNetExclMap() {
-  const cached = getServerCache('raw:pos_slip_net_excl_map');
-  if (cached) return cached;
-
-  const rows = await dbAll(`
-    SELECT slip_no, net_sales_excl_tax
-    FROM pos_slips
-    WHERE net_sales_excl_tax IS NOT NULL AND net_sales_excl_tax != 0
-  `);
-  const map = new Map();
-  for (const r of rows) {
-    const k = String(r.slip_no || '').trim();
-    const v = Number(r.net_sales_excl_tax);
-    if (k && Number.isFinite(v) && v !== 0) map.set(k, Math.round(v));
-  }
-  return setServerCache('raw:pos_slip_net_excl_map', map, RAW_TTL_MS);
+  return getOrComputeCache('raw:pos_slip_net_excl_map', RAW_TTL_MS, async () => {
+    const rows = await dbAll(`
+      SELECT slip_no, net_sales_excl_tax
+      FROM pos_slips
+      WHERE net_sales_excl_tax IS NOT NULL AND net_sales_excl_tax != 0
+    `);
+    const map = new Map();
+    for (const r of rows) {
+      const k = String(r.slip_no || '').trim();
+      const v = Number(r.net_sales_excl_tax);
+      if (k && Number.isFinite(v) && v !== 0) map.set(k, Math.round(v));
+    }
+    return map;
+  });
 }
 
 /**
@@ -142,11 +140,9 @@ export function calcNetSalesExcl(slipNo, netSalesIncl, slipExclMap, vatRate = DE
  * Shared Layer-1 monthly sales cache (15 min TTL).
  */
 export async function loadLayer1Monthly3001() {
-  const cached = getServerCache('raw:layer1_monthly_3001');
-  if (cached) return cached;
-
-  const rows = await dbAll(`SELECT * FROM layer1_monthly_sales WHERE store_code = '3001' ORDER BY sales_month ASC`);
-  return setServerCache('raw:layer1_monthly_3001', rows, RAW_TTL_MS);
+  return getOrComputeCache('raw:layer1_monthly_3001', RAW_TTL_MS, () =>
+    dbAll(`SELECT * FROM layer1_monthly_sales WHERE store_code = '3001' ORDER BY sales_month ASC`)
+  );
 }
 
 /**
@@ -154,28 +150,27 @@ export async function loadLayer1Monthly3001() {
  * so opening a single slip modal never runs GROUP BY over the entire erp_snapshots table.
  */
 export async function loadProductNameLookup() {
-  const cached = getServerCache('raw:product_name_lookup');
-  if (cached) return cached;
+  return getOrComputeCache('raw:product_name_lookup', RAW_TTL_MS, async () => {
+    const [prods, erpNames] = await Promise.all([
+      dbAll(`SELECT barcode, name_vn, name_en, retail_price FROM products`),
+      dbAll(`SELECT barcode, product_name FROM erp_snapshots WHERE COALESCE(product_name,'') != '' GROUP BY barcode, product_name`),
+    ]);
 
-  const [prods, erpNames] = await Promise.all([
-    dbAll(`SELECT barcode, name_vn, name_en, retail_price FROM products`),
-    dbAll(`SELECT barcode, product_name FROM erp_snapshots WHERE COALESCE(product_name,'') != '' GROUP BY barcode, product_name`),
-  ]);
+    const normCompact = (s) =>
+      String(s || '').toLowerCase().normalize('NFC').replace(/[%.,\-_/()#+&:\s]+/g, '').trim();
 
-  const normCompact = (s) =>
-    String(s || '').toLowerCase().normalize('NFC').replace(/[%.,\-_/()#+&:\s]+/g, '').trim();
-
-  const pByBc = new Map(prods.map(p => [String(p.barcode || '').trim(), p]));
-  const nameToBc = new Map();
-  for (const e of erpNames) {
-    const k = normCompact(e.product_name);
-    if (k && !nameToBc.has(k)) nameToBc.set(k, String(e.barcode || '').trim());
-  }
-  for (const p of prods) {
-    for (const nm of [p.name_vn, p.name_en]) {
-      const k = normCompact(nm);
-      if (k && !nameToBc.has(k)) nameToBc.set(k, String(p.barcode || '').trim());
+    const pByBc = new Map(prods.map(p => [String(p.barcode || '').trim(), p]));
+    const nameToBc = new Map();
+    for (const e of erpNames) {
+      const k = normCompact(e.product_name);
+      if (k && !nameToBc.has(k)) nameToBc.set(k, String(e.barcode || '').trim());
     }
-  }
-  return setServerCache('raw:product_name_lookup', { pByBc, nameToBc, normCompact }, RAW_TTL_MS);
+    for (const p of prods) {
+      for (const nm of [p.name_vn, p.name_en]) {
+        const k = normCompact(nm);
+        if (k && !nameToBc.has(k)) nameToBc.set(k, String(p.barcode || '').trim());
+      }
+    }
+    return { pByBc, nameToBc, normCompact };
+  });
 }
