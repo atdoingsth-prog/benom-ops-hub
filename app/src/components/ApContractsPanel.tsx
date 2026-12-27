@@ -3,11 +3,12 @@ import {
   AlertTriangle, CheckCircle2, Download, ExternalLink, FileCheck2,
   FileText, Plus, Printer, Search, ShieldCheck, Trash2, Wallet, X,
 } from 'lucide-react';
-import { apiDownload, apiGet, apiSend, AuthUser, canDo, fmtNum, fmtVnd } from '../api';
+import { apiDownload, apiGet, apiSend, AuthUser, canDo, fmtNum, fmtVnd, PrintDoc } from '../api';
 import { useI18n } from '../i18n';
 import NumberInput from './NumberInput';
 
 const PaymentTermsPanel = lazy(() => import('./PaymentTermsPanel'));
+const PurchaseOrderFormModal = lazy(() => import('./PurchaseOrderFormModal'));
 
 function printPaymentRequestDoc(pr: any) {
   const w = window.open('', '_blank', 'width=900,height=720');
@@ -70,9 +71,11 @@ interface Props {
   user: AuthUser;
   onToast: (msg: string, tone?: 'ok' | 'err') => void;
   mode?: 'both' | 'ap' | 'contracts';
+  initialSearch?: string;
+  onPrint?: (doc: PrintDoc) => void;
 }
 
-export default function ApContractsPanel({ user, onToast, mode = 'both' }: Props) {
+export default function ApContractsPanel({ user, onToast, mode = 'both', initialSearch = '', onPrint }: Props) {
   const { t } = useI18n();
   const canCreate = mode === 'contracts'
     ? (canDo(user, 'merchandise.suppliers', 'create') || canDo(user, 'merchandise.ap', 'create'))
@@ -92,8 +95,28 @@ export default function ApContractsPanel({ user, onToast, mode = 'both' }: Props
   const activeTab: 'payments' | 'contracts' = mode === 'ap' ? 'payments' : mode === 'contracts' ? 'contracts' : tab;
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<any>(null);
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(initialSearch);
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [poDetailId, setPoDetailId] = useState<number | null>(null);
+  const [paySortKey, setPaySortKey] = useState<string>('due_date');
+  const [paySortDir, setPaySortDir] = useState<'asc' | 'desc'>('desc');
+  const [conSortKey, setConSortKey] = useState<string>('partner_name');
+  const [conSortDir, setConSortDir] = useState<'asc' | 'desc'>('asc');
+
+  useEffect(() => {
+    if (initialSearch) setQ(initialSearch);
+  }, [initialSearch]);
+
+  const togglePaySort = (k: string) => {
+    if (paySortKey === k) setPaySortDir(d => (d === 'asc' ? 'desc' : 'asc'));
+    else { setPaySortKey(k); setPaySortDir(['amount_vnd', 'due_date'].includes(k) ? 'desc' : 'asc'); }
+  };
+  const payArrow = (k: string) => (paySortKey === k ? (paySortDir === 'asc' ? ' ▲' : ' ▼') : '');
+  const toggleConSort = (k: string) => {
+    if (conSortKey === k) setConSortDir(d => (d === 'asc' ? 'desc' : 'asc'));
+    else { setConSortKey(k); setConSortDir('asc'); }
+  };
+  const conArrow = (k: string) => (conSortKey === k ? (conSortDir === 'asc' ? ' ▲' : ' ▼') : '');
 
   const [showPayForm, setShowPayForm] = useState(false);
   const [editPayId, setEditPayId] = useState<number | null>(null);
@@ -161,7 +184,7 @@ export default function ApContractsPanel({ user, onToast, mode = 'both' }: Props
   const filteredPayments = useMemo(() => {
     const list: any[] = data?.payments || [];
     const lq = q.trim().toLowerCase();
-    return list.filter(p => {
+    const out = list.filter(p => {
       if (statusFilter !== 'ALL' && p.effective_status !== statusFilter) return false;
       if (lq) {
         const hay = `${p.po_no} ${p.po_cloud_no || ''} ${p.pr_no || ''} ${p.payment_term_code || ''} ${p.supplier_name} ${p.payment_stage} ${p.invoice_ref} ${p.notes}`.toLowerCase();
@@ -169,7 +192,13 @@ export default function ApContractsPanel({ user, onToast, mode = 'both' }: Props
       }
       return true;
     });
-  }, [data?.payments, q, statusFilter]);
+    const mul = paySortDir === 'asc' ? 1 : -1;
+    out.sort((a, b) => {
+      if (paySortKey === 'amount_vnd') return ((Number(a.amount_vnd) || 0) - (Number(b.amount_vnd) || 0)) * mul;
+      return String(a[paySortKey] || '').localeCompare(String(b[paySortKey] || ''), 'vi') * mul;
+    });
+    return out;
+  }, [data?.payments, q, statusFilter, paySortKey, paySortDir]);
 
   const toggleSelectPay = (id: number) => {
     setSelectedPayIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
@@ -194,7 +223,7 @@ export default function ApContractsPanel({ user, onToast, mode = 'both' }: Props
   const filteredContracts = useMemo(() => {
     const list: any[] = data?.contracts || [];
     const lq = q.trim().toLowerCase();
-    return list.filter(c => {
+    const out = list.filter(c => {
       if (statusFilter === 'COMP_VERIFIED' && c.compliance_status !== 'Verified') return false;
       else if (statusFilter === 'COMP_MISSING' && !(c.po_gate_required && c.compliance_status !== 'Verified')) return false;
       else if (statusFilter !== 'ALL' && statusFilter !== 'COMP_VERIFIED' && statusFilter !== 'COMP_MISSING' && c.effective_status !== statusFilter) return false;
@@ -204,7 +233,10 @@ export default function ApContractsPanel({ user, onToast, mode = 'both' }: Props
       }
       return true;
     });
-  }, [data?.contracts, q, statusFilter]);
+    const mul = conSortDir === 'asc' ? 1 : -1;
+    out.sort((a, b) => String(a[conSortKey] || '').localeCompare(String(b[conSortKey] || ''), 'vi') * mul);
+    return out;
+  }, [data?.contracts, q, statusFilter, conSortKey, conSortDir]);
 
   const openNewPayment = () => {
     setEditPayId(null);
@@ -644,14 +676,14 @@ export default function ApContractsPanel({ user, onToast, mode = 'both' }: Props
             <table className="w-full text-xs">
               <thead className="bg-[#F6EFE4] text-[#6e5543] border-b border-[#E6DDD1]">
                 <tr>
-                  <th className="py-2.5 px-2 text-center w-8" title={t('Chọn tạo Payment Request', 'Select for PR')}>PR</th>
-                  <th className="py-2.5 px-3 text-left">{t('PO Nội bộ / PO Cloud', 'BN PO / Cloud PO')}</th>
-                  <th className="py-2.5 px-3 text-left">{t('NCC & Term', 'Supplier & Term')}</th>
-                  <th className="py-2.5 px-3 text-left">{t('Đợt TT / %', 'Tranche / %')}</th>
-                  <th className="py-2.5 px-3 text-right">{t('Số tiền', 'Amount')}</th>
-                  <th className="py-2.5 px-3 text-left">{t('Trigger / Hạn TT', 'Trigger / Due')}</th>
-                  <th className="py-2.5 px-3 text-left">{t('PR No. / Portal', 'PR No. / Portal')}</th>
-                  <th className="py-2.5 px-3 text-center">{t('Trạng thái', 'Status')}</th>
+                  <th className="py-2.5 px-2 text-center w-8" title={t('Chọn tạo Payment Request', 'Select for Payment Request')}>{t('Chọn', 'Select')}</th>
+                  <th onClick={() => togglePaySort('po_no')} className="py-2.5 px-3 text-left cursor-pointer hover:text-[#3B281A] select-none">{t('Mã PO Nội bộ / PO Cloud', 'Internal PO / Cloud PO')}{payArrow('po_no')}</th>
+                  <th onClick={() => togglePaySort('supplier_name')} className="py-2.5 px-3 text-left cursor-pointer hover:text-[#3B281A] select-none">{t('Nhà cung cấp & Điều khoản', 'Supplier & Payment Term')}{payArrow('supplier_name')}</th>
+                  <th onClick={() => togglePaySort('payment_stage')} className="py-2.5 px-3 text-left cursor-pointer hover:text-[#3B281A] select-none">{t('Đợt thanh toán (%)', 'Payment Tranche (%)')}{payArrow('payment_stage')}</th>
+                  <th onClick={() => togglePaySort('amount_vnd')} className="py-2.5 px-3 text-right cursor-pointer hover:text-[#3B281A] select-none">{t('Số tiền thanh toán', 'Payment Amount')}{payArrow('amount_vnd')}</th>
+                  <th onClick={() => togglePaySort('due_date')} className="py-2.5 px-3 text-left cursor-pointer hover:text-[#3B281A] select-none">{t('Ngày kích hoạt / Hạn thanh toán', 'Trigger Date / Due Date')}{payArrow('due_date')}</th>
+                  <th onClick={() => togglePaySort('pr_no')} className="py-2.5 px-3 text-left cursor-pointer hover:text-[#3B281A] select-none">{t('Mã Payment Request / Portal', 'Payment Request No. / Portal')}{payArrow('pr_no')}</th>
+                  <th onClick={() => togglePaySort('effective_status')} className="py-2.5 px-3 text-center cursor-pointer hover:text-[#3B281A] select-none">{t('Trạng thái thanh toán', 'Payment Status')}{payArrow('effective_status')}</th>
                   <th className="py-2.5 px-3 text-right">{t('Thao tác', 'Actions')}</th>
                 </tr>
               </thead>
@@ -671,8 +703,19 @@ export default function ApContractsPanel({ user, onToast, mode = 'both' }: Props
                       />
                     </td>
                     <td className="py-2.5 px-3 whitespace-nowrap">
-                      <div className="font-mono font-bold text-[#3B281A]">{p.po_no || '—'}</div>
-                      {p.po_cloud_no && <div className="text-[10px] font-mono text-[#224B85]">Cloud: {p.po_cloud_no}</div>}
+                      {p.po_id ? (
+                        <button
+                          type="button"
+                          onClick={() => setPoDetailId(Number(p.po_id))}
+                          className="font-mono font-bold text-[#224B85] hover:underline bg-amber-50 hover:bg-amber-100 px-2 py-0.5 rounded border border-amber-200 cursor-pointer"
+                          title={t('Nhấp để mở chi tiết PO (PO Detail)', 'Click to open PO Detail')}
+                        >
+                          {p.po_no || '—'}
+                        </button>
+                      ) : (
+                        <div className="font-mono font-bold text-[#3B281A]">{p.po_no || '—'}</div>
+                      )}
+                      {p.po_cloud_no && <div className="text-[10px] font-mono text-[#224B85] mt-0.5">Cloud: {p.po_cloud_no}</div>}
                     </td>
                     <td className="py-2.5 px-3">
                       <div className="font-semibold text-[#3B281A] max-w-[180px] truncate" title={p.supplier_name}>{p.supplier_name}</div>
@@ -730,12 +773,12 @@ export default function ApContractsPanel({ user, onToast, mode = 'both' }: Props
             <table className="w-full text-xs">
               <thead className="bg-[#F6EFE4] text-[#6e5543] border-b border-[#E6DDD1]">
                 <tr>
-                  <th className="py-2.5 px-3 text-left">{t('Nhà cung cấp', 'Supplier')}</th>
-                  <th className="py-2.5 px-3 text-left">{t('Số HĐ / Loại hồ sơ', 'Contract No / Doc Type')}</th>
-                  <th className="py-2.5 px-3 text-left">{t('Danh mục SP & Chứng nhận pháp lý', 'Product Category & Legal Certs')}</th>
-                  <th className="py-2.5 px-3 text-left">{t('Ngày ký / Hết hạn', 'Signed / Expiry')}</th>
-                  <th className="py-2.5 px-3 text-center">{t('Cổng mở PO', 'PO Legal Gate')}</th>
-                  <th className="py-2.5 px-3 text-center">{t('Hiệu lực HĐ', 'Status')}</th>
+                  <th onClick={() => toggleConSort('partner_name')} className="py-2.5 px-3 text-left cursor-pointer hover:text-[#3B281A] select-none">{t('Nhà cung cấp', 'Supplier')}{conArrow('partner_name')}</th>
+                  <th onClick={() => toggleConSort('contract_no')} className="py-2.5 px-3 text-left cursor-pointer hover:text-[#3B281A] select-none">{t('Số hợp đồng / Loại hồ sơ', 'Contract No. / Document Type')}{conArrow('contract_no')}</th>
+                  <th onClick={() => toggleConSort('product_category')} className="py-2.5 px-3 text-left cursor-pointer hover:text-[#3B281A] select-none">{t('Danh mục sản phẩm & Chứng nhận pháp lý', 'Product Category & Legal Certifications')}{conArrow('product_category')}</th>
+                  <th onClick={() => toggleConSort('expiry_date')} className="py-2.5 px-3 text-left cursor-pointer hover:text-[#3B281A] select-none">{t('Ngày ký / Ngày hết hạn', 'Signed Date / Expiry Date')}{conArrow('expiry_date')}</th>
+                  <th onClick={() => toggleConSort('compliance_status')} className="py-2.5 px-3 text-center cursor-pointer hover:text-[#3B281A] select-none">{t('Cổng pháp lý mở PO', 'PO Legal Gate')}{conArrow('compliance_status')}</th>
+                  <th onClick={() => toggleConSort('effective_status')} className="py-2.5 px-3 text-center cursor-pointer hover:text-[#3B281A] select-none">{t('Hiệu lực hợp đồng', 'Contract Status')}{conArrow('effective_status')}</th>
                   <th className="py-2.5 px-3 text-right">{t('Thao tác', 'Actions')}</th>
                 </tr>
               </thead>
@@ -1014,6 +1057,19 @@ export default function ApContractsPanel({ user, onToast, mode = 'both' }: Props
             </div>
           </form>
         </div>
+      )}
+
+      {/* Lazy PO Detail Modal opened directly from Payment Tracking */}
+      {poDetailId && (
+        <Suspense fallback={null}>
+          <PurchaseOrderFormModal
+            editingPoId={poDetailId}
+            onSaved={() => load(true)}
+            onClose={() => setPoDetailId(null)}
+            onToast={onToast}
+            onPrint={onPrint}
+          />
+        </Suspense>
       )}
     </div>
   );

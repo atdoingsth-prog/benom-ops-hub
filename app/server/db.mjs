@@ -1202,9 +1202,113 @@ const SCHEMA_STATEMENTS = [
     UNIQUE(opex_month, dept, category)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_opex_b_month ON opex_budgets(opex_month, dept)`,
+  // ─── benom hub 3.0: Supplier Performance Evaluation & Scorecard (Merchandise) ───
+  `CREATE TABLE IF NOT EXISTS supplier_evaluations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    supplier_code TEXT NOT NULL,
+    supplier_name TEXT DEFAULT '',
+    period_key TEXT NOT NULL DEFAULT '2026-Q4',
+    q_quality REAL DEFAULT 4,
+    q_comm REAL DEFAULT 4,
+    q_moq_price REAL DEFAULT 4,
+    q_return_policy REAL DEFAULT 4,
+    qualitative_score REAL DEFAULT 24,
+    notes TEXT DEFAULT '',
+    evaluated_by TEXT DEFAULT '',
+    updated_at TEXT DEFAULT (datetime('now', '+7 hours')),
+    UNIQUE(supplier_code, period_key)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_sup_eval_period ON supplier_evaluations(period_key, supplier_code)`,
+  `CREATE TABLE IF NOT EXISTS supplier_po_ledger (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    year INTEGER NOT NULL,
+    supplier_code TEXT NOT NULL,
+    supplier_name TEXT NOT NULL,
+    supplier_group TEXT DEFAULT 'Trading / Wholeseller',
+    order_date TEXT DEFAULT '',
+    order_month INTEGER DEFAULT 0,
+    po_cloud_no TEXT DEFAULT '',
+    purchase_slip_no TEXT DEFAULT '',
+    bn_po_no TEXT DEFAULT '',
+    po_type TEXT DEFAULT 'COMMERCIAL',
+    total_qty REAL DEFAULT 0,
+    amount_excl_vat REAL DEFAULT 0,
+    vat_rate TEXT DEFAULT '8%',
+    amount_incl_vat REAL DEFAULT 0,
+    invoice_date TEXT DEFAULT '',
+    invoice_no TEXT DEFAULT '',
+    payment_status TEXT DEFAULT 'Đã thanh toán',
+    notes TEXT DEFAULT '',
+    source TEXT DEFAULT 'seed_2025_2026',
+    created_at TEXT DEFAULT (datetime('now', '+7 hours'))
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_spl_year_sup ON supplier_po_ledger(year, supplier_code)`,
+  `CREATE INDEX IF NOT EXISTS idx_spl_cloud ON supplier_po_ledger(po_cloud_no)`,
+  `CREATE TABLE IF NOT EXISTS supplier_cloud_receipts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    store_code TEXT NOT NULL,
+    store_name TEXT DEFAULT '',
+    po_no TEXT NOT NULL,
+    order_date TEXT DEFAULT '',
+    supplier_code TEXT NOT NULL,
+    supplier_name TEXT DEFAULT '',
+    purchased_date TEXT DEFAULT '',
+    purchase_record_date TEXT DEFAULT '',
+    purchase_slip_no TEXT DEFAULT '',
+    adjust_slip_no TEXT DEFAULT '',
+    purchase_slip_line_no TEXT DEFAULT '',
+    po_line_no TEXT DEFAULT '',
+    barcode TEXT DEFAULT '',
+    item_code TEXT DEFAULT '',
+    item_name TEXT DEFAULT '',
+    purchased_qty REAL DEFAULT 0,
+    purchase_unit_price REAL DEFAULT 0,
+    purchased_amount REAL DEFAULT 0,
+    link_iv_no TEXT DEFAULT '',
+    invoice_qty REAL DEFAULT 0,
+    invoice_unit_price REAL DEFAULT 0,
+    invoice_amount REAL DEFAULT 0,
+    dedup_key TEXT UNIQUE NOT NULL,
+    created_at TEXT DEFAULT (datetime('now', '+7 hours'))
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_scr_sup ON supplier_cloud_receipts(supplier_code, store_code)`,
+  `CREATE INDEX IF NOT EXISTS idx_scr_po ON supplier_cloud_receipts(po_no, barcode)`,
+  `CREATE TABLE IF NOT EXISTS supplier_sku_baseline (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    supplier_code TEXT NOT NULL,
+    supplier_name TEXT NOT NULL,
+    supplier_group TEXT NOT NULL DEFAULT 'Trading / Wholeseller',
+    sample_code TEXT DEFAULT '',
+    current_barcode TEXT DEFAULT '',
+    new_barcode TEXT DEFAULT '',
+    barcode_n TEXT NOT NULL,
+    product_name TEXT DEFAULT '',
+    qty_m1 REAL DEFAULT 0,
+    qty_m2 REAL DEFAULT 0,
+    qty_m3 REAL DEFAULT 0,
+    qty_m4 REAL DEFAULT 0,
+    qty_m5 REAL DEFAULT 0,
+    qty_m6 REAL DEFAULT 0,
+    qty_m7 REAL DEFAULT 0,
+    qty_m8 REAL DEFAULT 0,
+    qty_m9 REAL DEFAULT 0,
+    qty_m10 REAL DEFAULT 0,
+    qty_m11 REAL DEFAULT 0,
+    qty_m12 REAL DEFAULT 0,
+    qty_total REAL DEFAULT 0,
+    rev_excl_vat REAL DEFAULT 0,
+    inv_qty_3001 REAL DEFAULT 0,
+    inv_qty_9005 REAL DEFAULT 0,
+    inv_qty_total REAL DEFAULT 0,
+    inv_cost_3001 REAL DEFAULT 0,
+    inv_cost_9005 REAL DEFAULT 0,
+    inv_cost_total REAL DEFAULT 0,
+    UNIQUE(supplier_code, barcode_n)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_ssb_sup ON supplier_sku_baseline(supplier_code, supplier_group)`,
 ];
 
-const SCHEMA_VERSION = '2026-12-26-v34';
+const SCHEMA_VERSION = '2026-12-27-v35';
 
 // Shared Unicode-safe predicate for upholstered sofa line (Sofa + Ghế Bành) — max 2 stacking layers
 export function isSofaProduct(name) {
@@ -2295,6 +2399,58 @@ export async function initDb() {
       await dbRun(`INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('po_202612_seed_v1', datetime('now', '+7 hours'))`);
     } catch (err) {
       console.error('[DB] po_202612_seed_v1 failed:', err.message);
+    }
+  }
+
+  // One-time 2025-2026 Supplier Performance Evaluation baseline seed for fresh Turso Cloud / SQLite DBs
+  const supEvalSeedRow = await dbGet(`SELECT value FROM schema_meta WHERE key = 'supplier_eval_2025_2026_v1'`).catch(() => null);
+  if (!supEvalSeedRow) {
+    try {
+      const existingLedgerCount = Number((await dbGet(`SELECT COUNT(*) as c FROM supplier_po_ledger`).catch(() => null))?.c || 0);
+      const evalSeedPath = path.join(__dirname, 'seeds', 'supplier_eval_2025_2026.json.gz');
+      if (existingLedgerCount === 0 && fs.existsSync(evalSeedPath)) {
+        const seed = JSON.parse(zlib.gunzipSync(fs.readFileSync(evalSeedPath)).toString('utf8'));
+        const ledger = Array.isArray(seed.po_ledger) ? seed.po_ledger : [];
+        const receipts = Array.isArray(seed.cloud_receipts) ? seed.cloud_receipts : [];
+        const skus = Array.isArray(seed.sku_baseline) ? seed.sku_baseline : [];
+        const extraPartners = Array.isArray(seed.partners) ? seed.partners : [];
+
+        if (extraPartners.length) {
+          await dbBulkWrite(
+            'partners',
+            ['code', 'name', 'partner_type', 'category'],
+            extraPartners.map(p => [p.code, p.name, p.partner_type, p.category]),
+            { mode: 'INSERT OR IGNORE' }
+          );
+        }
+        if (ledger.length) {
+          await dbBulkWrite(
+            'supplier_po_ledger',
+            ['year', 'supplier_code', 'supplier_name', 'supplier_group', 'order_date', 'order_month', 'po_cloud_no', 'purchase_slip_no', 'bn_po_no', 'po_type', 'total_qty', 'amount_excl_vat', 'vat_rate', 'amount_incl_vat', 'invoice_date', 'invoice_no', 'payment_status', 'notes', 'source'],
+            ledger.map(r => [r.year, r.supplier_code, r.supplier_name, r.supplier_group, r.order_date, r.order_month, r.po_cloud_no, r.purchase_slip_no, r.bn_po_no, r.po_type, r.total_qty, r.amount_excl_vat, r.vat_rate, r.amount_incl_vat, r.invoice_date, r.invoice_no, r.payment_status, r.notes, r.source || 'seed_2025_2026'])
+          );
+        }
+        if (receipts.length) {
+          await dbBulkWrite(
+            'supplier_cloud_receipts',
+            ['store_code', 'store_name', 'po_no', 'order_date', 'supplier_code', 'supplier_name', 'purchased_date', 'purchase_record_date', 'purchase_slip_no', 'adjust_slip_no', 'purchase_slip_line_no', 'po_line_no', 'barcode', 'item_code', 'item_name', 'purchased_qty', 'purchase_unit_price', 'purchased_amount', 'link_iv_no', 'invoice_qty', 'invoice_unit_price', 'invoice_amount', 'dedup_key'],
+            receipts.map(r => [r.store_code, r.store_name, r.po_no, r.order_date, r.supplier_code, r.supplier_name, r.purchased_date, r.purchase_record_date, r.purchase_slip_no, r.adjust_slip_no, r.purchase_slip_line_no, r.po_line_no, r.barcode, r.item_code, r.item_name, r.purchased_qty, r.purchase_unit_price, r.purchased_amount, r.link_iv_no, r.invoice_qty, r.invoice_unit_price, r.invoice_amount, r.dedup_key]),
+            { mode: 'INSERT OR IGNORE' }
+          );
+        }
+        if (skus.length) {
+          await dbBulkWrite(
+            'supplier_sku_baseline',
+            ['supplier_code', 'supplier_name', 'supplier_group', 'sample_code', 'current_barcode', 'new_barcode', 'barcode_n', 'product_name', 'qty_m1', 'qty_m2', 'qty_m3', 'qty_m4', 'qty_m5', 'qty_m6', 'qty_m7', 'qty_m8', 'qty_m9', 'qty_m10', 'qty_m11', 'qty_m12', 'qty_total', 'rev_excl_vat', 'inv_qty_3001', 'inv_qty_9005', 'inv_qty_total', 'inv_cost_3001', 'inv_cost_9005', 'inv_cost_total'],
+            skus.map(r => [r.supplier_code, r.supplier_name, r.supplier_group, r.sample_code, r.current_barcode, r.new_barcode, r.barcode_n, r.product_name, r.qty_m1, r.qty_m2, r.qty_m3, r.qty_m4, r.qty_m5, r.qty_m6, r.qty_m7, r.qty_m8, r.qty_m9, r.qty_m10, r.qty_m11, r.qty_m12, r.qty_total, r.rev_excl_vat, r.inv_qty_3001, r.inv_qty_9005, r.inv_qty_total, r.inv_cost_3001, r.inv_cost_9005, r.inv_cost_total]),
+            { mode: 'INSERT OR REPLACE' }
+          );
+        }
+        console.log(`[DB] Seeded Supplier Evaluation 2025-2026 baseline (${ledger.length} PO ledger, ${receipts.length} Cloud receipts, ${skus.length} SKUs).`);
+      }
+      await dbRun(`INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('supplier_eval_2025_2026_v1', datetime('now', '+7 hours'))`);
+    } catch (err) {
+      console.error('[DB] supplier_eval_2025_2026_v1 failed:', err.message);
     }
   }
 

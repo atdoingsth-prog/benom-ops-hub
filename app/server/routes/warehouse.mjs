@@ -900,6 +900,209 @@ warehouseRouter.post('/api/spare-parts/:id/tx', requirePerm('warehouse', 'update
 }));
 
 
+// Date-Range Inventory Analysis (Opening, Inbound, Outbound/Sales, Closing & Delta)
+warehouseRouter.get('/api/warehouse/inventory-range', requirePerm('warehouse', 'view'), wrap(async (req, res) => {
+  const store = String(req.query.store || '3001').trim() === '9005' ? '9005' : '3001';
+  const rawFrom = String(req.query.from_date || '').trim();
+  const rawTo = String(req.query.to_date || '').trim();
+  const fromDate = /^\d{4}-\d{2}-\d{2}$/.test(rawFrom) ? rawFrom : (/^\d{4}-\d{2}-\d{2}$/.test(rawTo) ? rawTo : '');
+  const toDate = /^\d{4}-\d{2}-\d{2}$/.test(rawTo) ? rawTo : fromDate;
+  if (!fromDate || !toDate || fromDate > toDate) {
+    return res.status(400).json({ error: 'Vui lòng chọn khoảng thời gian hợp lệ (Từ ngày <= Đến ngày).' });
+  }
+  const cacheKey = `wh:inv_range:${store}:${fromDate}:${toDate}`;
+  const cached = getServerCache(cacheKey);
+  if (cached) return res.json(cached);
+
+  const availRows = await dbAll(`SELECT DISTINCT target_month FROM erp_snapshots WHERE store_code = ? ORDER BY target_month ASC`, [store]);
+  const availableMonths = availRows.map(r => String(r.target_month || '')).filter(Boolean);
+  const startYm = fromDate.slice(0, 7).replace('-', '');
+  const endYm = toDate.slice(0, 7).replace('-', '');
+
+  const resolveMonth = (ym, fallbackLast = true) => {
+    if (!availableMonths.length) return ym;
+    if (availableMonths.includes(ym)) return ym;
+    const le = availableMonths.filter(m => m <= ym);
+    if (le.length) return le[le.length - 1];
+    return fallbackLast ? availableMonths[availableMonths.length - 1] : availableMonths[0];
+  };
+  const startMonth = resolveMonth(startYm, false);
+  const endMonth = resolveMonth(endYm, true);
+  const monthsInRange = availableMonths.filter(m => m >= startMonth && m <= endMonth);
+
+  const [startSnaps, endSnaps, rangeSnaps, slipMoves, posSlips, prodRows] = await Promise.all([
+    dbAll(`SELECT barcode, product_name, supplier_code, open_qty, close_qty, close_cst FROM erp_snapshots WHERE store_code = ? AND target_month = ?`, [store, startMonth]),
+    dbAll(`SELECT barcode, product_name, supplier_code, close_qty, close_cst, sales_qty, sales_amt FROM erp_snapshots WHERE store_code = ? AND target_month = ?`, [store, endMonth]),
+    monthsInRange.length > 0
+      ? dbAll(`SELECT barcode, SUM(COALESCE(income_qty, 0)) as pur_qty, SUM(COALESCE(sales_qty, 0)) as s_qty, SUM(COALESCE(sales_amt, 0)) as s_amt FROM erp_snapshots WHERE store_code = ? AND target_month >= ? AND target_month <= ? GROUP BY barcode`, [store, startMonth, endMonth])
+      : Promise.resolve([]),
+    dbAll(
+      `SELECT ws.slip_type, wsi.barcode, SUM(COALESCE(wsi.actual_qty, wsi.qty, 0)) as qty
+       FROM warehouse_slips ws
+       JOIN warehouse_slip_items wsi ON wsi.slip_id = ws.id
+       WHERE ws.warehouse_code = ? AND ws.status != 'Cancelled' AND ws.slip_date >= ? AND ws.slip_date <= ?
+       GROUP BY ws.slip_type, wsi.barcode`,
+      [store, fromDate, toDate]
+    ),
+    store === '3001'
+      ? dbAll(`SELECT net_sales_excl_tax, items_json, items_summary FROM pos_slips WHERE sales_day >= ? AND sales_day <= ?`, [fromDate, toDate])
+      : Promise.resolve([]),
+    dbAll(`SELECT barcode, name_vn, name_en, supplier_name, retail_price, cost_price FROM products`),
+  ]);
+
+  const prodMap = new Map(prodRows.map(p => [String(p.barcode || '').trim(), p]));
+  const startMap = new Map(startSnaps.map(r => [String(r.barcode || '').trim(), r]));
+  const endMap = new Map(endSnaps.map(r => [String(r.barcode || '').trim(), r]));
+  const rangeSnapMap = new Map(rangeSnaps.map(r => [String(r.barcode || '').trim(), r]));
+
+  const normName = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const nameToBarcode = new Map();
+  for (const p of prodRows) {
+    const bc = String(p.barcode || '').trim();
+    if (!bc) continue;
+    if (p.name_vn) nameToBarcode.set(normName(p.name_vn), bc);
+    if (p.name_en) nameToBarcode.set(normName(p.name_en), bc);
+  }
+  for (const r of [...startSnaps, ...endSnaps]) {
+    const bc = String(r.barcode || '').trim();
+    if (bc && r.product_name && !nameToBarcode.has(normName(r.product_name))) {
+      nameToBarcode.set(normName(r.product_name), bc);
+    }
+  }
+
+  const slipInMap = new Map();
+  const slipOutMap = new Map();
+  for (const m of slipMoves) {
+    const bc = String(m.barcode || '').trim();
+    if (!bc) continue;
+    if (m.slip_type === 'NK') slipInMap.set(bc, (slipInMap.get(bc) || 0) + (Number(m.qty) || 0));
+    else slipOutMap.set(bc, (slipOutMap.get(bc) || 0) + (Number(m.qty) || 0));
+  }
+
+  const posSalesMap = new Map();
+  for (const sr of posSlips) {
+    let parsedItems = [];
+    if (sr.items_json) {
+      try { parsedItems = JSON.parse(sr.items_json); } catch { parsedItems = []; }
+    }
+    if (Array.isArray(parsedItems) && parsedItems.length > 0) {
+      for (const it of parsedItems) {
+        const bc = String(it.barcode || '').trim();
+        if (!bc) continue;
+        const cur = posSalesMap.get(bc) || { qty: 0, amt: 0 };
+        cur.qty += Number(it.qty) || 0;
+        cur.amt += Number(it.net_excl) || Math.round((Number(it.net_incl || it.amount || 0)) / 1.08);
+        posSalesMap.set(bc, cur);
+      }
+    } else if (sr.items_summary && String(sr.items_summary).trim()) {
+      const parts = String(sr.items_summary).split(/,\s*(?=[^,]*?\(x-?\d+)/i);
+      const lines = [];
+      for (const rawPart of parts) {
+        const m = rawPart.trim().match(/^(.+?)\s*\(x(-?\d+)\)\s*$/i);
+        if (!m) continue;
+        const qty = Number(m[2]) || 0;
+        if (qty === 0) continue;
+        const bc = nameToBarcode.get(normName(m[1]));
+        if (!bc) continue;
+        const pr = prodMap.get(bc);
+        const weight = Math.max(1, (Number(pr?.retail_price) || Number(pr?.cost_price) || 100000) * Math.abs(qty));
+        lines.push({ bc, qty, weight });
+      }
+      if (lines.length > 0) {
+        const totalW = lines.reduce((s, l) => s + l.weight, 0) || 1;
+        const slipNet = Number(sr.net_sales_excl_tax) || 0;
+        for (const ln of lines) {
+          const cur = posSalesMap.get(ln.bc) || { qty: 0, amt: 0 };
+          cur.qty += ln.qty;
+          cur.amt += Math.round(slipNet * (ln.weight / totalW));
+          posSalesMap.set(ln.bc, cur);
+        }
+      }
+    }
+  }
+
+  const allBcs = new Set([...startMap.keys(), ...endMap.keys(), ...slipInMap.keys(), ...slipOutMap.keys(), ...posSalesMap.keys()]);
+  const items = [];
+  let sumOpenQty = 0, sumOpenCst = 0, sumInQty = 0, sumOutQty = 0, sumSalesAmt = 0, sumCloseQty = 0, sumCloseCst = 0;
+
+  for (const bc of allBcs) {
+    const st = startMap.get(bc);
+    const en = endMap.get(bc);
+    const rg = rangeSnapMap.get(bc);
+    const pr = prodMap.get(bc);
+    const pos = posSalesMap.get(bc);
+
+    const openQty = Number(st?.open_qty ?? st?.close_qty ?? 0) || 0;
+    const unitCostEst = (Number(en?.close_qty) > 0 && Number(en?.close_cst) > 0)
+      ? (Number(en.close_cst) / Number(en.close_qty))
+      : (Number(st?.close_qty) > 0 && Number(st?.close_cst) > 0)
+        ? (Number(st.close_cst) / Number(st.close_qty))
+        : (Number(pr?.cost_price) || 0);
+    const openCst = Math.round(openQty * unitCostEst);
+    const closeQty = Number(en?.close_qty ?? 0) || 0;
+    const closeCst = Number(en?.close_cst ?? 0) || 0;
+    const inQty = (slipInMap.get(bc) || 0) || (Number(rg?.pur_qty) || 0);
+    const hasPosPeriodData = store === '3001' && posSalesMap.size > 0;
+    const outQty = store === '3001'
+      ? (hasPosPeriodData ? (pos?.qty || 0) : (Number(rg?.s_qty) || 0))
+      : (slipOutMap.get(bc) || 0);
+    const salesAmt = store === '3001'
+      ? (hasPosPeriodData ? (pos?.amt || 0) : (Number(rg?.s_amt) || 0))
+      : 0;
+
+    if (openQty === 0 && closeQty === 0 && inQty === 0 && outQty === 0) continue;
+
+    sumOpenQty += openQty;
+    sumOpenCst += openCst;
+    sumInQty += inQty;
+    sumOutQty += outQty;
+    sumSalesAmt += salesAmt;
+    sumCloseQty += closeQty;
+    sumCloseCst += closeCst;
+
+    items.push({
+      barcode: bc,
+      product_name: pr?.name_vn || en?.product_name || st?.product_name || bc,
+      supplier: pr?.supplier_name || en?.supplier_code || st?.supplier_code || 'Khác',
+      open_qty: Math.round(openQty),
+      open_cst: Math.round(openCst),
+      in_qty: Math.round(inQty),
+      out_qty: Math.round(outQty),
+      sales_amt: Math.round(salesAmt),
+      close_qty: Math.round(closeQty),
+      close_cst: Math.round(closeCst),
+      delta_qty: Math.round(closeQty - openQty),
+      delta_cst: Math.round(closeCst - openCst),
+    });
+  }
+
+  items.sort((a, b) => b.close_cst - a.close_cst || b.out_qty - a.out_qty);
+
+  const payload = {
+    store,
+    from_date: fromDate,
+    to_date: toDate,
+    start_month: startMonth,
+    end_month: endMonth,
+    available_months: availableMonths,
+    summary: {
+      sku_count: items.length,
+      open_qty: Math.round(sumOpenQty),
+      open_cst: Math.round(sumOpenCst),
+      in_qty: Math.round(sumInQty),
+      out_qty: Math.round(sumOutQty),
+      sales_amt: Math.round(sumSalesAmt),
+      close_qty: Math.round(sumCloseQty),
+      close_cst: Math.round(sumCloseCst),
+      delta_qty: Math.round(sumCloseQty - sumOpenQty),
+      delta_cst: Math.round(sumCloseCst - sumOpenCst),
+    },
+    items,
+  };
+  setServerCache(cacheKey, payload, 60000);
+  res.json(payload);
+}));
+
 // Mount modular sub-routers (Aging Stock FIFO, Store 1001 Pop-up & Store 3001 Cycle Count)
 warehouseRouter.use(warehouseAgingRouter);
 warehouseRouter.use(store1001Router);

@@ -291,6 +291,15 @@ export const MODULES = [
     actions: ['view', 'create', 'update', 'delete', 'export'],
   },
   {
+    key: 'merchandise.evaluation',
+    group: 'product',
+    parent: 'merchandise',
+    labelVi: 'Đặt hàng: Đánh giá Nhà Cung Cấp (Scorecard)',
+    labelEn: 'Merchandise: Supplier Evaluation & Scorecard',
+    actions: ['view', 'create', 'update', 'export'],
+    noteVi: 'Scorecard 70/30, Heatmap SKU T1–T12 & Đối soát PO/Cloud 2025–2026',
+  },
+  {
     key: 'merchandise.planning',
     group: 'product',
     parent: 'merchandise',

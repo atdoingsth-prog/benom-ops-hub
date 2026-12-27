@@ -14,6 +14,7 @@ import {
 } from '../lib/helpers.mjs';
 import { merchandiseApRouter } from './merchandiseApRoutes.mjs';
 import { merchandisePortfolioRouter } from './merchandisePortfolioRoutes.mjs';
+import { supplierEvalRouter } from './supplierEvalRoutes.mjs';
 
 export const merchandiseRouter = Router();
 
@@ -627,6 +628,122 @@ merchandiseRouter.post('/api/purchase-orders/:id/create-nk-slip', requireAnyPerm
   res.json({ ok: true, slip_id: slipId, slip_no: slipNo });
 }));
 
+merchandiseRouter.put('/api/purchase-orders/:id/payment-status', requirePerm('merchandise', 'update'), wrap(async (req, res) => {
+  const poId = Number(req.params.id);
+  const nextStatus = String(req.body?.payment_status || '').trim();
+  const ALLOWED = ['Pending', 'Partial', 'Paid', 'Overdue'];
+  if (!ALLOWED.includes(nextStatus)) {
+    return res.status(400).json({ error: `Trạng thái thanh toán không hợp lệ (${nextStatus}).` });
+  }
+  const po = await dbGet(`SELECT * FROM purchase_orders WHERE id = ?`, [poId]);
+  if (!po) return res.status(404).json({ error: 'Không tìm thấy Đơn Đặt Hàng (PO).' });
+  if (Number(po.is_sample)) {
+    return res.status(400).json({ error: 'Đơn Hàng Mẫu (Sample PO) không theo dõi thanh toán.' });
+  }
+  const todayIso = getVnIsoDate();
+  const now = getVnDateTime();
+  const actor = req.user?.full_name || req.user?.email || 'System';
+  const pays = await dbAll(`SELECT * FROM po_payments WHERE po_id = ? OR po_no = ? ORDER BY payment_no ASC, id ASC`, [poId, po.po_no]);
+
+  if (pays.length === 0) {
+    await dbRun(
+      `INSERT INTO po_payments (po_id, po_no, po_cloud_no, supplier_code, supplier_name, payment_stage, payment_term_code, payment_no, payment_pct, amount_vnd, trigger_date, due_date, paid_date, status, created_by, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [
+        po.id, po.po_no, po.po_cloud_no || '', po.supplier_code || '', po.supplier_name,
+        'Thanh toán 100%', po.payment_term_code || '', 1, 100, Number(po.total_after_vat) || 0,
+        po.po_date || todayIso, po.po_date || todayIso, nextStatus === 'Paid' ? todayIso : '',
+        nextStatus === 'Partial' ? 'Approved' : nextStatus, actor, now,
+      ]
+    );
+  } else if (nextStatus === 'Paid') {
+    await dbRun(
+      `UPDATE po_payments SET status = 'Paid', paid_date = COALESCE(NULLIF(paid_date, ''), ?), updated_at = ? WHERE po_id = ? OR po_no = ?`,
+      [todayIso, now, poId, po.po_no]
+    );
+  } else if (nextStatus === 'Partial') {
+    // Mark first tranche Paid, remaining Pending (or Approved if single tranche)
+    if (pays.length >= 2) {
+      await dbBatch([
+        { sql: `UPDATE po_payments SET status = 'Paid', paid_date = COALESCE(NULLIF(paid_date, ''), ?), updated_at = ? WHERE id = ?`, args: [todayIso, now, pays[0].id] },
+        ...pays.slice(1).map(p => ({ sql: `UPDATE po_payments SET status = 'Pending', paid_date = '', updated_at = ? WHERE id = ?`, args: [now, p.id] })),
+      ]);
+    } else {
+      await dbRun(`UPDATE po_payments SET status = 'Approved', paid_date = '', updated_at = ? WHERE id = ?`, [now, pays[0].id]);
+    }
+  } else {
+    await dbRun(
+      `UPDATE po_payments SET status = ?, paid_date = '', updated_at = ? WHERE po_id = ? OR po_no = ?`,
+      [nextStatus, now, poId, po.po_no]
+    );
+  }
+
+  clearServerCache();
+  await logAudit(req, 'UPDATE_PO_PAYMENT_STATUS', 'PO_PAYMENT', po.po_no, `Cập nhật trạng thái thanh toán ${po.po_no} → ${nextStatus}`);
+  res.json({ ok: true, po_id: poId, payment_status: nextStatus });
+}));
+
+merchandiseRouter.post('/api/purchase-orders/:id/create-pr', requirePerm('merchandise', 'create'), wrap(async (req, res) => {
+  const poId = Number(req.params.id);
+  const po = await dbGet(`SELECT * FROM purchase_orders WHERE id = ?`, [poId]);
+  if (!po) return res.status(404).json({ error: 'Không tìm thấy Đơn Đặt Hàng (PO).' });
+  if (Number(po.is_sample)) {
+    return res.status(400).json({ error: 'Đơn Hàng Mẫu (Sample PO) không tạo Payment Request.' });
+  }
+  const todayIso = getVnIsoDate();
+  const now = getVnDateTime();
+  const actor = req.user?.full_name || req.user?.email || 'System';
+  let pays = await dbAll(`SELECT * FROM po_payments WHERE (po_id = ? OR po_no = ?) AND status != 'Paid' ORDER BY payment_no ASC, id ASC`, [poId, po.po_no]);
+  if (pays.length === 0) {
+    const allPays = await dbAll(`SELECT * FROM po_payments WHERE po_id = ? OR po_no = ? ORDER BY payment_no ASC, id ASC`, [poId, po.po_no]);
+    if (allPays.length > 0) {
+      pays = allPays;
+    } else {
+      const ins = await dbRun(
+        `INSERT INTO po_payments (po_id, po_no, po_cloud_no, supplier_code, supplier_name, payment_stage, payment_term_code, payment_no, payment_pct, amount_vnd, trigger_date, due_date, status, created_by, updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [po.id, po.po_no, po.po_cloud_no || '', po.supplier_code || '', po.supplier_name, 'Thanh toán 100%', po.payment_term_code || '', 1, 100, Number(po.total_after_vat) || 0, po.po_date || todayIso, po.po_date || todayIso, 'Pending', actor, now]
+      );
+      const created = await dbGet(`SELECT * FROM po_payments WHERE id = ?`, [Number(ins.lastInsertRowid)]);
+      if (created) pays = [created];
+    }
+  }
+  const ym = todayIso.slice(0, 7).replace('-', '');
+  const cntRow = await dbGet(`SELECT COUNT(DISTINCT pr_no) as c FROM po_payments WHERE pr_no LIKE ?`, [`PR-${ym}-%`]);
+  const prNo = `PR-${ym}-${String((Number(cntRow?.c) || 0) + 1).padStart(3, '0')}`;
+  await dbBatch(
+    pays.map(p => ({
+      sql: `UPDATE po_payments SET pr_no = ?, pr_creation_date = ?, updated_at = ? WHERE id = ?`,
+      args: [prNo, todayIso, now, p.id],
+    }))
+  );
+  const partner = po.supplier_code
+    ? await dbGet(`SELECT * FROM partners WHERE code = ?`, [po.supplier_code])
+    : null;
+  const totalAmount = pays.reduce((s, r) => s + (Number(r.amount_vnd) || 0), 0);
+  clearServerCache();
+  await logAudit(req, 'CREATE_PR_FROM_PO', 'PO_PAYMENT', prNo, `Tạo Payment Request ${prNo} từ PO ${po.po_no} (${totalAmount.toLocaleString('vi-VN')} đ)`);
+  res.json({
+    ok: true,
+    pr: {
+      pr_no: prNo,
+      pr_date: todayIso,
+      employee_name: actor,
+      department: 'Benom',
+      supplier_name: partner?.legal_name || po.vendor_legal_name || po.supplier_name,
+      supplier_address: partner?.address || po.vendor_address || '',
+      bank_account: partner?.bank_account || po.vendor_bank_account || '',
+      bank_name: partner?.bank_name || po.vendor_bank_name || '',
+      contract_no: partner?.contract_no || po.contract_no || '',
+      po_nos: [po.po_no],
+      cloud_nos: po.po_cloud_no ? [po.po_cloud_no] : [],
+      deadline: pays[0]?.due_date || po.confirmed_delivery_date || todayIso,
+      total_amount: totalAmount,
+      rows: pays,
+    },
+  });
+}));
+
 merchandiseRouter.delete('/api/purchase-orders/:id', requirePerm('merchandise', 'delete'), wrap(async (req, res) => {
   const poId = Number(req.params.id);
   const existing = await dbGet(`SELECT * FROM purchase_orders WHERE id = ?`, [poId]);
@@ -644,6 +761,7 @@ merchandiseRouter.delete('/api/purchase-orders/:id', requirePerm('merchandise', 
 }));
 
 
-// Mount split Merchandise sub-routers (Suppliers/AP/Payment Terms + Clearance/NPD/Portfolio)
+// Mount split Merchandise sub-routers (Suppliers/AP/Payment Terms + Clearance/NPD/Portfolio + Supplier Evaluation)
 merchandiseRouter.use(merchandiseApRouter);
 merchandiseRouter.use(merchandisePortfolioRouter);
+merchandiseRouter.use(supplierEvalRouter);

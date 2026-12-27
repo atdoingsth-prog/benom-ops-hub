@@ -50,6 +50,17 @@ export default function PoCatalogMasterPanel({
   const [limit, setLimit] = useState(50);
   const [selectedBarcodes, setSelectedBarcodes] = useState<string[]>([]);
   const [editModal, setEditModal] = useState<{ mode: 'create' | 'edit'; product?: any } | null>(null);
+  const [sortKey, setSortKey] = useState<string>('name_vn');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+
+  const toggleSort = (key: string) => {
+    if (sortKey === key) setSortDir(d => (d === 'asc' ? 'desc' : 'asc'));
+    else {
+      setSortKey(key);
+      setSortDir(['cost_price', 'retail_price', 'moq', 'margin'].includes(key) ? 'desc' : 'asc');
+    }
+  };
+  const sortArrow = (key: string) => (sortKey === key ? (sortDir === 'asc' ? ' ▲' : ' ▼') : '');
 
   const loadData = (force = false) => {
     setLoading(true);
@@ -158,7 +169,7 @@ export default function PoCatalogMasterPanel({
         barcode: p.barcode,
         product_name: p.name_vn || '',
         unit: p.unit || 'Cái',
-        qty: 1,
+        qty: Math.max(1, Number(p.moq) || 1),
         unit_price: Number(p.cost_price) || 0,
         discount_pct: 0,
         vat_rate: 8,
@@ -167,7 +178,24 @@ export default function PoCatalogMasterPanel({
     setSelectedBarcodes([]);
   };
 
-  const visibleRows = filtered.slice(0, limit);
+  const sortedFiltered = useMemo(() => {
+    const arr = [...filtered];
+    const mul = sortDir === 'asc' ? 1 : -1;
+    arr.sort((a, b) => {
+      if (sortKey === 'margin') {
+        const ma = Number(a.retail_price) > 0 ? ((Number(a.retail_price) - Number(a.cost_price)) / Number(a.retail_price)) * 100 : -999;
+        const mb = Number(b.retail_price) > 0 ? ((Number(b.retail_price) - Number(b.cost_price)) / Number(b.retail_price)) * 100 : -999;
+        return (ma - mb) * mul;
+      }
+      if (['cost_price', 'retail_price', 'moq'].includes(sortKey)) {
+        return ((Number(a[sortKey]) || 0) - (Number(b[sortKey]) || 0)) * mul;
+      }
+      return String(a[sortKey] || '').localeCompare(String(b[sortKey] || ''), 'vi') * mul;
+    });
+    return arr;
+  }, [filtered, sortKey, sortDir]);
+
+  const visibleRows = sortedFiltered.slice(0, limit);
 
   return (
     <div className="space-y-4">
@@ -232,11 +260,11 @@ export default function PoCatalogMasterPanel({
           <div className="text-xl font-extrabold text-[#224B85] mt-0.5 font-mono">{fmtNum(kpis.supCount)}</div>
         </div>
         <div className="bg-white rounded-xl p-3.5 border border-[#E6DDD1]">
-          <div className="text-[11px] text-[#6e5543]">{t('Giá nhập TB (Cost)', 'Avg. Purchase Cost')}</div>
+          <div className="text-[11px] text-[#6e5543]">{t('Giá nhập trung bình (Cost)', 'Average Purchase Cost')}</div>
           <div className="text-xl font-extrabold text-[#3B281A] mt-0.5 font-mono">{fmtVnd(kpis.avgCost)}</div>
         </div>
         <div className="bg-white rounded-xl p-3.5 border border-[#E6DDD1]">
-          <div className="text-[11px] text-[#6e5543]">{t('Biên LN gộp TB', 'Avg. Gross Margin')}</div>
+          <div className="text-[11px] text-[#6e5543]">{t('Biên lợi nhuận gộp trung bình', 'Average Gross Margin')}</div>
           <div className="text-xl font-extrabold text-[#234E36] mt-0.5 font-mono">{kpis.avgMargin}%</div>
         </div>
       </div>
@@ -299,24 +327,25 @@ export default function PoCatalogMasterPanel({
           <table className="w-full text-xs text-left">
             <thead className="bg-[#F8F4EC] border-b border-[#E6DDD1] text-[#6e5543]">
               <tr>
-                <th className="py-2.5 px-2.5 text-center w-8">{t('Chọn', 'Pick')}</th>
-                <th className="py-2.5 px-3">Barcode / SKU</th>
-                <th className="py-2.5 px-3">{t('Tên sản phẩm', 'Product Name')}</th>
-                <th className="py-2.5 px-3">{t('Ngành hàng / Family', 'Category / Family')}</th>
-                <th className="py-2.5 px-3">{t('Nhà Cung Cấp', 'Supplier')}</th>
-                <th className="py-2.5 px-2 text-center">{t('ĐVT', 'Unit')}</th>
-                <th className="py-2.5 px-3 text-right">{t('Giá nhập (Cost)', 'Cost Price')}</th>
-                <th className="py-2.5 px-3 text-right">{t('Giá bán lẻ', 'Retail Price')}</th>
-                <th className="py-2.5 px-2 text-right">Margin</th>
-                {canEditMaster && <th className="py-2.5 px-3 text-right">{t('Thao tác', 'Edit')}</th>}
+                <th className="py-2.5 px-2.5 text-center w-8">{t('Chọn', 'Select')}</th>
+                <th onClick={() => toggleSort('barcode')} className="py-2.5 px-3 cursor-pointer hover:text-[#3B281A] select-none">{t('Mã Barcode / SKU', 'Barcode / SKU')}{sortArrow('barcode')}</th>
+                <th onClick={() => toggleSort('name_vn')} className="py-2.5 px-3 cursor-pointer hover:text-[#3B281A] select-none">{t('Tên sản phẩm', 'Product Name')}{sortArrow('name_vn')}</th>
+                <th onClick={() => toggleSort('category')} className="py-2.5 px-3 cursor-pointer hover:text-[#3B281A] select-none">{t('Ngành hàng / Nhóm sản phẩm', 'Category / Product Family')}{sortArrow('category')}</th>
+                <th onClick={() => toggleSort('supplier_name')} className="py-2.5 px-3 cursor-pointer hover:text-[#3B281A] select-none">{t('Nhà cung cấp', 'Supplier')}{sortArrow('supplier_name')}</th>
+                <th onClick={() => toggleSort('unit')} className="py-2.5 px-2 text-center cursor-pointer hover:text-[#3B281A] select-none">{t('Đơn vị tính', 'Unit')}{sortArrow('unit')}</th>
+                <th onClick={() => toggleSort('moq')} className="py-2.5 px-2 text-center cursor-pointer hover:text-[#3B281A] select-none">{t('Đặt tối thiểu (MOQ)', 'Minimum Order Quantity (MOQ)')}{sortArrow('moq')}</th>
+                <th onClick={() => toggleSort('cost_price')} className="py-2.5 px-3 text-right cursor-pointer hover:text-[#3B281A] select-none">{t('Giá nhập (Cost)', 'Purchase Cost')}{sortArrow('cost_price')}</th>
+                <th onClick={() => toggleSort('retail_price')} className="py-2.5 px-3 text-right cursor-pointer hover:text-[#3B281A] select-none">{t('Giá bán lẻ', 'Retail Price')}{sortArrow('retail_price')}</th>
+                <th onClick={() => toggleSort('margin')} className="py-2.5 px-2 text-right cursor-pointer hover:text-[#3B281A] select-none">{t('Biên lợi nhuận (%)', 'Gross Margin (%)')}{sortArrow('margin')}</th>
+                {canEditMaster && <th className="py-2.5 px-3 text-right">{t('Thao tác', 'Actions')}</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F0E9DF]">
               {loading ? (
-                <tr><td colSpan={canEditMaster ? 10 : 9} className="py-8 text-center text-[#6e5543]">{t('Đang tải dữ liệu Master...', 'Loading Master Data...')}</td></tr>
+                <tr><td colSpan={canEditMaster ? 11 : 10} className="py-8 text-center text-[#6e5543]">{t('Đang tải dữ liệu Master...', 'Loading Master Data...')}</td></tr>
               ) : visibleRows.length === 0 ? (
                 <tr>
-                  <td colSpan={canEditMaster ? 10 : 9} className="py-10 text-center text-[#6e5543]">
+                  <td colSpan={canEditMaster ? 11 : 10} className="py-10 text-center text-[#6e5543]">
                     <Package className="w-7 h-7 mx-auto text-[#D6BCA5] mb-1" />
                     {t('Không tìm thấy SKU nào khớp bộ lọc.', 'No SKUs match this filter.')}
                   </td>
@@ -358,6 +387,15 @@ export default function PoCatalogMasterPanel({
                       {p.supplier_code && <div className="text-[10px] font-mono text-[#7A6351]">{p.supplier_code}</div>}
                     </td>
                     <td className="py-2 px-2 text-center text-[#6e5543]">{p.unit || 'Cái'}</td>
+                    <td className="py-2 px-2 text-center font-mono">
+                      {Number(p.moq) > 0 ? (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900 font-bold text-[11px]">
+                          {fmtNum(p.moq)}
+                        </span>
+                      ) : (
+                        <span className="text-[#A89A8D]">—</span>
+                      )}
+                    </td>
                     <td className="py-2 px-3 text-right font-mono font-bold text-[#3B281A] whitespace-nowrap">{fmtVnd(cost)}</td>
                     <td className="py-2 px-3 text-right font-mono text-[#6e5543] whitespace-nowrap">{fmtVnd(retail)}</td>
                     <td className="py-2 px-2 text-right font-mono font-bold whitespace-nowrap">

@@ -48,6 +48,8 @@ salesRouter.get('/api/sales/performance', requirePerm('sales', 'view'), wrap(asy
     supplier: req.query.supplier,
     family: req.query.family,
     product_type: req.query.product_type,
+    from_date: req.query.from_date,
+    to_date: req.query.to_date,
   });
   res.json(result);
 }));
@@ -62,6 +64,8 @@ salesRouter.get('/api/sales/performance/export', requirePerm('sales', 'export'),
     supplier: req.query.supplier,
     family: req.query.family,
     product_type: req.query.product_type,
+    from_date: req.query.from_date,
+    to_date: req.query.to_date,
   });
   const wb = XLSX.utils.book_new();
   const s1 = result.rows.map((r, i) => ({
@@ -121,6 +125,8 @@ salesRouter.get('/api/sales/overview', requirePerm('sales', 'view'), wrap(async 
     granularity: req.query.granularity,
     period: req.query.period,
     compare: req.query.compare,
+    from_date: req.query.from_date,
+    to_date: req.query.to_date,
   });
   res.json(result);
 }));
@@ -144,6 +150,8 @@ salesRouter.get('/api/sales/overview/export', requirePerm('sales', 'export'), wr
     granularity: req.query.granularity,
     period: req.query.period,
     compare: req.query.compare,
+    from_date: req.query.from_date,
+    to_date: req.query.to_date,
   });
   const wb = XLSX.utils.book_new();
   const k = result.kpis || {};

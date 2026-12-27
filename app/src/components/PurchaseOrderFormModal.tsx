@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { FlaskConical, PackagePlus, Plus, Printer, Save, Search, Trash2, X } from 'lucide-react';
+import { AlertTriangle, FlaskConical, PackagePlus, Plus, Printer, Save, Search, Trash2, X } from 'lucide-react';
 import { apiGet, apiSend, fmtVnd, PrintDoc } from '../api';
 import { useI18n } from '../i18n';
 import NumberInput from './NumberInput';
@@ -81,6 +81,7 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
   const [skuSearch, setSkuSearch] = useState('');
   const [skuResults, setSkuResults] = useState<any[]>([]);
   const [bumpRevision, setBumpRevision] = useState(false);
+  const [moqMap, setMoqMap] = useState<Record<string, number>>({});
 
   const [form, setForm] = useState<any>({
     po_no: '',
@@ -136,7 +137,15 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
     Promise.all([
       apiGet<{ partners: any[] }>('/api/master/lookups', { cacheMs: 120000 }).catch(() => ({ partners: [] })),
       apiGet<{ terms: PaymentTermRow[]; suppliers: any[] }>('/api/merchandise/payment-terms', { cacheMs: 60000 }).catch(() => ({ terms: [], suppliers: [] })),
-    ]).then(([lk, pt]) => {
+      apiGet<any[]>('/api/master/products?type=PRODUCT&limit=1500', { cacheMs: 120000 }).catch(() => []),
+    ]).then(([lk, pt, prods]) => {
+      const mMap: Record<string, number> = {};
+      for (const pr of Array.isArray(prods) ? prods : []) {
+        const bc = String(pr.barcode || '').trim();
+        const mv = Number(pr.moq) || 0;
+        if (bc && mv > 0) mMap[bc] = mv;
+      }
+      setMoqMap(mMap);
       const supTermMap = new Map<string, string>();
       for (const s of pt.suppliers || []) {
         if (s.code && s.payment_term_code) supTermMap.set(String(s.code), String(s.payment_term_code));
@@ -264,7 +273,7 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
           product_name: p.name_vn || '',
           image_url: Array.isArray(p.guide_images) && p.guide_images[0] ? p.guide_images[0] : '',
           unit: p.unit || 'Cái',
-          qty: 1,
+          qty: Math.max(1, Number(p.moq) || 1),
           unit_price: Number(p.cost_price) || 0,
           discount_pct: 0,
           vat_rate: Number(prev.vat_rate) || 8,
@@ -669,21 +678,21 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
                     />
                   </label>
                   <label>
+                    <span className="text-[10px] font-semibold text-[#6e5543]">{t('Ngày QC Final Inspection', 'QC Final Inspection Date')}</span>
+                    <input
+                      type="date"
+                      value={form.final_inspection_date || ''}
+                      onChange={e => setForm({ ...form, final_inspection_date: e.target.value })}
+                      className="w-full mt-0.5 px-2 py-1.5 rounded border border-[#D6BCA5]"
+                    />
+                  </label>
+                  <label>
                     <span className="text-[10px] font-semibold text-emerald-800">{t('Ngày thực nhận (Actual Delivery)', 'Actual Delivery Date')}</span>
                     <input
                       type="date"
                       value={form.actual_delivery_date || ''}
                       onChange={e => setForm({ ...form, actual_delivery_date: e.target.value })}
                       className="w-full mt-0.5 px-2 py-1.5 rounded border border-emerald-400 bg-emerald-50/40 font-semibold"
-                    />
-                  </label>
-                  <label>
-                    <span className="text-[10px] font-semibold text-[#6e5543]">{t('Ngày QC Final Inspection', 'QC Final Inspection')}</span>
-                    <input
-                      type="date"
-                      value={form.final_inspection_date || ''}
-                      onChange={e => setForm({ ...form, final_inspection_date: e.target.value })}
-                      className="w-full mt-0.5 px-2 py-1.5 rounded border border-[#D6BCA5]"
                     />
                   </label>
 
@@ -771,27 +780,46 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
                   )}
                 </div>
 
+                {(() => {
+                  const moqViolations = (form.items || []).filter((it: any) => {
+                    const m = moqMap[String(it.barcode || '').trim()] || 0;
+                    return m > 0 && (Number(it.qty) || 0) < m;
+                  });
+                  if (!moqViolations.length) return null;
+                  return (
+                    <div className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 flex items-start gap-2 text-xs text-amber-900">
+                      <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                      <div>
+                        <strong>{t(`Cảnh báo MOQ (${moqViolations.length} sản phẩm dưới mức đặt tối thiểu):`, `MOQ Warning (${moqViolations.length} items below Minimum Order Quantity):`)}</strong>{' '}
+                        {moqViolations.map((it: any) => `${it.barcode} (${it.qty} < MOQ ${moqMap[String(it.barcode || '').trim()]})`).join(' · ')}
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 <div className="overflow-x-auto border border-[#E6DDD1] rounded-lg">
                   <table className="w-full text-left">
                     <thead className="bg-amber-100/70 text-[11px] text-[#3B281A]">
                       <tr>
-                        <th className="p-2">Barcode</th>
-                        <th className="p-2">{t('Tên SP', 'Product Name')}</th>
-                        <th className="p-2 w-14 text-center">{t('ĐVT', 'Unit')}</th>
-                        <th className="p-2 w-16 text-center">{t('SL', 'Qty')}</th>
-                        <th className="p-2 w-24 text-right">{t('Đơn giá', 'Price')}</th>
-                        <th className="p-2 w-14 text-center">{t('CK %', 'Disc%')}</th>
-                        <th className="p-2 w-24 text-right">{t('Giá sau CK', 'Net Price')}</th>
-                        <th className="p-2 w-14 text-center">VAT%</th>
-                        <th className="p-2 w-28 text-right">{t('Thành tiền', 'Total')}</th>
+                        <th className="p-2">{t('Mã Barcode', 'Barcode')}</th>
+                        <th className="p-2">{t('Tên sản phẩm', 'Product Name')}</th>
+                        <th className="p-2 w-16 text-center">{t('Đơn vị tính', 'Unit')}</th>
+                        <th className="p-2 w-24 text-center">{t('Số lượng / MOQ', 'Quantity / MOQ')}</th>
+                        <th className="p-2 w-24 text-right">{t('Đơn giá', 'Unit Price')}</th>
+                        <th className="p-2 w-20 text-center">{t('Chiết khấu (%)', 'Discount (%)')}</th>
+                        <th className="p-2 w-24 text-right">{t('Giá sau chiết khấu', 'Net Unit Price')}</th>
+                        <th className="p-2 w-16 text-center">{t('Thuế VAT (%)', 'VAT (%)')}</th>
+                        <th className="p-2 w-28 text-right">{t('Thành tiền', 'Line Total')}</th>
                         <th className="p-2 w-8"></th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#F0E8DE]">
                       {form.items.map((it: any, idx: number) => {
                         const c = calcLine(it, defaultVat);
+                        const itemMoq = moqMap[String(it.barcode || '').trim()] || 0;
+                        const belowMoq = itemMoq > 0 && (Number(it.qty) || 0) < itemMoq;
                         return (
-                          <tr key={idx}>
+                          <tr key={idx} className={belowMoq ? 'bg-amber-50/60' : ''}>
                             <td className="p-1.5">
                               <input
                                 value={it.barcode}
@@ -812,17 +840,22 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
                               <input
                                 value={it.unit}
                                 onChange={e => updateLine(idx, { unit: e.target.value })}
-                                className="w-12 px-1 py-1 rounded border border-[#D6BCA5] text-center"
+                                className="w-14 px-1 py-1 rounded border border-[#D6BCA5] text-center"
                               />
                             </td>
-                            <td className="p-1.5">
+                            <td className="p-1.5 text-center">
                               <NumberInput
                                 min={1}
                                 format={false}
                                 value={it.qty}
                                 onChange={v => updateLine(idx, { qty: Math.max(1, v || 1) })}
-                                className="w-14 px-1 py-1 rounded border border-[#D6BCA5] text-center font-bold"
+                                className={`w-16 px-1 py-1 rounded border text-center font-bold ${belowMoq ? 'border-amber-500 bg-amber-100/70 text-amber-950' : 'border-[#D6BCA5]'}`}
                               />
+                              {itemMoq > 0 && (
+                                <div className={`text-[10px] mt-0.5 font-semibold ${belowMoq ? 'text-amber-800' : 'text-emerald-700'}`}>
+                                  {belowMoq ? `⚠ MOQ ≥ ${itemMoq}` : `MOQ: ${itemMoq}`}
+                                </div>
+                              )}
                             </td>
                             <td className="p-1.5">
                               <NumberInput

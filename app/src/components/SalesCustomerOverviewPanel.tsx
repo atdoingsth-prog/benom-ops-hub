@@ -9,6 +9,7 @@ import { useI18n } from '../i18n';
 import type { PieDatum } from './SalesOverviewPieChart';
 import type { SlipDrillQuery } from './SalesOverviewSlipsModal';
 import type { KpiBarMetricKey } from './SalesOverviewKpiBarModal';
+import DateRangePicker from './DateRangePicker';
 
 const SalesOverviewPieChart = lazy(() => import('./SalesOverviewPieChart'));
 const SalesOverviewSlipsModal = lazy(() => import('./SalesOverviewSlipsModal'));
@@ -19,6 +20,8 @@ const AllTransactionsOrdersPanel = lazy(() => import('./AllTransactionsOrdersPan
 export interface SharedSalesTimeframe {
   granularity: 'week' | 'month' | 'quarter' | 'year';
   period: string;
+  fromDate?: string;
+  toDate?: string;
   nonce: number;
 }
 
@@ -27,8 +30,8 @@ interface Props {
   onToast: (msg: string, tone?: 'ok' | 'err') => void;
   onNavigate?: (tab: string, intent?: NavIntent) => void;
   syncTimeframe?: SharedSalesTimeframe | null;
-  onTimeframeChange?: (granularity: 'week' | 'month' | 'quarter' | 'year', period: string) => void;
-  onJumpToMargin?: (granularity: 'week' | 'month' | 'quarter' | 'year', period: string) => void;
+  onTimeframeChange?: (granularity: 'week' | 'month' | 'quarter' | 'year', period: string, fromDate?: string, toDate?: string) => void;
+  onJumpToMargin?: (granularity: 'week' | 'month' | 'quarter' | 'year', period: string, fromDate?: string, toDate?: string) => void;
 }
 
 type ModalCardKey =
@@ -146,6 +149,8 @@ export default function SalesCustomerOverviewPanel({
   const [granularity, setGranularity] = useState<'week' | 'month' | 'quarter' | 'year'>(syncTimeframe?.granularity || 'month');
   const [period, setPeriod] = useState<string>(syncTimeframe?.period || '');
   const [compare, setCompare] = useState<'prev' | 'yoy' | 'none'>('prev');
+  const [fromDate, setFromDate] = useState<string>(syncTimeframe?.fromDate || '');
+  const [toDate, setToDate] = useState<string>(syncTimeframe?.toDate || '');
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(false);
 
@@ -165,16 +170,25 @@ export default function SalesCustomerOverviewPanel({
     if (!syncTimeframe?.nonce) return;
     setGranularity(syncTimeframe.granularity);
     setPeriod(syncTimeframe.period || '');
+    setFromDate(syncTimeframe.fromDate || '');
+    setToDate(syncTimeframe.toDate || '');
   }, [syncTimeframe?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const load = useCallback(async (g = granularity, p = period, c = compare, st = storeFilter, opts?: { silent?: boolean; force?: boolean }) => {
     if (!opts?.silent) setLoading(true);
     try {
       const qs = new URLSearchParams({ granularity: g, compare: c, store: st });
-      if (p) qs.set('period', p);
+      const effFrom = fromDate || toDate;
+      const effTo = toDate || fromDate;
+      if (effFrom && effTo && effFrom <= effTo) {
+        qs.set('from_date', effFrom);
+        qs.set('to_date', effTo);
+      } else if (p) {
+        qs.set('period', p);
+      }
       const res = await apiGet(`/api/sales/overview?${qs.toString()}`, { cacheMs: 120000, force: opts?.force });
       setData(res);
-      if (res?.period) {
+      if (res?.period && !(fromDate && toDate)) {
         onTimeframeChange?.(g, res.period);
       }
     } catch (err: any) {
@@ -182,11 +196,11 @@ export default function SalesCustomerOverviewPanel({
     } finally {
       if (!opts?.silent) setLoading(false);
     }
-  }, [granularity, period, compare, storeFilter, onToast, onTimeframeChange]);
+  }, [granularity, period, compare, storeFilter, fromDate, toDate, onToast, onTimeframeChange]);
 
   useEffect(() => {
     load(granularity, period, compare, storeFilter);
-  }, [granularity, period, compare, storeFilter]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [granularity, period, compare, storeFilter, fromDate, toDate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const openSlips = (filterType: string, filterValue: string, title: string) => {
     const activeP = period || data?.period || '';
@@ -511,6 +525,12 @@ export default function SalesCustomerOverviewPanel({
             <option value="none">{t('Không so sánh', 'No Compare')}</option>
           </select>
 
+          <DateRangePicker
+            fromDate={fromDate}
+            toDate={toDate}
+            onChange={(f, tDate) => { setFromDate(f); setToDate(tDate); }}
+          />
+
           {data?.compare_period && (
             <span className="text-[11px] font-medium px-2 py-1 rounded-md bg-[#F4ECE0] text-[#563C28]">
               {t('vs', 'vs')} <b>{data.compare_period}</b>
@@ -519,10 +539,10 @@ export default function SalesCustomerOverviewPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {onJumpToMargin && (data?.period || period) && (
+          {onJumpToMargin && (data?.period || period || fromDate || toDate) && (
             <button
               type="button"
-              onClick={() => onJumpToMargin(granularity, period || data?.period || '')}
+              onClick={() => onJumpToMargin(granularity, period || data?.period || '', fromDate, toDate)}
               className="px-3 py-1.5 rounded-lg bg-[#F4ECE0] border border-[#DCCBB6] text-[#3B281A] text-xs font-bold flex items-center gap-1 hover:bg-[#EAE0CE] cursor-pointer"
             >
               <TrendingUp className="w-3.5 h-3.5 text-[#234E36]" />

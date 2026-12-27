@@ -98,10 +98,15 @@ function getWeekDates(anchorIso: string): string[] {
   return out;
 }
 
-const WEEKDAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+const WEEKDAYS_VI = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'];
+const WEEKDAYS_EN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const MONTHS_VI = ['Tháng 1', 'Tháng 2', 'Tháng 3', 'Tháng 4', 'Tháng 5', 'Tháng 6', 'Tháng 7', 'Tháng 8', 'Tháng 9', 'Tháng 10', 'Tháng 11', 'Tháng 12'];
+const MONTHS_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 export default function PoDeliveryCalendarPanel({ user, onToast, onOpenPo, onCreateNewPo }: Props) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
+  const WEEKDAYS = lang === 'en' ? WEEKDAYS_EN : WEEKDAYS_VI;
+  const MONTHS = lang === 'en' ? MONTHS_EN : MONTHS_VI;
   const canEdit = canDo(user, 'merchandise.orders', 'update') || canDo(user, 'merchandise', 'update');
 
   const [viewMode, setViewMode] = useState<ViewMode>('month');
@@ -340,12 +345,37 @@ export default function PoDeliveryCalendarPanel({ user, onToast, onOpenPo, onCre
               <ChevronLeft className="w-4 h-4 text-[#3B281A]" />
             </button>
             {viewMode === 'month' ? (
-              <input
-                type="month"
-                value={month}
-                onChange={e => { if (e.target.value) { setMonth(e.target.value); setSelectedDayFilter(null); } }}
-                className="bg-transparent px-2 py-1 text-xs font-bold text-[#2B1D13] focus:outline-none"
-              />
+              <div className="inline-flex items-center gap-1 px-1.5 py-0.5">
+                <select
+                  aria-label={t('Chọn tháng', 'Select Month')}
+                  value={Number(month.split('-')[1]) || 1}
+                  onChange={e => {
+                    const y = month.split('-')[0] || '2026';
+                    const m = String(Number(e.target.value)).padStart(2, '0');
+                    setMonth(`${y}-${m}`);
+                    setSelectedDayFilter(null);
+                  }}
+                  className="bg-transparent text-xs font-bold text-[#2B1D13] focus:outline-none cursor-pointer"
+                >
+                  {MONTHS.map((label, idx) => (
+                    <option key={idx + 1} value={idx + 1}>{label}</option>
+                  ))}
+                </select>
+                <select
+                  aria-label={t('Chọn năm', 'Select Year')}
+                  value={Number(month.split('-')[0]) || 2026}
+                  onChange={e => {
+                    const m = month.split('-')[1] || '01';
+                    setMonth(`${e.target.value}-${m}`);
+                    setSelectedDayFilter(null);
+                  }}
+                  className="bg-transparent text-xs font-bold text-[#2B1D13] focus:outline-none cursor-pointer"
+                >
+                  {[2025, 2026, 2027, 2028].map(y => (
+                    <option key={y} value={y}>{y}</option>
+                  ))}
+                </select>
+              </div>
             ) : (
               <input
                 type="date"

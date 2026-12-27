@@ -1,7 +1,7 @@
-import React, { lazy, Suspense, useEffect, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
-  ArrowUpRight, Copy, Edit3, FlaskConical, PackagePlus,
-  Plus, Printer, Search, Trash2, Warehouse,
+  ArrowUpRight, CopyPlus, Edit3, FileText, FlaskConical, PackagePlus,
+  Plus, Printer, Search, Trash2, Wallet, Warehouse,
 } from 'lucide-react';
 import { apiGet, apiSend, AuthUser, canDo, fmtNum, fmtVnd, NavIntent, PrintDoc } from '../api';
 import { useI18n } from '../i18n';
@@ -9,11 +9,49 @@ import type { PoPrefillPayload } from './PurchaseOrderFormModal';
 
 const PurchaseOrderFormModal = lazy(() => import('./PurchaseOrderFormModal'));
 
+function printPrWindow(pr: any) {
+  const w = window.open('', '_blank', 'width=900,height=720');
+  if (!w) return;
+  const rowsHtml = (pr.rows || []).map((r: any, idx: number) => `
+    <tr>
+      <td style="text-align:center">${idx + 1}</td>
+      <td>${r.po_no || ''} ${r.po_cloud_no ? `<br/><small>Cloud: ${r.po_cloud_no}</small>` : ''}</td>
+      <td>${r.payment_stage || ''} ${r.payment_pct ? `(${r.payment_pct}%)` : ''}</td>
+      <td>${r.invoice_ref || ''}</td>
+      <td style="text-align:right;font-weight:700">${Number(r.amount_vnd || 0).toLocaleString('vi-VN')}</td>
+    </tr>
+  `).join('');
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"/><title>Payment Request ${pr.pr_no}</title>
+  <style>body{font-family:Arial,sans-serif;font-size:12px;color:#111;padding:24px;line-height:1.45}h1{font-size:17px;text-align:center;margin:8px 0 2px;text-transform:uppercase}.sub{text-align:center;font-size:12px;font-weight:700;margin-bottom:14px}.meta{width:100%;border-collapse:collapse;margin-bottom:12px}.meta td{padding:4px 6px;vertical-align:top}.tbl{width:100%;border-collapse:collapse;margin-top:8px}.tbl th,.tbl td{border:1px solid #333;padding:6px 8px}.tbl th{background:#f3ede3;font-size:11px}.sigs{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:32px;text-align:center}@media print{button{display:none}}</style></head><body>
+    <div style="display:flex;justify-content:space-between;font-size:11px;border-bottom:2px solid #222;padding-bottom:6px">
+      <div><strong>CÔNG TY TNHH KOHNAN VIỆT NAM</strong><br/>Phòng 5F-05, Tầng 5, Lotte Mart Phú Thọ, 968 Đường 3/2, TP.HCM</div>
+      <div style="text-align:right"><strong>PR No.: ${pr.pr_no}</strong><br/>Date: ${pr.pr_date}</div>
+    </div>
+    <h1>GIẤY ĐỀ NGHỊ THANH TOÁN</h1><div class="sub">PAYMENT REQUEST FORM</div>
+    <table class="meta">
+      <tr><td style="width:170px"><strong>Người đề nghị / Requester:</strong></td><td>${pr.employee_name || ''}</td><td style="width:140px"><strong>Bộ phận / Dept:</strong></td><td>${pr.department || 'Benom'}</td></tr>
+      <tr><td><strong>Nhà cung cấp / Payee:</strong></td><td colspan="3"><strong>${pr.supplier_name || ''}</strong></td></tr>
+      <tr><td><strong>Địa chỉ / Address:</strong></td><td colspan="3">${pr.supplier_address || ''}</td></tr>
+      <tr><td><strong>Tài khoản / Bank Account:</strong></td><td>${pr.bank_account || ''}</td><td><strong>Ngân hàng / Bank:</strong></td><td>${pr.bank_name || ''}</td></tr>
+      <tr><td><strong>Số PO Nội bộ (BN):</strong></td><td>${(pr.po_nos || []).join(', ') || '—'}</td><td><strong>Số PO Cloud:</strong></td><td>${(pr.cloud_nos || []).join(', ') || '—'}</td></tr>
+      <tr><td><strong>Hạn thanh toán / Deadline:</strong></td><td><strong>${pr.deadline || '—'}</strong></td><td><strong>Số HĐ / Contract:</strong></td><td>${pr.contract_no || '—'}</td></tr>
+    </table>
+    <table class="tbl">
+      <thead><tr><th style="width:40px">STT</th><th>Số PO (BN / Cloud)</th><th>Đợt thanh toán</th><th>Số Hóa Đơn VAT</th><th style="text-align:right">Số tiền (VND)</th></tr></thead>
+      <tbody>${rowsHtml}<tr><td colspan="4" style="text-align:right;font-weight:700">TỔNG CỘNG / TOTAL (VND)</td><td style="text-align:right;font-weight:700;font-size:13px">${Number(pr.total_amount || 0).toLocaleString('vi-VN')}</td></tr></tbody>
+    </table>
+    <div class="sigs"><div><strong>Người lập biểu / Prepared by</strong><br/><br/><br/><br/>${pr.employee_name || ''}</div><div><strong>Kiểm tra / Verified by</strong><br/><br/><br/><br/>Trần Thị Quỳnh Nhi</div><div><strong>Phê duyệt / Approved by</strong><br/><br/><br/><br/>Hama Takeshi</div></div>
+    <div style="text-align:center;margin-top:20px"><button onclick="window.print()" style="padding:8px 18px;font-weight:700;cursor:pointer">In Giấy Đề Nghị Thanh Toán (Print)</button></div>
+  </body></html>`);
+  w.document.close();
+}
+
 interface Props {
   user: AuthUser;
   onToast: (msg: string, tone?: 'ok' | 'err') => void;
   onPrint: (doc: PrintDoc) => void;
   onNavigate?: (tab: string, intent?: NavIntent) => void;
+  onOpenPaymentTracking?: (poNo: string) => void;
   prefillPo?: PoPrefillPayload | null;
   openPoId?: number | null;
   onConsumedPrefill?: () => void;
@@ -43,6 +81,7 @@ export default function PurchaseOrdersPanel({
   onToast,
   onPrint,
   onNavigate,
+  onOpenPaymentTracking,
   prefillPo,
   openPoId,
   onConsumedPrefill,
@@ -59,6 +98,17 @@ export default function PurchaseOrdersPanel({
   const [limit, setLimit] = useState(50);
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [sortKey, setSortKey] = useState<string>('po_date');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+
+  const toggleSort = (key: string) => {
+    if (sortKey === key) setSortDir(d => (d === 'asc' ? 'desc' : 'asc'));
+    else {
+      setSortKey(key);
+      setSortDir(['total_after_vat', 'po_date'].includes(key) ? 'desc' : 'asc');
+    }
+  };
+  const sortArrow = (key: string) => (sortKey === key ? (sortDir === 'asc' ? ' ▲' : ' ▼') : '');
 
   const [formModal, setFormModal] = useState<{
     open: boolean;
@@ -133,34 +183,81 @@ export default function PurchaseOrdersPanel({
     }
   };
 
-  const copyPoEmail = async (po: any) => {
-    const mmYY = (po.po_date || new Date().toISOString().slice(0, 10)).slice(5, 7) + '/' + (po.po_date || new Date().toISOString().slice(0, 10)).slice(2, 4);
-    const subj = `[${(po.supplier_name || 'NCC').toUpperCase()}-KOHNAN] ${Number(po.is_sample) ? 'SAMPLE ' : ''}PURCHASE ORDER ${mmYY} - ${po.po_no.replace(/^PO\s+/i, '')}`;
-    const items: any[] = Array.isArray(po.items) ? po.items : [];
-    const lines = [
-      `Tiêu đề Email: ${subj}`,
-      ...(po.vendor_contact ? [`Gửi tới: ${po.vendor_contact}`] : []),
-      `--------------------------------`,
-      `Dear Anh/Chị ${po.supplier_name},`,
-      `Team benom (Công ty TNHH Kohnan Việt Nam) xin gửi ${Number(po.is_sample) ? 'Đơn Hàng Mẫu' : 'Đơn Đặt Hàng'} ${po.po_no}${po.revision_no > 1 ? ` (Rev v${po.revision_no})` : ''}:`,
-      `• Ngày giao dự kiến: ${po.confirmed_delivery_date || po.requested_delivery_date || po.delivery_schedule || 'Theo thỏa thuận'}`,
-      `• Địa điểm giao: ${po.ship_to_address || `Kho ${po.ship_to_warehouse}`}`,
-      `• Chi tiết sản phẩm:`,
-      ...items.map((it, i) => `  ${i + 1}. ${it.barcode} — ${pName(it.barcode, it.product_name)}: ${it.qty} ${it.unit || 'Cái'} × ${fmtVnd(it.unit_price_after_disc || it.unit_price)}`),
-      `• Tổng sau VAT: ${fmtVnd(po.total_after_vat)}`,
-      ``,
-      `Nhờ Quý công ty xác nhận tiến độ giao hàng giúp team benom. Trân trọng!`,
-    ];
+  const changePoPaymentStatus = async (po: any, nextPayStatus: string) => {
     try {
-      await navigator.clipboard.writeText(lines.join('\n'));
-      onToast(`Đã copy mẫu Email đặt hàng cho ${po.po_no}!`);
-    } catch {
-      onToast('Không thể truy cập clipboard trình duyệt.', 'err');
+      await apiSend(`/api/purchase-orders/${po.id}/payment-status`, 'PUT', { payment_status: nextPayStatus });
+      onToast(t(`Đã cập nhật trạng thái thanh toán ${po.po_no} → ${nextPayStatus}!`, `Updated payment status for ${po.po_no} → ${nextPayStatus}!`));
+      await loadPos();
+    } catch (e: any) {
+      onToast(e.message, 'err');
+    }
+  };
+
+  const duplicatePo = async (po: any) => {
+    try {
+      const full = await apiGet(`/api/purchase-orders/${po.id}`);
+      setFormModal({
+        open: true,
+        editingPoId: null,
+        prefill: {
+          po_category: full.po_category === 'TRADING' ? 'TRADING' : 'FACTORY',
+          is_sample: Boolean(Number(full.is_sample)),
+          supplier_code: full.supplier_code || '',
+          supplier_name: full.supplier_name || '',
+          vendor_legal_name: full.vendor_legal_name || '',
+          vendor_tax_code: full.vendor_tax_code || '',
+          vendor_address: full.vendor_address || '',
+          vendor_bank_account: full.vendor_bank_account || '',
+          vendor_bank_name: full.vendor_bank_name || '',
+          vendor_contact: full.vendor_contact || '',
+          contract_no: full.contract_no || '',
+          payment_mode: full.payment_mode || '50_50',
+          payment_term_code: full.payment_term_code || '',
+          items: (full.items || []).map((it: any) => ({
+            barcode: it.barcode || '',
+            product_name: it.product_name || '',
+            unit: it.unit || 'Cái',
+            qty: Number(it.qty) || 1,
+            unit_price: Number(it.unit_price) || 0,
+            discount_pct: Number(it.discount_pct) || 0,
+            vat_rate: it.vat_rate ?? full.vat_rate ?? 8,
+            remark: it.remark || '',
+          })),
+        },
+      });
+      onToast(t(`Đã nhân bản dữ liệu từ ${po.po_no} sang đơn PO mới!`, `Duplicated ${po.po_no} into a new PO template!`));
+    } catch (e: any) {
+      onToast(e.message, 'err');
+    }
+  };
+
+  const createPaymentRequestFromPo = async (po: any) => {
+    try {
+      const res = await apiSend<{ ok: boolean; pr: any }>(`/api/purchase-orders/${po.id}/create-pr`, 'POST', {});
+      onToast(t(`Đã tạo Giấy Đề Nghị Thanh Toán ${res.pr?.pr_no} cho ${po.po_no}!`, `Created Payment Request ${res.pr?.pr_no} for ${po.po_no}!`));
+      await loadPos();
+      if (res.pr) printPrWindow(res.pr);
+    } catch (e: any) {
+      onToast(e.message, 'err');
     }
   };
 
   const summary = data?.summary || { total_pos: 0, active_pos: 0, sample_pos: 0, missing_cloud_pos: 0, total_value_vnd: 0 };
-  const rows: any[] = data?.items || [];
+  const rawRows: any[] = data?.items || [];
+  const rows = useMemo(() => {
+    const arr = [...rawRows];
+    const mul = sortDir === 'asc' ? 1 : -1;
+    arr.sort((a, b) => {
+      if (sortKey === 'total_after_vat') return ((Number(a.total_after_vat) || 0) - (Number(b.total_after_vat) || 0)) * mul;
+      if (sortKey === 'delivery_date') {
+        const da = a.actual_delivery_date || a.confirmed_delivery_date || a.requested_delivery_date || '';
+        const db = b.actual_delivery_date || b.confirmed_delivery_date || b.requested_delivery_date || '';
+        return da.localeCompare(db) * mul;
+      }
+      return String(a[sortKey] || '').localeCompare(String(b[sortKey] || ''), 'vi') * mul;
+    });
+    return arr;
+  }, [rawRows, sortKey, sortDir]);
   const total = Number(data?.total || rows.length);
 
   return (
@@ -281,13 +378,13 @@ export default function PurchaseOrdersPanel({
           <table className="w-full text-xs text-left">
             <thead>
               <tr className="bg-[#F8F4EC] border-b border-[#E6DDD1] text-[#6e5543]">
-                <th className="py-2.5 px-3">{t('PO Nội bộ / PO Cloud', 'Internal PO / Cloud PO')}</th>
-                <th className="py-2.5 px-3">{t('Nhà Cung Cấp & Term', 'Supplier & Term')}</th>
-                <th className="py-2.5 px-3">{t('Lịch giao / Thực nhận', 'Delivery / Actual')}</th>
-                <th className="py-2.5 px-3">{t('Hàng đặt & NK', 'Items & NK Slip')}</th>
-                <th className="py-2.5 px-3 text-right">{t('Tổng sau VAT', 'Total (Incl. VAT)')}</th>
-                <th className="py-2.5 px-2 text-center">{t('Payment', 'Payment')}</th>
-                <th className="py-2.5 px-2 text-center">{t('Giao hàng', 'Delivery')}</th>
+                <th onClick={() => toggleSort('po_no')} className="py-2.5 px-3 cursor-pointer hover:text-[#3B281A] select-none">{t('Mã PO Nội bộ / PO Cloud', 'Internal PO / Cloud PO')}{sortArrow('po_no')}</th>
+                <th onClick={() => toggleSort('supplier_name')} className="py-2.5 px-3 cursor-pointer hover:text-[#3B281A] select-none">{t('Nhà cung cấp & Điều khoản', 'Supplier & Payment Term')}{sortArrow('supplier_name')}</th>
+                <th onClick={() => toggleSort('delivery_date')} className="py-2.5 px-3 cursor-pointer hover:text-[#3B281A] select-none">{t('Lịch giao hàng / Thực nhận', 'Delivery Schedule / Actual')}{sortArrow('delivery_date')}</th>
+                <th className="py-2.5 px-3">{t('Chi tiết sản phẩm & Nhập kho', 'Order Items & Stock-In Slip')}</th>
+                <th onClick={() => toggleSort('total_after_vat')} className="py-2.5 px-3 text-right cursor-pointer hover:text-[#3B281A] select-none">{t('Tổng tiền sau VAT', 'Total Amount (Incl. VAT)')}{sortArrow('total_after_vat')}</th>
+                <th onClick={() => toggleSort('status')} className="py-2.5 px-2 text-center cursor-pointer hover:text-[#3B281A] select-none">{t('Trạng thái giao hàng', 'Delivery Status')}{sortArrow('status')}</th>
+                <th onClick={() => toggleSort('payment_status_agg')} className="py-2.5 px-2 text-center cursor-pointer hover:text-[#3B281A] select-none">{t('Trạng thái thanh toán', 'Payment Status')}{sortArrow('payment_status_agg')}</th>
                 <th className="py-2.5 px-3 text-right">{t('Thao tác', 'Actions')}</th>
               </tr>
             </thead>
@@ -385,14 +482,6 @@ export default function PurchaseOrdersPanel({
                         <div className="text-[10px] text-amber-800 font-mono">{t('Còn nợ:', 'Due:')} {fmtVnd(po.unpaid_amount)}</div>
                       )}
                     </td>
-                    <td className="py-2.5 px-2 text-center whitespace-nowrap">
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${payMeta.cls}`}
-                        title={!isSample ? `Đã TT: ${fmtVnd(po.paid_amount || 0)} | Còn lại: ${fmtVnd(po.unpaid_amount || 0)}` : 'Sample PO'}
-                      >
-                        {t(payMeta.vi, payMeta.en)}
-                      </span>
-                    </td>
                     <td className="py-2.5 px-2 text-center" onClick={e => e.stopPropagation()}>
                       {canEdit ? (
                         <select
@@ -410,23 +499,68 @@ export default function PurchaseOrdersPanel({
                         </span>
                       )}
                     </td>
+                    <td className="py-2.5 px-2 text-center whitespace-nowrap" onClick={e => e.stopPropagation()}>
+                      {isSample ? (
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${PAY_STATUS_BADGE.Sample.cls}`}>
+                          {t(PAY_STATUS_BADGE.Sample.vi, PAY_STATUS_BADGE.Sample.en)}
+                        </span>
+                      ) : canEdit ? (
+                        <select
+                          value={['Pending', 'Partial', 'Paid', 'Overdue'].includes(po.payment_status_agg) ? po.payment_status_agg : 'Pending'}
+                          onChange={e => changePoPaymentStatus(po, e.target.value)}
+                          title={`Đã TT: ${fmtVnd(po.paid_amount || 0)} | Còn lại: ${fmtVnd(po.unpaid_amount || 0)}`}
+                          className={`px-2 py-1 rounded-full border text-[10px] font-bold cursor-pointer ${payMeta.cls}`}
+                        >
+                          <option value="Pending">{t('Chờ thanh toán', 'Pending')}</option>
+                          <option value="Partial">{t('Thanh toán một phần', 'Partial')}</option>
+                          <option value="Paid">{t('Đã thanh toán đủ', 'Paid')}</option>
+                          <option value="Overdue">{t('Quá hạn thanh toán', 'Overdue')}</option>
+                        </select>
+                      ) : (
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${payMeta.cls}`}>
+                          {t(payMeta.vi, payMeta.en)}
+                        </span>
+                      )}
+                    </td>
                     <td className="py-2.5 px-3 text-right whitespace-nowrap space-x-1" onClick={e => e.stopPropagation()}>
                       <button
                         type="button"
                         onClick={() => onPrint({ type: 'PO', data: po })}
                         className="px-2 py-1 rounded border border-[#D6BCA5] text-[#3B281A] hover:bg-[#F8F4EC] text-[11px] font-semibold cursor-pointer"
-                        title={t('In PO A4', 'Print PO A4')}
+                        title={t('In đơn đặt hàng A4', 'Print Purchase Order A4')}
                       >
                         <Printer className="w-3 h-3 inline" />
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => copyPoEmail(po)}
-                        className="px-2 py-1 rounded border border-blue-200 text-[#224B85] bg-blue-50 hover:bg-blue-100 text-[11px] font-semibold cursor-pointer"
-                        title={t('Copy mẫu Email gửi NCC', 'Copy Supplier Email')}
-                      >
-                        <Copy className="w-3 h-3 inline" />
-                      </button>
+                      {canCreate && (
+                        <button
+                          type="button"
+                          onClick={() => duplicatePo(po)}
+                          className="px-2 py-1 rounded border border-blue-200 text-[#224B85] bg-blue-50 hover:bg-blue-100 text-[11px] font-semibold cursor-pointer"
+                          title={t('Nhân bản đơn đặt hàng (Duplicate PO)', 'Duplicate Purchase Order')}
+                        >
+                          <CopyPlus className="w-3 h-3 inline" />
+                        </button>
+                      )}
+                      {!isSample && canCreate && (
+                        <button
+                          type="button"
+                          onClick={() => createPaymentRequestFromPo(po)}
+                          className="px-2 py-1 rounded border border-emerald-200 text-[#234E36] bg-emerald-50 hover:bg-emerald-100 text-[11px] font-semibold cursor-pointer"
+                          title={t('Tạo Giấy Đề Nghị Thanh Toán (Payment Request)', 'Create Payment Request')}
+                        >
+                          <FileText className="w-3 h-3 inline" />
+                        </button>
+                      )}
+                      {!isSample && onOpenPaymentTracking && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenPaymentTracking(po.po_no)}
+                          className="px-2 py-1 rounded border border-amber-200 text-amber-900 bg-amber-50 hover:bg-amber-100 text-[11px] font-semibold cursor-pointer"
+                          title={t('Xem chi tiết tại Payment Tracking', 'View in Payment Tracking')}
+                        >
+                          <Wallet className="w-3 h-3 inline" />
+                        </button>
+                      )}
                       {canEdit && (
                         <>
                           <button

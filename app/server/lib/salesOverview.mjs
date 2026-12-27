@@ -223,8 +223,13 @@ export async function computeSalesOverview(params = {}) {
   const compareMode = params.compare === 'none' ? 'none' : params.compare === 'yoy' ? 'yoy' : 'prev';
   const requestedPeriod = String(params.period || '').trim();
   const storeFilter = normalizeStoreFilter(params.store);
+  const rawFromIn = String(params.from_date || '').trim();
+  const rawToIn = String(params.to_date || '').trim();
+  const rawFrom = /^\d{4}-\d{2}-\d{2}$/.test(rawFromIn) ? rawFromIn : (/^\d{4}-\d{2}-\d{2}$/.test(rawToIn) ? rawToIn : '');
+  const rawTo = /^\d{4}-\d{2}-\d{2}$/.test(rawToIn) ? rawToIn : rawFrom;
+  const hasCustomRange = Boolean(rawFrom && rawTo && rawFrom <= rawTo);
 
-  const cacheKey = `sales:overview:${storeFilter}:${granularity}:${requestedPeriod || 'LATEST'}:${compareMode}`;
+  const cacheKey = `sales:overview:${storeFilter}:${granularity}:${requestedPeriod || 'LATEST'}:${compareMode}:${hasCustomRange ? `${rawFrom}_${rawTo}` : 'NO_RANGE'}`;
   const cached = getServerCache(cacheKey);
   if (cached) return cached;
 
@@ -270,23 +275,37 @@ export async function computeSalesOverview(params = {}) {
     periodMap.get(pk).push(r);
   }
   const availablePeriods = [...periodMap.keys()].sort();
-  // Default to latest FULL month if latest month is partial MTD? No, default to latest available period (or requested).
-  const activePeriod = availablePeriods.includes(requestedPeriod)
+  let activePeriod = availablePeriods.includes(requestedPeriod)
     ? requestedPeriod
     : availablePeriods[availablePeriods.length - 1];
-
-  const activeIdx = availablePeriods.indexOf(activePeriod);
   let comparePeriod = '';
-  if (compareMode === 'prev' && activeIdx > 0) {
-    comparePeriod = availablePeriods[activeIdx - 1];
-  } else if (compareMode === 'yoy') {
-    const [yStr, rest] = activePeriod.split('-');
-    const cand = rest ? `${Number(yStr) - 1}-${rest}` : `${Number(yStr) - 1}`;
-    if (availablePeriods.includes(cand)) comparePeriod = cand;
-  }
+  let curRows = [];
+  let prevRows = [];
 
-  const curRows = periodMap.get(activePeriod) || [];
-  const prevRows = comparePeriod ? (periodMap.get(comparePeriod) || []) : [];
+  if (hasCustomRange) {
+    activePeriod = `${rawFrom} → ${rawTo}`;
+    curRows = allReceipts.filter(r => r.sales_date >= rawFrom && r.sales_date <= rawTo);
+    if (compareMode !== 'none') {
+      const tFrom = Date.parse(`${rawFrom}T00:00:00Z`);
+      const tTo = Date.parse(`${rawTo}T00:00:00Z`);
+      const spanDays = Math.max(1, Math.round((tTo - tFrom) / 86400000) + 1);
+      const prevTo = new Date(tFrom - 86400000).toISOString().slice(0, 10);
+      const prevFrom = new Date(tFrom - spanDays * 86400000).toISOString().slice(0, 10);
+      comparePeriod = `${prevFrom} → ${prevTo}`;
+      prevRows = allReceipts.filter(r => r.sales_date >= prevFrom && r.sales_date <= prevTo);
+    }
+  } else {
+    const activeIdx = availablePeriods.indexOf(activePeriod);
+    if (compareMode === 'prev' && activeIdx > 0) {
+      comparePeriod = availablePeriods[activeIdx - 1];
+    } else if (compareMode === 'yoy') {
+      const [yStr, rest] = activePeriod.split('-');
+      const cand = rest ? `${Number(yStr) - 1}-${rest}` : `${Number(yStr) - 1}`;
+      if (availablePeriods.includes(cand)) comparePeriod = cand;
+    }
+    curRows = periodMap.get(activePeriod) || [];
+    prevRows = comparePeriod ? (periodMap.get(comparePeriod) || []) : [];
+  }
   const curSum = summarizeSlice(curRows);
   const prevSum = comparePeriod ? summarizeSlice(prevRows) : null;
 

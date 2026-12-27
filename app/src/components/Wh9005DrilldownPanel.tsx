@@ -5,6 +5,7 @@ import {
 } from 'recharts';
 import { apiGet, fmtMonth, fmtNum, fmtVnd } from '../api';
 import { useI18n } from '../i18n';
+import DateRangePicker from './DateRangePicker';
 
 type ProductMetric = 'close_qty' | 'footprint_m2' | 'close_cst';
 
@@ -37,16 +38,33 @@ export default function Wh9005DrilldownPanel({
   const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc');
   const [highlightedBarcode, setHighlightedBarcode] = useState('');
   const [showChart, setShowChart] = useState(true);
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [rangeSummary, setRangeSummary] = useState<any | null>(null);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
-    apiGet<{ items: any[] }>('/api/dashboard/wh9005-items', { cacheMs: 45000 })
-      .then(res => { if (active) setItems(res.items || []); })
-      .catch((e: any) => onToast(e.message, 'err'))
-      .finally(() => { if (active) setLoading(false); });
+    const effFrom = fromDate || toDate;
+    const effTo = toDate || fromDate;
+    if (effFrom && effTo && effFrom <= effTo) {
+      apiGet<any>(`/api/warehouse/inventory-range?store=9005&from_date=${encodeURIComponent(effFrom)}&to_date=${encodeURIComponent(effTo)}`, { cacheMs: 45000 })
+        .then(res => {
+          if (!active) return;
+          setRangeSummary(res.summary || null);
+          setItems((res.items || []).map((it: any) => ({ ...it, footprint_m2: 0, est_monthly_cost: 0 })));
+        })
+        .catch((e: any) => onToast(e.message, 'err'))
+        .finally(() => { if (active) setLoading(false); });
+    } else {
+      setRangeSummary(null);
+      apiGet<{ items: any[] }>('/api/dashboard/wh9005-items', { cacheMs: 45000 })
+        .then(res => { if (active) setItems(res.items || []); })
+        .catch((e: any) => onToast(e.message, 'err'))
+        .finally(() => { if (active) setLoading(false); });
+    }
     return () => { active = false; };
-  }, []);
+  }, [fromDate, toDate]);
 
   const toggleSort = (col: 'footprint_m2' | 'close_qty' | 'close_cst') => {
     if (sortBy === col) setSortDir(d => (d === 'desc' ? 'asc' : 'desc'));
@@ -118,6 +136,25 @@ export default function Wh9005DrilldownPanel({
 
   return (
     <div className="bg-white rounded-xl p-5 border border-[#E6DDD1] space-y-4">
+      {/* Date-Range Inventory Selector */}
+      <div className="bg-[#FAF7F2] rounded-xl border border-[#E6DDD1] p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-bold text-[#3B281A]">{t('Xem tồn kho theo khoảng ngày:', 'Inventory Date Range:')}</span>
+          <DateRangePicker
+            fromDate={fromDate}
+            toDate={toDate}
+            onChange={(f, tDate) => { setFromDate(f); setToDate(tDate); }}
+          />
+        </div>
+        {rangeSummary && (
+          <div className="flex flex-wrap items-center gap-3 text-[11px]">
+            <span>{t('Đầu kỳ:', 'Opening:')} <b>{fmtNum(rangeSummary.open_qty)}</b></span>
+            <span className="text-emerald-700">+{t('Nhập:', 'In:')} <b>{fmtNum(rangeSummary.in_qty)}</b></span>
+            <span className="text-rose-700">-{t('Xuất:', 'Out:')} <b>{fmtNum(rangeSummary.out_qty)}</b></span>
+            <span>{t('Cuối kỳ:', 'Closing:')} <b>{fmtNum(rangeSummary.close_qty)}</b> ({fmtVnd(rangeSummary.close_cst)})</span>
+          </div>
+        )}
+      </div>
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex items-start gap-2.5">
           <div className="p-2 rounded-lg bg-[#F8F4EC] text-[#3B281A]">

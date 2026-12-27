@@ -496,11 +496,11 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
             onToast={onToast}
             onNavigate={onNavigate}
             syncTimeframe={sharedTf}
-            onTimeframeChange={(granularity, period) => {
-              setSharedTf(prev => (prev?.granularity === granularity && prev?.period === period ? prev : { granularity, period, nonce: prev?.nonce || 0 }));
+            onTimeframeChange={(granularity, period, fromDate, toDate) => {
+              setSharedTf(prev => (prev?.granularity === granularity && prev?.period === period && prev?.fromDate === fromDate && prev?.toDate === toDate ? prev : { granularity, period, fromDate, toDate, nonce: prev?.nonce || 0 }));
             }}
-            onJumpToMargin={(granularity, period) => {
-              setSharedTf({ granularity, period, nonce: Date.now() });
+            onJumpToMargin={(granularity, period, fromDate, toDate) => {
+              setSharedTf({ granularity, period, fromDate: fromDate || '', toDate: toDate || '', nonce: Date.now() });
               setSubTab('performance');
             }}
           />
@@ -517,11 +517,11 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
             initialView={perfInitialView}
             initialNonce={perfIntentNonce}
             syncTimeframe={sharedTf}
-            onTimeframeChange={(granularity, period) => {
-              setSharedTf(prev => (prev?.granularity === granularity && prev?.period === period ? prev : { granularity, period, nonce: prev?.nonce || 0 }));
+            onTimeframeChange={(granularity, period, fromDate, toDate) => {
+              setSharedTf(prev => (prev?.granularity === granularity && prev?.period === period && prev?.fromDate === fromDate && prev?.toDate === toDate ? prev : { granularity, period, fromDate, toDate, nonce: prev?.nonce || 0 }));
             }}
-            onJumpToOverview={(granularity, period) => {
-              setSharedTf({ granularity, period, nonce: Date.now() });
+            onJumpToOverview={(granularity, period, fromDate, toDate) => {
+              setSharedTf({ granularity, period, fromDate: fromDate || '', toDate: toDate || '', nonce: Date.now() });
               setSubTab('overview');
             }}
           />

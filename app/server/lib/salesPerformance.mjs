@@ -118,7 +118,12 @@ async function loadRawCommercialBase() {
 export async function computeSalesPerformance(params = {}) {
   const granularity = ['week', 'month', 'quarter', 'year'].includes(params.granularity) ? params.granularity : 'month';
   const groupBy = ['barcode', 'category', 'supplier', 'family', 'product_type'].includes(params.group_by) ? params.group_by : 'barcode';
-  const perfCacheKey = `sales:perf:res:${granularity}:${params.period || 'DEF'}:${params.compare || 'prev'}:${groupBy}:${params.category || 'ALL'}:${params.supplier || 'ALL'}:${params.family || 'ALL'}:${params.product_type || 'ALL'}`;
+  const rawFromIn = String(params.from_date || '').trim();
+  const rawToIn = String(params.to_date || '').trim();
+  const rawFrom = /^\d{4}-\d{2}-\d{2}$/.test(rawFromIn) ? rawFromIn : (/^\d{4}-\d{2}-\d{2}$/.test(rawToIn) ? rawToIn : '');
+  const rawTo = /^\d{4}-\d{2}-\d{2}$/.test(rawToIn) ? rawToIn : rawFrom;
+  const hasCustomRange = Boolean(rawFrom && rawTo && rawFrom <= rawTo);
+  const perfCacheKey = `sales:perf:res:${granularity}:${params.period || 'DEF'}:${params.compare || 'prev'}:${groupBy}:${params.category || 'ALL'}:${params.supplier || 'ALL'}:${params.family || 'ALL'}:${params.product_type || 'ALL'}:${hasCustomRange ? `${rawFrom}_${rawTo}` : 'NO_RANGE'}`;
   const cachedRes = getServerCache(perfCacheKey);
   if (cachedRes) return cachedRes;
   const categoryFilter = String(params.category || 'ALL').trim();
@@ -345,7 +350,127 @@ export async function computeSalesPerformance(params = {}) {
     addBreakdown(bdSupplier, meta.supplier_name, 'Khác', isPrev, qty, rev, cost);
   };
 
-  if (granularity === 'week') {
+  if (hasCustomRange) {
+    period = `${rawFrom} → ${rawTo}`;
+    const tFrom = Date.parse(`${rawFrom}T00:00:00Z`);
+    const tTo = Date.parse(`${rawTo}T00:00:00Z`);
+    const spanDays = Math.max(1, Math.round((tTo - tFrom) / 86400000) + 1);
+    const prevTo = new Date(tFrom - 86400000).toISOString().slice(0, 10);
+    const prevFrom = new Date(tFrom - spanDays * 86400000).toISOString().slice(0, 10);
+    compare = params.compare === 'none' ? '' : `${prevFrom} → ${prevTo}`;
+
+    const slipRows = await dbAll(
+      `SELECT sales_day, net_sales_excl_tax, items_json, items_summary FROM pos_slips WHERE sales_day >= ? AND sales_day <= ?`,
+      [compare ? prevFrom : rawFrom, rawTo]
+    );
+
+    // Build normalized product name -> barcode lookup so items_summary ("Name (xQty), ...") resolves cleanly
+    const normName = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const nameToBarcode = new Map();
+    for (const [bc, p] of prodMap.entries()) {
+      if (p.name_vn) nameToBarcode.set(normName(p.name_vn), bc);
+      if (p.name_en) nameToBarcode.set(normName(p.name_en), bc);
+    }
+    for (const [bc, fb] of erpFallbackMeta.entries()) {
+      if (fb.name && !nameToBarcode.has(normName(fb.name))) nameToBarcode.set(normName(fb.name), bc);
+    }
+
+    let usedSlips = false;
+    for (const sr of slipRows) {
+      const inCur = sr.sales_day >= rawFrom && sr.sales_day <= rawTo;
+      const inPrev = compare && sr.sales_day >= prevFrom && sr.sales_day <= prevTo;
+      if (!inCur && !inPrev) continue;
+
+      let items = [];
+      if (sr.items_json) {
+        try { items = JSON.parse(sr.items_json); } catch { items = []; }
+      }
+
+      if (Array.isArray(items) && items.length > 0) {
+        usedSlips = true;
+        for (const it of items) {
+          const bc = String(it.barcode || '').trim();
+          if (!bc || isServiceSku(bc)) continue;
+          const meta = getSkuMeta(bc);
+          if (!matchesFilters(meta)) continue;
+          const qty = Number(it.qty) || 0;
+          if (qty === 0) continue;
+          const rev = Number(it.net_excl) || Math.round((Number(it.net_incl || it.amount || 0)) / 1.08);
+          const cost = Math.round(qty * (meta.cost_price || 0));
+          const disc = Number(it.discount || 0);
+          const gk = getGroupKey(meta);
+          if (inCur) {
+            addRecord(curAgg, gk, meta, qty, rev, cost, disc);
+            addAllBreakdowns(meta, false, qty, rev, cost);
+            addTrend(sr.sales_day, qty, rev, cost);
+          }
+          if (inPrev) {
+            addRecord(prevAgg, gk, meta, qty, rev, cost, disc);
+            addAllBreakdowns(meta, true, qty, rev, cost);
+          }
+        }
+      } else if (sr.items_summary && String(sr.items_summary).trim()) {
+        // Parse "Product A (x2), Product B (x1)" and allocate slip net_sales_excl_tax proportionally by retail_price * qty
+        const parts = String(sr.items_summary).split(/,\s*(?=[^,]*?\(x-?\d+)/i);
+        const parsedLines = [];
+        for (const rawPart of parts) {
+          const m = rawPart.trim().match(/^(.+?)\s*\(x(-?\d+)\)\s*$/i);
+          if (!m) continue;
+          const pNameStr = m[1].trim();
+          const qty = Number(m[2]) || 0;
+          if (qty === 0) continue;
+          const bc = nameToBarcode.get(normName(pNameStr));
+          if (!bc || isServiceSku(bc)) continue;
+          const meta = getSkuMeta(bc);
+          const weight = Math.max(1, (meta.retail_price || meta.cost_price || 100000) * Math.abs(qty));
+          parsedLines.push({ meta, qty, weight });
+        }
+        if (parsedLines.length > 0) {
+          usedSlips = true;
+          const totalWeight = parsedLines.reduce((s, l) => s + l.weight, 0) || 1;
+          const slipNet = Number(sr.net_sales_excl_tax) || 0;
+          for (const ln of parsedLines) {
+            if (!matchesFilters(ln.meta)) continue;
+            const rev = Math.round(slipNet * (ln.weight / totalWeight));
+            const cost = Math.round(ln.qty * (ln.meta.cost_price || 0));
+            const gk = getGroupKey(ln.meta);
+            if (inCur) {
+              addRecord(curAgg, gk, ln.meta, ln.qty, rev, cost, 0);
+              addAllBreakdowns(ln.meta, false, ln.qty, rev, cost);
+              addTrend(sr.sales_day, ln.qty, rev, cost);
+            }
+            if (inPrev) {
+              addRecord(prevAgg, gk, ln.meta, ln.qty, rev, cost, 0);
+              addAllBreakdowns(ln.meta, true, ln.qty, rev, cost);
+            }
+          }
+        }
+      }
+    }
+
+    if (!usedSlips) {
+      for (const r of posWeekly) {
+        if (isServiceSku(r.barcode)) continue;
+        const ws = String(r.week_start || '');
+        if (!ws) continue;
+        const meta = getSkuMeta(r.barcode);
+        if (!matchesFilters(meta)) continue;
+        const qty = Number(r.qty) || 0;
+        const rev = Number(r.sales_amt) || 0;
+        const cost = Number(r.cogs) || 0;
+        const disc = Number(r.discount_amt) || 0;
+        const gk = getGroupKey(meta);
+        if (ws >= rawFrom && ws <= rawTo) {
+          addRecord(curAgg, gk, meta, qty, rev, cost, disc);
+          addAllBreakdowns(meta, false, qty, rev, cost);
+          addTrend(r.week_key, qty, rev, cost);
+        } else if (compare && ws >= prevFrom && ws <= prevTo) {
+          addRecord(prevAgg, gk, meta, qty, rev, cost, disc);
+          addAllBreakdowns(meta, true, qty, rev, cost);
+        }
+      }
+    }
+  } else if (granularity === 'week') {
     for (const r of posWeekly) {
       if (isServiceSku(r.barcode)) continue;
       const meta = getSkuMeta(r.barcode);
@@ -440,7 +565,11 @@ export async function computeSalesPerformance(params = {}) {
 
   // Track slow SKU count per category/supplier (in stock at 3001, 0 sales in current period)
   const soldBarcodesInPeriod = new Set();
-  if (granularity === 'week') {
+  if (hasCustomRange) {
+    for (const agg of curAgg.values()) {
+      for (const bc of agg.sku_set || []) soldBarcodesInPeriod.add(bc);
+    }
+  } else if (granularity === 'week') {
     for (const r of posWeekly) {
       if (r.week_key === period && Number(r.qty) > 0) soldBarcodesInPeriod.add(r.barcode);
     }

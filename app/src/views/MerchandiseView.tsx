@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import {
-  ArrowUpRight, BookOpen, Building2, Calendar, Factory, Layers, PackagePlus,
+  ArrowUpRight, Award, BookOpen, Building2, Calendar, Factory, Layers, PackagePlus,
   ShieldCheck, ShoppingBag, Sparkles, Store, Tag, Wallet, Warehouse,
 } from 'lucide-react';
 import { AuthUser, canDo, NavIntent, PrintDoc } from '../api';
@@ -15,6 +15,7 @@ const PurchaseOrdersPanel = lazy(() => import('../components/PurchaseOrdersPanel
 const PoDeliveryCalendarPanel = lazy(() => import('../components/PoDeliveryCalendarPanel'));
 const PoCatalogMasterPanel = lazy(() => import('../components/PoCatalogMasterPanel'));
 const SupplierDirectoryPanel = lazy(() => import('../components/SupplierDirectoryPanel'));
+const SupplierEvaluationPanel = lazy(() => import('../components/SupplierEvaluationPanel'));
 const SupplierOrderModal = lazy(() => import('../components/SupplierOrderModal'));
 const ApContractsPanel = lazy(() => import('../components/ApContractsPanel'));
 const ClearancePanel = lazy(() => import('../components/ClearancePanel'));
@@ -29,7 +30,7 @@ interface Props {
   onConsumeIntent?: () => void;
 }
 
-type TopMerchMode = 'portfolio' | 'hub' | 'po' | 'suppliers' | 'clearance' | 'npd';
+type TopMerchMode = 'portfolio' | 'hub' | 'po' | 'suppliers' | 'evaluation' | 'clearance' | 'npd';
 type PoInnerTab = 'list' | 'calendar' | 'ap' | 'trading_master' | 'factory_master' | 'planning';
 type SupplierInnerTab = 'directory' | 'contracts';
 
@@ -55,6 +56,7 @@ function resolveInitialState(navIntent?: NavIntent | null): {
   if (st === 'ap') return { mode: 'po', poTab: 'ap', supTab: 'directory' };
   if (st === 'contracts') return { mode: 'suppliers', poTab: 'list', supTab: 'contracts' };
   if (st === 'suppliers') return { mode: 'suppliers', poTab: 'list', supTab: 'directory' };
+  if (st === 'evaluation') return { mode: 'evaluation', poTab: 'list', supTab: 'directory' };
   return { mode: 'hub', poTab: 'list', supTab: 'directory' };
 }
 
@@ -87,6 +89,7 @@ export default function MerchandiseView({
   const [pendingOpenPoId, setPendingOpenPoId] = useState<number | null>(
     () => navIntent?.openPoId || null
   );
+  const [apSearchInit, setApSearchInit] = useState<string>('');
   const [pendingClearancePrefill, setPendingClearancePrefill] = useState<NavIntent['prefillClearance'] | null>(
     () => navIntent?.prefillClearance || null
   );
@@ -112,8 +115,14 @@ export default function MerchandiseView({
   const canSeeSuppliers =
     canDo(user, 'merchandise.suppliers', 'view') ||
     canDo(user, 'merchandise.ap', 'view');
+  const canSeeEvaluation =
+    canDo(user, 'merchandise.evaluation', 'view') ||
+    canDo(user, 'merchandise.suppliers', 'view') ||
+    canDo(user, 'merchandise', 'view');
 
-  // Inside Merchandise Hub: 2 crisp pillars (PO & Supplier Directory)
+  const [evalSupplierCode, setEvalSupplierCode] = useState<string | undefined>(undefined);
+
+  // Inside Merchandise Hub: 3 interconnected pillars (PO · Supplier Directory · Supplier Evaluation)
   const merchHubTiles = [
     ...(canSeePo ? [{
       id: 'po',
@@ -132,6 +141,15 @@ export default function MerchandiseView({
       descEn: 'Standardized Supplier Directory + Contracts, NDA & Product Legal Certifications (Pre-PO Gate)',
       icon: Building2,
       gradient: 'bg-gradient-to-br from-[#5B4636] to-[#3B281A]',
+    }] : []),
+    ...(canSeeEvaluation ? [{
+      id: 'evaluation',
+      labelVi: 'Đánh giá Nhà Cung Cấp (Scorecard)',
+      labelEn: 'Supplier Evaluation & Scorecard',
+      descVi: 'Xếp hạng 27 NCC (70% Định lượng + 30% Định tính), Heatmap SKU T1–T12, GMROI, Lead Time & Đối soát PO/Cloud 2025–2026',
+      descEn: '27-Supplier Scorecard (70/30), T1–T12 SKU Heatmap, GMROI, Lead Time & 2025–2026 PO/Cloud Ledger',
+      icon: Award,
+      gradient: 'bg-gradient-to-br from-[#234E36] to-[#163323]',
     }] : []),
   ];
 
@@ -182,13 +200,14 @@ export default function MerchandiseView({
         <SubModuleLauncher
           title={t('Merchandise — Quản trị Mua hàng & Nhà cung cấp', 'Merchandise — Purchasing & Suppliers')}
           subtitle={t(
-            'Chọn Đơn Đặt Hàng (PO · Lịch giao · Safety Stock · Supplier AP) hoặc Hồ sơ Nhà Cung Cấp (Danh bạ · Hợp đồng & Pháp lý SP).',
-            'Select Purchase Orders (PO · Delivery Calendar · Safety Stock · Supplier AP) or Supplier Directory (Directory · Contracts & Legal Certs).'
+            'Chọn Đơn Đặt Hàng (PO · Lịch giao · Safety Stock · Supplier AP), Hồ sơ Nhà Cung Cấp (Danh bạ · Hợp đồng & Pháp lý) hoặc Đánh giá Nhà Cung Cấp (Scorecard 70/30 · Heatmap T1–T12).',
+            'Select Purchase Orders, Supplier Directory (Contracts & Compliance), or Supplier Evaluation (70/30 Scorecard & T1–T12 Heatmap).'
           )}
           tiles={merchHubTiles}
           onSelect={(id) => {
             if (id === 'po') { setMode('po'); setPoTab('list'); }
             else if (id === 'suppliers') { setMode('suppliers'); setSupTab('directory'); }
+            else if (id === 'evaluation') { setEvalSupplierCode(undefined); setMode('evaluation'); }
           }}
         />
       </div>
@@ -217,6 +236,7 @@ export default function MerchandiseView({
           activeId="po"
           onSelectSibling={(id) => {
             if (id === 'suppliers') { setMode('suppliers'); setSupTab('directory'); }
+            else if (id === 'evaluation') { setEvalSupplierCode(undefined); setMode('evaluation'); }
           }}
           rightSlot={rightLinks}
         />
@@ -251,6 +271,10 @@ export default function MerchandiseView({
               onToast={onToast}
               onPrint={onPrint}
               onNavigate={onNavigate}
+              onOpenPaymentTracking={(poNo) => {
+                setApSearchInit(poNo);
+                setPoTab('ap');
+              }}
               prefillPo={pendingPoPrefill}
               openPoId={pendingOpenPoId}
               onConsumedPrefill={() => {
@@ -292,7 +316,7 @@ export default function MerchandiseView({
 
         {poTab === 'ap' && (
           <Suspense fallback={<div className="p-8 text-center text-xs text-[#6e5543] bg-white rounded-xl border border-[#E6DDD1]">{t('Đang tải Công nợ NCC (Supplier AP)...', 'Loading Supplier AP...')}</div>}>
-            <ApContractsPanel user={user} onToast={onToast} mode="ap" />
+            <ApContractsPanel user={user} onToast={onToast} mode="ap" initialSearch={apSearchInit} onPrint={onPrint} />
           </Suspense>
         )}
 
@@ -348,6 +372,7 @@ export default function MerchandiseView({
           activeId="suppliers"
           onSelectSibling={(id) => {
             if (id === 'po') { setMode('po'); setPoTab('list'); }
+            else if (id === 'evaluation') { setEvalSupplierCode(undefined); setMode('evaluation'); }
           }}
           rightSlot={rightLinks}
         />
@@ -396,6 +421,52 @@ export default function MerchandiseView({
             <ApContractsPanel user={user} onToast={onToast} mode="contracts" />
           </Suspense>
         )}
+      </div>
+    );
+  }
+
+  // ── 3B. Merchandise -> Supplier Evaluation & Scorecard (3-way linked) ────────
+  if (mode === 'evaluation') {
+    return (
+      <div className="space-y-4">
+        <SubModuleHeaderBar
+          moduleLabel={t('Product › Merchandise', 'Product › Merchandise')}
+          currentLabel={t('Đánh giá Nhà Cung Cấp (Scorecard)', 'Supplier Evaluation')}
+          onBack={() => setMode('hub')}
+          siblings={merchHubTiles.map(x => ({ id: x.id, label: lang === 'en' ? x.labelEn : x.labelVi }))}
+          activeId="evaluation"
+          onSelectSibling={(id) => {
+            if (id === 'po') { setMode('po'); setPoTab('list'); }
+            else if (id === 'suppliers') { setMode('suppliers'); setSupTab('directory'); }
+          }}
+          rightSlot={rightLinks}
+        />
+
+        <Suspense fallback={<div className="p-8 text-center text-xs text-[#6e5543] bg-white rounded-xl border border-[#E6DDD1]">{t('Đang tải phân hệ Đánh giá Nhà Cung Cấp...', 'Loading Supplier Evaluation...')}</div>}>
+          <SupplierEvaluationPanel
+            user={user}
+            onToast={onToast}
+            onNavigate={onNavigate}
+            initialSupplierCode={evalSupplierCode}
+            onCreatePo={prefill => {
+              setPendingPoPrefill(prefill);
+              setMode('po');
+              setPoTab('list');
+            }}
+            onOpenSupplierDirectory={() => {
+              setMode('suppliers');
+              setSupTab('directory');
+            }}
+            onOpenPaymentAp={() => {
+              setMode('po');
+              setPoTab('ap');
+            }}
+            onProposeClearance={prefill => {
+              setPendingClearancePrefill(prefill);
+              setMode('clearance');
+            }}
+          />
+        </Suspense>
       </div>
     );
   }

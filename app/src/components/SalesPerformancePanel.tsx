@@ -7,6 +7,7 @@ import {
 import { apiDownload, apiGet, AuthUser, canDo, fmtNum, fmtVnd, NavIntent } from '../api';
 import { useI18n } from '../i18n';
 import type { SharedSalesTimeframe } from './SalesCustomerOverviewPanel';
+import DateRangePicker from './DateRangePicker';
 
 const SalesPerformanceChart = lazy(() => import('./SalesPerformanceChart'));
 
@@ -26,8 +27,8 @@ interface Props {
   initialView?: SalesPerfViewMode;
   initialNonce?: number;
   syncTimeframe?: SharedSalesTimeframe | null;
-  onTimeframeChange?: (granularity: Granularity, overviewPeriod: string) => void;
-  onJumpToOverview?: (granularity: Granularity, overviewPeriod: string) => void;
+  onTimeframeChange?: (granularity: Granularity, overviewPeriod: string, fromDate?: string, toDate?: string) => void;
+  onJumpToOverview?: (granularity: Granularity, overviewPeriod: string, fromDate?: string, toDate?: string) => void;
 }
 
 const BCG_META: Record<string, { vi: string; en: string; cls: string }> = {
@@ -80,6 +81,8 @@ export default function SalesPerformancePanel({
       : (syncTimeframe?.period ? toPerfPeriod(syncTimeframe.granularity, syncTimeframe.period) : '')
   );
   const [compare, setCompare] = useState<string>('prev');
+  const [fromDate, setFromDate] = useState<string>(syncTimeframe?.fromDate || '');
+  const [toDate, setToDate] = useState<string>(syncTimeframe?.toDate || '');
   const [groupBy, setGroupBy] = useState<GroupBy>('barcode');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [supplierFilter, setSupplierFilter] = useState<string>('ALL');
@@ -137,6 +140,8 @@ export default function SalesPerformancePanel({
     if (!syncTimeframe?.nonce) return;
     setGranularity(syncTimeframe.granularity);
     setPeriod(toPerfPeriod(syncTimeframe.granularity, syncTimeframe.period));
+    setFromDate(syncTimeframe.fromDate || '');
+    setToDate(syncTimeframe.toDate || '');
   }, [syncTimeframe?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -151,7 +156,14 @@ export default function SalesPerformancePanel({
       family: familyFilter,
       product_type: productTypeFilter,
     });
-    if (period) qs.set('period', period);
+    const effFrom = fromDate || toDate;
+    const effTo = toDate || fromDate;
+    if (effFrom && effTo && effFrom <= effTo) {
+      qs.set('from_date', effFrom);
+      qs.set('to_date', effTo);
+    } else if (period) {
+      qs.set('period', period);
+    }
     apiGet(`/api/sales/performance?${qs.toString()}`, { cacheMs: 120000 })
       .then((res: any) => {
         if (!active) return;
@@ -167,7 +179,7 @@ export default function SalesPerformancePanel({
         if (active) setLoading(false);
       });
     return () => { active = false; };
-  }, [granularity, period, compare, groupBy, categoryFilter, supplierFilter, familyFilter, productTypeFilter]);
+  }, [granularity, period, compare, groupBy, categoryFilter, supplierFilter, familyFilter, productTypeFilter, fromDate, toDate]);
 
   const handleGranularityChange = (g: Granularity) => {
     setGranularity(g);
@@ -443,7 +455,7 @@ export default function SalesPerformancePanel({
           {onJumpToOverview && (
             <button
               type="button"
-              onClick={() => onJumpToOverview(data.slip_context.overview_granularity || granularity, data.slip_context.overview_period || '')}
+              onClick={() => onJumpToOverview(data.slip_context.overview_granularity || granularity, data.slip_context.overview_period || '', fromDate, toDate)}
               className="px-3 py-1.5 rounded-lg bg-[#224B85] text-white text-xs font-semibold inline-flex items-center gap-1 hover:bg-[#1a3a68] cursor-pointer shrink-0"
             >
               {t('Xem Khách hàng, Thanh toán & Slips kỳ này', 'View Customers, Payments & Slips')}
@@ -469,6 +481,12 @@ export default function SalesPerformancePanel({
               <option value="quarter">{t('Chu kỳ: Quý', 'Period: Quarter')}</option>
               <option value="year">{t('Chu kỳ: Năm', 'Period: Year')}</option>
             </select>
+
+            <DateRangePicker
+              fromDate={fromDate}
+              toDate={toDate}
+              onChange={(f, tDate) => { setFromDate(f); setToDate(tDate); }}
+            />
 
             {/* Period A */}
             <select
