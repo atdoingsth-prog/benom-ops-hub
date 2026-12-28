@@ -183,7 +183,7 @@ export default function AppLauncherHome({ items, userName, onSelect }: Props) {
 
       {/* Center Floating Dock */}
       <div className="flex-1 flex flex-col items-center justify-center px-4 sm:px-6 py-10 sm:py-14">
-        <div className="w-full max-w-[1040px] flex flex-col items-center">
+        <div className="w-full max-w-[1240px] flex flex-col items-center">
           {/* Calm Minimal Greeting */}
           <div
             className={`text-center mb-9 sm:mb-12 space-y-1.5 transition-opacity duration-200 ${
@@ -204,9 +204,9 @@ export default function AppLauncherHome({ items, userName, onSelect }: Props) {
             </p>
           </div>
 
-          {/* Floating Squircle Tiles — unified soft-tinted icon aesthetic */}
+          {/* Floating Squircle Tiles — balanced single-row desktop dock (7 modules) & centered wrap on tablet/mobile */}
           <div
-            className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 sm:gap-5 w-full justify-items-center"
+            className="flex flex-wrap items-stretch justify-center gap-3.5 sm:gap-4 w-full"
             onMouseLeave={() => {
               if (openRibbonId) scheduleClose(280);
             }}
@@ -226,7 +226,7 @@ export default function AppLauncherHome({ items, userName, onSelect }: Props) {
                     handleTileClick(item);
                   }}
                   title={lang === 'en' ? item.subtitleEn : item.subtitleVi}
-                  className={`group relative w-full max-w-[158px] aspect-square bg-[#FFFDF9] rounded-[26px] border flex flex-col items-center justify-center p-4 text-center transition-all duration-200 cursor-pointer focus:outline-none ${
+                  className={`group relative w-[144px] sm:w-[154px] aspect-square bg-[#FFFDF9] rounded-[26px] border flex flex-col items-center justify-center p-4 text-center transition-all duration-200 cursor-pointer focus:outline-none ${
                     isExpanded
                       ? 'border-[#3B281A] ring-4 ring-[#3B281A]/10 shadow-[0_18px_36px_-12px_rgba(59,40,26,0.24)] -translate-y-1.5 opacity-100'
                       : isDimmed

@@ -53,6 +53,11 @@ adminSystemRouter.get('/api/admin/system-status', requirePerm('system', 'export'
     ['supplier_po_ledger', 'Lịch sử PO NCC 2025–2026'],
     ['supplier_cloud_receipts', 'Phiếu nhập Cloud 3001/9005 (Đánh giá NCC)'],
     ['supplier_sku_baseline', 'Dữ liệu SKU Bán & Tồn NCC (T1–T12)'],
+    ['members', 'Khách hàng Thành viên (Membership)'],
+    ['member_slips', 'Hóa đơn Liên kết Thành viên'],
+    ['vouchers', 'Chương trình E-Voucher'],
+    ['member_vouchers', 'Ví Voucher đã cấp phát'],
+    ['member_care_logs', 'Chăm sóc Nội thất & Quà Tết'],
     ['stock_aging_snapshots', 'Aging Stock (Category)'],
     ['stock_aging_items', 'Aging Stock (Barcode)'],
     ['erp_purchase_receipts', 'Lịch sử Phiếu Nhập ERP (PO)'],
@@ -109,7 +114,7 @@ adminSystemRouter.get('/api/admin/backup', requirePerm('system', 'export'), wrap
     product_guides, pos_slips, delivery_tracking,
     erp_snapshots, shipping_tariffs, purchase_orders,
     purchase_order_items, payment_terms, po_payments, partner_contracts, clearance_proposals, npd_projects, qc_lot_inspections,
-    stock_aging_snapshots, stock_aging_items, erp_purchase_receipts, customer_insights, pos_weekly_sales, pos_receipts, layer1_monthly_sales, store_1001_stock, staff_sales_kpis, order_meta_overrides, sales_channels, sales_bonus_periods, sales_bonus_staff, sales_bonus_transparency, store_cycle_counts, store_cycle_count_items, payment_requests, opex_budgets, supplier_evaluations, supplier_po_ledger, supplier_cloud_receipts, supplier_sku_baseline, audit_logs,
+    stock_aging_snapshots, stock_aging_items, erp_purchase_receipts, customer_insights, pos_weekly_sales, pos_receipts, layer1_monthly_sales, store_1001_stock, staff_sales_kpis, order_meta_overrides, sales_channels, sales_bonus_periods, sales_bonus_staff, sales_bonus_transparency, store_cycle_counts, store_cycle_count_items, payment_requests, opex_budgets, supplier_evaluations, supplier_po_ledger, supplier_cloud_receipts, supplier_sku_baseline, members, member_slips, vouchers, member_vouchers, member_care_logs, audit_logs,
   ] = await Promise.all([
     dbAll('SELECT id, email, full_name, role, department, permissions_json, active, created_at FROM users ORDER BY id ASC'),
     dbAll('SELECT * FROM products ORDER BY barcode ASC'),
@@ -170,6 +175,11 @@ adminSystemRouter.get('/api/admin/backup', requirePerm('system', 'export'), wrap
     dbAll('SELECT * FROM supplier_po_ledger ORDER BY year DESC, order_date DESC, id DESC'),
     dbAll('SELECT * FROM supplier_cloud_receipts ORDER BY purchased_date DESC, id DESC'),
     dbAll('SELECT * FROM supplier_sku_baseline ORDER BY supplier_code ASC, barcode_n ASC'),
+    dbAll('SELECT * FROM members ORDER BY id ASC'),
+    dbAll('SELECT * FROM member_slips ORDER BY id ASC'),
+    dbAll('SELECT * FROM vouchers ORDER BY id ASC'),
+    dbAll('SELECT * FROM member_vouchers ORDER BY id ASC'),
+    dbAll('SELECT * FROM member_care_logs ORDER BY id ASC'),
     dbAll('SELECT * FROM audit_logs ORDER BY id DESC LIMIT 1000'),
   ]);
 
@@ -182,7 +192,7 @@ adminSystemRouter.get('/api/admin/backup', requirePerm('system', 'export'), wrap
     product_guides, pos_slips, delivery_tracking,
     erp_snapshots, shipping_tariffs, purchase_orders,
     purchase_order_items, payment_terms, po_payments, partner_contracts, clearance_proposals, npd_projects, qc_lot_inspections,
-    stock_aging_snapshots, stock_aging_items, erp_purchase_receipts, customer_insights, pos_weekly_sales, pos_receipts, layer1_monthly_sales, store_1001_stock, staff_sales_kpis, order_meta_overrides, sales_channels, sales_bonus_periods, sales_bonus_staff, sales_bonus_transparency, store_cycle_counts, store_cycle_count_items, payment_requests, opex_budgets, supplier_evaluations, supplier_po_ledger, supplier_cloud_receipts, supplier_sku_baseline, audit_logs,
+    stock_aging_snapshots, stock_aging_items, erp_purchase_receipts, customer_insights, pos_weekly_sales, pos_receipts, layer1_monthly_sales, store_1001_stock, staff_sales_kpis, order_meta_overrides, sales_channels, sales_bonus_periods, sales_bonus_staff, sales_bonus_transparency, store_cycle_counts, store_cycle_count_items, payment_requests, opex_budgets, supplier_evaluations, supplier_po_ledger, supplier_cloud_receipts, supplier_sku_baseline, members, member_slips, vouchers, member_vouchers, member_care_logs, audit_logs,
   };
   const rowCounts = Object.fromEntries(Object.entries(tables).map(([k, v]) => [k, v.length]));
   const totalRows = Object.values(rowCounts).reduce((a, b) => a + b, 0);

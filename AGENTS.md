@@ -3,16 +3,16 @@
 > Read this file FIRST to locate code, tables, and commands in 1 turn without scanning the whole workspace. Follow all engineering rules in `GEMINI.md`.
 
 ## 1. Tech Stack & Hosting ($0 Free Tier)
-- **Frontend:** React 19 + TypeScript + Vite 6 + Tailwind v4 (`app/src/`), App Launcher UX (no sidebar).
-- **Backend:** Express ESM (`app/server/index.mjs` mounts 12 domain routers + 7 sub-routers = 19 modular files in `app/server/routes/`).
-- **Database:** Local SQLite (`app/data/benom_ops.db`) / Turso Cloud libSQL (`50` tables: `49` business + `schema_meta`, schema `2026-12-24-v30`).
+- **Frontend:** React 19 + TypeScript + Vite 6 + Tailwind v4 (`app/src/`), **benom hub 3.0** Compact Warmth UX (Floating Center Dock + Hover Top Icon Ribbon + `Ctrl+K` Command Palette).
+- **Backend:** Express ESM (`app/server/index.mjs` mounts 13 domain routers + 8 sub-routers = 21 modular files in `app/server/routes/`).
+- **Database:** Local SQLite (`app/data/benom_ops.db`, WAL mode) / Turso Cloud libSQL (`60` tables: `59` business + `schema_meta`).
 - **Deploy:** Render Free (`512 MB` RAM) + GitHub auto-deploy on push to `main` + `cron-job.org` 10m keep-alive (`08:00–20:00` GMT+7).
 
 ## 2. Backend Domain Routers (`app/server/routes/`)
 | Router | Ownership | Key Tables |
 |---|---|---|
 | `authUsers.mjs` | Auth JWT, 6 roles + 33-submodule per-user RBAC | `users` |
-| `adminSystem.mjs` | Health, 49-table Backup (Gzip), System Status, Audit Logs | `audit_logs` + all 49 business tables |
+| `adminSystem.mjs` | Health, 59-table Backup (Gzip), System Status, Audit Logs | `audit_logs` + all 59 business tables |
 | `dashboard.mjs` | 6-Pillar Hub Summary, Store 3001/9005 alerts, Purchase Suggestions | `pos_receipts`, `erp_snapshots`, `orders`, `delivery_tracking` |
 | `sales.mjs` *(mounts `salesInsightRoutes.mjs`, `salesBonusRoutes.mjs`)* | Overview, Margin/BCG, Staff KPI (-VAT), 5W+1H Insight, Sales Bonus (`BEN-SAL-Bonus-v1.0`) | `pos_receipts`, `pos_slips`, `pos_weekly_sales`, `layer1_monthly_sales`, `customer_insights`, `staff_sales_kpis`, `sales_bonus_*` |
 | `dispatch.mjs` | Orders (OTIF + KTV 7D Load), All Transactions, KTV Field, BM-01/05 Handovers, Merge | `orders`, `order_items`, `handovers`, `order_meta_overrides`, `sales_channels` |
@@ -20,7 +20,8 @@
 | `warehouse.mjs` *(mounts `warehouseAgingRoutes.mjs`, `store1001Routes.mjs`, `cycleCountRoutes.mjs`)* | WH 9005 (Slips/Stock/MaxStack/Reconcile), Store 3001 (+ Cycle Count), Store 1001 Pop-up, Aging FIFO, ERP CSV, Spare Parts | `warehouse_slips`, `warehouse_slip_items`, `erp_snapshots`, `stock_aging_*`, `erp_purchase_receipts`, `store_1001_stock`, `store_cycle_counts*`, `spare_parts*` |
 | `allowance.mjs` | KTV Monthly Allowance, Mùng 02 Cut-off & Missing BM-01 Alerts, Lock/Unlock (`423`), Rate table | `orders`, `handovers`, `allowance_locks`, `staff` |
 | `opex.mjs` | Brand Admin & Payment Requests (4-step RACI #6), OPEX Budget vs Actual, Cross-Module Pull (PO/3PL/Bonus) | `payment_requests`, `opex_budgets` |
-| `merchandise.mjs` *(mounts `merchandiseApRoutes.mjs`, `merchandisePortfolioRoutes.mjs`)* | POs & Calendar, Suppliers, AP/Contracts/Payment Terms, Clearance (RACI #5), NPD (RACI #1), Portfolio Matrix | `purchase_orders*`, `partners`, `po_payments`, `payment_terms`, `partner_contracts`, `clearance_proposals`, `npd_projects` |
+| `merchandise.mjs` *(mounts `merchandiseApRoutes.mjs`, `merchandisePortfolioRoutes.mjs`, `supplierEvalRoutes.mjs`)* | POs & Calendar, Suppliers, Supplier Evaluation (70/30 & 12-8-10), AP/Contracts/Payment Terms, Clearance (RACI #5), NPD (RACI #1), Portfolio Matrix | `purchase_orders*`, `partners`, `po_payments`, `payment_terms`, `partner_contracts`, `clearance_proposals`, `npd_projects`, `supplier_*` |
+| `membership.mjs` | Membership CRM, 2027 Loyalty Tiers, E-Vouchers, Care Logs & POS Slip Sync | `members`, `member_slips`, `vouchers`, `member_vouchers`, `member_care_logs` |
 | `master.mjs` | Master Data 680+ SKUs, Naming Dict, HDLR/HDBQ Guides | `products`, `warehouses`, `product_guides` |
 | `warrantyQc.mjs` | BM-02 Warranty, BM-03, BM-04, QC Returns, QC Lot AQL/CAPA, Support Logs | `warranty_tickets`, `bm03_*`, `bm04_*`, `qc_factory_returns`, `qc_lot_inspections`, `support_logs` |
 

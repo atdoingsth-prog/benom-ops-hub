@@ -203,7 +203,7 @@ async function fetchPoWithItems(id) {
 }
 
 // Static /next-no, /lookup-sku and /calendar MUST stay before /:id (CS-005)
-merchandiseRouter.get('/api/purchase-orders/next-no', requirePerm('merchandise', 'view'), wrap(async (req, res) => {
+merchandiseRouter.get('/api/purchase-orders/next-no', requirePerm('merchandise.orders', 'view'), wrap(async (req, res) => {
   res.json({ po_no: await nextBnPoNo(req.query.date) });
 }));
 
@@ -496,7 +496,7 @@ merchandiseRouter.put('/api/purchase-orders/:id/schedule', requireAnyPerm(['merc
   res.json({ ok: true });
 }));
 
-merchandiseRouter.get('/api/purchase-orders', requirePerm('merchandise', 'view'), wrap(async (req, res) => {
+merchandiseRouter.get('/api/purchase-orders', requirePerm('merchandise.orders', 'view'), wrap(async (req, res) => {
   const status = String(req.query.status || '').trim();
   const category = String(req.query.po_category || '').trim();
   const sampleFilter = String(req.query.is_sample || '').trim();
@@ -591,7 +591,7 @@ merchandiseRouter.get('/api/purchase-orders', requirePerm('merchandise', 'view')
   res.json(setServerCache(cacheKey, payload, 45000));
 }));
 
-merchandiseRouter.get('/api/purchase-orders/:id', requirePerm('merchandise', 'view'), wrap(async (req, res) => {
+merchandiseRouter.get('/api/purchase-orders/:id', requirePerm('merchandise.orders', 'view'), wrap(async (req, res) => {
   const po = await fetchPoWithItems(Number(req.params.id));
   if (!po) return res.status(404).json({ error: 'Không tìm thấy Đơn Đặt Hàng (PO).' });
   res.json(po);

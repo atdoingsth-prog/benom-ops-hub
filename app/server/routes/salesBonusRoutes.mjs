@@ -179,13 +179,22 @@ salesBonusRouter.put('/api/sales/bonus/staff', requirePerm('sales.bonus', 'updat
     if (!(await assertBonusNotLocked(salesMonth, res))) return;
   }
 
-  const cur = await dbGet(
-    'SELECT * FROM sales_bonus_staff WHERE sales_month = ? AND emp_code = ?',
+  let cur = await dbGet(
+    'SELECT * FROM sales_bonus_staff WHERE sales_month = ? AND TRIM(emp_code) = ?',
     [salesMonth, empCode]
   );
   if (!cur) {
+    // Auto-sync roster once if period staff rows have not been initialized yet
+    await syncMissingStaffForMonth(salesMonth, actor);
+    cur = await dbGet(
+      'SELECT * FROM sales_bonus_staff WHERE sales_month = ? AND TRIM(emp_code) = ?',
+      [salesMonth, empCode]
+    );
+  }
+  if (!cur) {
     return res.status(404).json({ error: `Không tìm thấy nhân viên ${empCode} trong kỳ ${salesMonth}.` });
   }
+  const actualEmpCode = cur.emp_code;
 
   const nextSigned = 'emp_signed' in b ? (b.emp_signed ? 1 : 0) : Number(cur.emp_signed) || 0;
   const nextSignedAt = 'emp_signed' in b ? (b.emp_signed ? now : '') : (cur.emp_signed_at || '');
@@ -218,7 +227,7 @@ salesBonusRouter.put('/api/sales/bonus/staff', requirePerm('sales.bonus', 'updat
     actor,
     now,
     salesMonth,
-    empCode,
+    actualEmpCode,
   ]);
 
   clearServerCache();

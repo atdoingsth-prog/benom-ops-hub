@@ -182,7 +182,7 @@ export default function SalesBonusPanel({ user, onToast }: Props) {
   const handleAddStaff = async () => {
     if (!data?.month) return;
     if (!newStaff.emp_code.trim() || !newStaff.full_name.trim()) {
-      onToast(t('Vui lòng nhập Mã NV và Họ tên.', 'Please enter Employee Code and Name.'), 'err');
+      onToast(t('Vui lòng nhập Mã nhân viên và Họ tên.', 'Please enter Employee Code and Name.'), 'err');
       return;
     }
     setSaving(true);
@@ -497,26 +497,26 @@ export default function SalesBonusPanel({ user, onToast }: Props) {
         {/* Card 3: Criterion 1 Receipt Bonus (+VAT) */}
         <div className="bg-white rounded-xl border border-[#E6DDD1] p-3.5">
           <div className="text-[11px] font-semibold text-[#6e5543]">
-            {t('TC1: Thưởng Hóa đơn (+VAT)', 'C1: Receipt Bonus (+VAT)')}
+            {t('Tiêu chí 1: Thưởng Hóa đơn (+VAT)', 'Criteria 1: Receipt Bonus (+VAT)')}
           </div>
           <div className="text-xl font-bold text-[#224B85] mt-1 font-mono tabular-nums tracking-tight">
             {fmtVnd(summary.qualified_receipt_total_vnd)}
           </div>
           <div className="text-[10.5px] text-[#6e5543] mt-1 tabular-nums">
-            {summary.qualifying_receipts_count} {t('HĐ ≥5M', 'slips ≥5M')} • {t('Tạm tính:', 'Prov:')} {fmtVnd(summary.provisional_receipt_total_vnd)}
+            {summary.qualifying_receipts_count} {t('hóa đơn ≥ 5M', 'receipts ≥ 5M')} • {t('Tạm tính:', 'Provisional:')} {fmtVnd(summary.provisional_receipt_total_vnd)}
           </div>
         </div>
 
         {/* Card 4: Criterion 2 Team Pool (-VAT) */}
         <div className="bg-white rounded-xl border border-[#E6DDD1] p-3.5">
           <div className="text-[11px] font-semibold text-[#6e5543]">
-            {t('TC2: Quỹ Tập thể BENOM (-VAT)', 'C2: Team Pool BENOM (-VAT)')}
+            {t('Tiêu chí 2: Quỹ Tập thể BENOM (-VAT)', 'Criteria 2: BENOM Team Pool (-VAT)')}
           </div>
           <div className="text-xl font-bold text-[#234E36] mt-1 font-mono tabular-nums tracking-tight">
             {fmtVnd(gates.team_pool_vnd)}
           </div>
           <div className="text-[10.5px] text-[#6e5543] mt-1 tabular-nums">
-            {fmtVnd(summary.equal_team_share_vnd)} / NV × {summary.eligible_benom_count} {t('NV đủ ĐK', 'eligible')}
+            {fmtVnd(summary.equal_team_share_vnd)} / {t('nhân viên', 'staff')} × {summary.eligible_benom_count} {t('nhân viên đủ điều kiện', 'eligible staff')}
           </div>
         </div>
 
@@ -560,7 +560,7 @@ export default function SalesBonusPanel({ user, onToast }: Props) {
       {/* Sub-Tabs Navigation */}
       <div className="flex flex-wrap items-center gap-1.5 bg-white rounded-xl border border-[#E6DDD1] p-1.5">
         {([
-          { id: 'roster', labelVi: `Bảng Thưởng & ĐK Nhân Sự (Form 1 & 3)`, labelEn: `Bonus Roster & HR (Forms 1 & 3)`, icon: Users, badge: summary.total_staff_count },
+          { id: 'roster', labelVi: `Bảng Thưởng & Điều kiện Nhân sự (Form 1 & 3)`, labelEn: `Bonus Roster & HR Eligibility (Forms 1 & 3)`, icon: Users, badge: summary.total_staff_count },
           { id: 'receipts', labelVi: `Hóa Đơn Đạt Mốc ≥ 5M (+VAT)`, labelEn: `Qualifying Receipts ≥ 5M (+VAT)`, icon: Receipt, badge: summary.qualifying_receipts_count },
           { id: 'config', labelVi: `Cấu Hình Target, Quy Chế & Lưu Đồ`, labelEn: `Targets, Policy & SOP Flow`, icon: SlidersHorizontal },
           { id: 'acc', labelVi: `Đề Nghị Thanh Toán ACC & Form 5`, labelEn: `ACC Request & Form 5 Log`, icon: FileCheck2, badge: summary.transparency_count || undefined },
@@ -598,7 +598,7 @@ export default function SalesBonusPanel({ user, onToast }: Props) {
                 <input
                   value={rosterSearch}
                   onChange={(e) => setRosterSearch(e.target.value)}
-                  placeholder={t('Tìm mã NV, họ tên, chức vụ...', 'Search code, name, role...')}
+                  placeholder={t('Tìm mã nhân viên, họ tên, chức vụ...', 'Search employee code, name, role...')}
                   className="pl-8 pr-3 py-1.5 rounded-lg border border-[#D8CBB8] text-xs w-56 bg-white"
                 />
               </div>
@@ -608,8 +608,8 @@ export default function SalesBonusPanel({ user, onToast }: Props) {
                 className="px-2.5 py-1.5 rounded-lg border border-[#D8CBB8] text-xs bg-white font-medium text-[#3B281A]"
               >
                 <option value="ALL">{t('Tất cả nhóm', 'All Groups')} ({summary.total_staff_count})</option>
-                <option value="STORE">{t('Store Team (TC1+TC2)', 'Store Team (C1+C2)')} ({summary.store_team_count})</option>
-                <option value="BENOM_ALL">{t('BENOM Khác (TC2)', 'Other BENOM (C2)')}</option>
+                <option value="STORE">{t('Store Team (Tiêu chí 1 & 2)', 'Store Team (Criteria 1 & 2)')} ({summary.store_team_count})</option>
+                <option value="BENOM_ALL">{t('BENOM Khác (Tiêu chí 2)', 'Other BENOM (Criteria 2)')}</option>
                 <option value="EXCLUDED">{t('Loại trừ', 'Excluded')}</option>
               </select>
             </div>
@@ -621,7 +621,7 @@ export default function SalesBonusPanel({ user, onToast }: Props) {
                   disabled={saving}
                   className="px-2.5 py-1.5 rounded-lg border border-[#D8CBB8] bg-white hover:bg-[#F8F4EC] text-[#3B281A] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" /> {t('Đồng bộ DS Nhân sự', 'Sync Staff')}
+                  <RefreshCw className="w-3.5 h-3.5" /> {t('Đồng bộ Danh sách Nhân sự', 'Sync Staff Roster')}
                 </button>
                 <button
                   type="button"
@@ -640,13 +640,13 @@ export default function SalesBonusPanel({ user, onToast }: Props) {
                 <tr>
                   <th className="py-2.5 px-3 text-left font-semibold">{t('Nhân viên', 'Employee')}</th>
                   <th className="py-2.5 px-2 text-left font-semibold">{t('Nhóm áp dụng', 'Team Group')}</th>
-                  <th className="py-2.5 px-2 text-center font-semibold">{t('ĐK Nhân sự (Bước 5)', 'HR Checks (Step 5)')}</th>
-                  <th className="py-2.5 px-2 text-right font-semibold">{t('HĐ ≥5M', 'Slips ≥5M')}</th>
-                  <th className="py-2.5 px-2 text-right font-semibold">{t('TC1: Thưởng HĐ', 'C1: Receipt')}</th>
-                  <th className="py-2.5 px-2 text-right font-semibold">{t('TC2: Tập thể', 'C2: Team')}</th>
-                  <th className="py-2.5 px-2 text-right font-semibold">{t('ĐC / Form 5', 'Adj / F5')}</th>
+                  <th className="py-2.5 px-2 text-center font-semibold">{t('Điều kiện Nhân sự (Bước 5)', 'HR Eligibility (Step 5)')}</th>
+                  <th className="py-2.5 px-2 text-right font-semibold">{t('Hóa đơn ≥ 5M', 'Receipts ≥ 5M')}</th>
+                  <th className="py-2.5 px-2 text-right font-semibold">{t('Tiêu chí 1: Thưởng Hóa đơn', 'Criteria 1: Receipt Bonus')}</th>
+                  <th className="py-2.5 px-2 text-right font-semibold">{t('Tiêu chí 2: Thưởng Tập thể', 'Criteria 2: Team Pool')}</th>
+                  <th className="py-2.5 px-2 text-right font-semibold">{t('Điều chỉnh (Form 5)', 'Adjustment (Form 5)')}</th>
                   <th className="py-2.5 px-3 text-right font-semibold">{t('Tổng thực nhận', 'Final Bonus')}</th>
-                  <th className="py-2.5 px-3 text-center font-semibold">{t('Ký nhận (F3)', 'Sign-off (F3)')}</th>
+                  <th className="py-2.5 px-3 text-center font-semibold">{t('Ký nhận (Form 3)', 'Sign-off (Form 3)')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F0E8DC]">
@@ -684,8 +684,8 @@ export default function SalesBonusPanel({ user, onToast }: Props) {
                               : 'bg-gray-100 text-gray-500 border-gray-200'
                         } disabled:opacity-70`}
                       >
-                        <option value="STORE">Store Team (TC1+2)</option>
-                        <option value="BENOM_ALL">BENOM Khác (TC2)</option>
+                        <option value="STORE">{t('Store Team (Tiêu chí 1 & 2)', 'Store Team (Criteria 1 & 2)')}</option>
+                        <option value="BENOM_ALL">{t('BENOM Khác (Tiêu chí 2)', 'Other BENOM (Criteria 2)')}</option>
                         <option value="EXCLUDED">{t('Loại trừ', 'Excluded')}</option>
                       </select>
                     </td>
@@ -693,8 +693,8 @@ export default function SalesBonusPanel({ user, onToast }: Props) {
                       <div className="flex items-center justify-center gap-1 flex-wrap">
                         {([
                           ['is_official', 'Chính thức', 'Official'],
-                          ['no_discipline', 'Không KL', 'No Disc.'],
-                          ['still_working', 'Còn làm', 'Active'],
+                          ['no_discipline', 'Không kỷ luật', 'No Discipline'],
+                          ['still_working', 'Đang làm việc', 'Active'],
                         ] as const).map(([field, viLbl, enLbl]) => {
                           const on = Number(s[field]) === 1;
                           return (
@@ -723,7 +723,7 @@ export default function SalesBonusPanel({ user, onToast }: Props) {
                           className="font-mono font-bold text-[#224B85] hover:underline cursor-pointer"
                           title={t('Xem chi tiết các hóa đơn ≥5M', 'View qualifying receipts')}
                         >
-                          {s.qualifying_receipt_count} {t('HĐ', 'slips')}
+                          {s.qualifying_receipt_count} {t('hóa đơn', 'receipts')}
                         </button>
                       ) : (
                         <span className="text-[#b5a392]">—</span>
@@ -779,7 +779,7 @@ export default function SalesBonusPanel({ user, onToast }: Props) {
               <tfoot className="bg-[#F8F4EC] border-t-2 border-[#D8CBB8] font-bold text-[#3B281A]">
                 <tr>
                   <td colSpan={4} className="py-2.5 px-3">
-                    {t(`TỔNG KỲ ${data?.month} (${summary.eligible_benom_count}/${summary.total_staff_count} NV đủ ĐK)`, `TOTAL ${data?.month} (${summary.eligible_benom_count}/${summary.total_staff_count} eligible)`)}
+                    {t(`TỔNG KỲ ${data?.month} (${summary.eligible_benom_count}/${summary.total_staff_count} nhân viên đủ điều kiện)`, `TOTAL ${data?.month} (${summary.eligible_benom_count}/${summary.total_staff_count} eligible staff)`)}
                   </td>
                   <td className="py-2.5 px-2 text-right font-mono tabular-nums text-[#224B85]">{fmtNum(summary.qualified_receipt_total_vnd)}</td>
                   <td className="py-2.5 px-2 text-right font-mono tabular-nums text-[#234E36]">{fmtNum(summary.team_distributed_total_vnd)}</td>
@@ -849,7 +849,7 @@ export default function SalesBonusPanel({ user, onToast }: Props) {
                   <th className="py-2.5 px-2 text-left font-semibold">{t('NV ghi nhận thưởng', 'Attributed Staff')}</th>
                   <th className="py-2.5 px-2 text-right font-semibold">{t('Giá trị (+VAT)', 'Value (+VAT)')}</th>
                   <th className="py-2.5 px-2 text-center font-semibold">{t('Mốc đạt', 'Tier')}</th>
-                  <th className="py-2.5 px-2 text-right font-semibold">{t('Thưởng HĐ', 'Reward')}</th>
+                  <th className="py-2.5 px-2 text-right font-semibold">{t('Thưởng Hóa đơn', 'Receipt Bonus')}</th>
                   <th className="py-2.5 px-3 text-center font-semibold">{t('Xử lý', 'Action')}</th>
                 </tr>
               </thead>
@@ -909,7 +909,7 @@ export default function SalesBonusPanel({ user, onToast }: Props) {
                           onClick={() => openForm5ForReceipt(r)}
                           className="px-2 py-1 rounded-lg border border-[#D8CBB8] bg-white hover:bg-[#F8F4EC] text-[#3B281A] text-[10.5px] font-semibold cursor-pointer"
                         >
-                          {t('Minh bạch (F5)', 'Form 5')}
+                          {t('Minh bạch (Form 5)', 'Transparency (Form 5)')}
                         </button>
                       )}
                     </td>
@@ -1432,14 +1432,14 @@ export default function SalesBonusPanel({ user, onToast }: Props) {
             </div>
             <div className="grid grid-cols-2 gap-2.5 text-xs">
               <div>
-                <label className="block text-[11px] font-semibold text-[#6e5543] mb-1">{t('Mã NV *', 'Code *')}</label>
+                <label className="block text-[11px] font-semibold text-[#6e5543] mb-1">{t('Mã nhân viên *', 'Employee Code *')}</label>
                 <input value={newStaff.emp_code} onChange={(e) => setNewStaff({ ...newStaff, emp_code: e.target.value })} className="w-full px-3 py-1.5 rounded-lg border border-[#D8CBB8]" />
               </div>
               <div>
                 <label className="block text-[11px] font-semibold text-[#6e5543] mb-1">{t('Nhóm áp dụng', 'Team Group')}</label>
                 <select value={newStaff.team_group} onChange={(e) => setNewStaff({ ...newStaff, team_group: e.target.value })} className="w-full px-2 py-1.5 rounded-lg border border-[#D8CBB8] bg-white">
-                  <option value="STORE">Store Team (TC1+2)</option>
-                  <option value="BENOM_ALL">BENOM Khác (TC2)</option>
+                  <option value="STORE">{t('Store Team (Tiêu chí 1 & 2)', 'Store Team (Criteria 1 & 2)')}</option>
+                  <option value="BENOM_ALL">{t('BENOM Khác (Tiêu chí 2)', 'Other BENOM (Criteria 2)')}</option>
                   <option value="EXCLUDED">{t('Loại trừ', 'Excluded')}</option>
                 </select>
               </div>
@@ -1548,11 +1548,11 @@ export default function SalesBonusPanel({ user, onToast }: Props) {
             <div className="p-3.5 border-b border-[#E6DDD1] flex flex-wrap items-center justify-between gap-2 bg-[#FCF9F4]">
               <div className="flex flex-wrap items-center gap-1.5">
                 {([
-                  ['form1', 'F1: Bảng thưởng'],
-                  ['form2', 'F2: Đề nghị TT ACC'],
-                  ['form3', 'F3: Ký nhận NV'],
-                  ['form4', 'F4: Báo cáo tháng'],
-                  ['form5', 'F5: BB Minh bạch'],
+                  ['form1', t('Form 1: Bảng thưởng', 'Form 1: Bonus Sheet')],
+                  ['form2', t('Form 2: Đề nghị Thanh toán Kế toán', 'Form 2: Accounting Request')],
+                  ['form3', t('Form 3: Ký nhận Nhân viên', 'Form 3: Employee Sign-off')],
+                  ['form4', t('Form 4: Báo cáo tháng', 'Form 4: Monthly Report')],
+                  ['form5', t('Form 5: Biên bản Minh bạch', 'Form 5: Transparency Record')],
                 ] as Array<[FormId, string]>).map(([fid, lbl]) => (
                   <button
                     key={fid}

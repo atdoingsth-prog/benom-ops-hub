@@ -89,6 +89,7 @@ export const PERMISSION_GROUPS = [
   { id: 'dashboard', labelVi: 'Dashboard Tổng quan', labelEn: 'Executive Dashboard' },
   { id: 'sales', labelVi: 'Sales & Insight', labelEn: 'Sales & Insight' },
   { id: 'product', labelVi: 'Product (Đặt hàng PO · Master & HDLR)', labelEn: 'Product (Merchandise PO · Master & Guides)' },
+  { id: 'membership', labelVi: 'Membership (Khách hàng · Hạng 2027 · Voucher)', labelEn: 'Membership (CRM · 2027 Tiers · Vouchers)' },
   { id: 'marketing', labelVi: 'Branding & Marketing (RACI #2, #3, #4)', labelEn: 'Branding & Marketing (RACI #2, #3, #4)' },
   { id: 'ops', labelVi: 'Operations (3PL · Điều phối · Kho · Phụ cấp · OPEX)', labelEn: 'Operations (3PL · Dispatch · WH · Allowance · OPEX)' },
   { id: 'quality', labelVi: 'QC & Hậu mãi (BM-02/03/04)', labelEn: 'QC & After-Sales (BM-02/03/04)' },
@@ -452,6 +453,40 @@ export const MODULES = [
     noteVi: 'A = Brand Manager duyệt (A), BOD ký (FA) & ACC xác nhận chi',
   },
 
+  // Membership (CRM, 2027 Loyalty Tiers & E-Vouchers)
+  {
+    key: 'membership.dashboard',
+    group: 'membership',
+    parent: 'membership',
+    labelVi: 'Dashboard Khách hàng Thành viên',
+    labelEn: 'Executive Customer Dashboard',
+    actions: ['view', 'export'],
+  },
+  {
+    key: 'membership.customers',
+    group: 'membership',
+    parent: 'membership',
+    labelVi: 'Danh bạ & Chi tiết Khách hàng (CRM)',
+    labelEn: 'Customer Directory & Detail (CRM)',
+    actions: ['view', 'create', 'update', 'delete', 'export'],
+  },
+  {
+    key: 'membership.vouchers',
+    group: 'membership',
+    parent: 'membership',
+    labelVi: 'Quản lý Voucher & Cấp phát Ưu đãi',
+    labelEn: 'Voucher Management & Issuance',
+    actions: ['view', 'create', 'update', 'delete', 'approve'],
+  },
+  {
+    key: 'membership.policy',
+    group: 'membership',
+    parent: 'membership',
+    labelVi: 'Điều kiện Hạng & Thể lệ 2027',
+    labelEn: 'Tier Schema & 2027 Program Terms',
+    actions: ['view'],
+  },
+
   // System
   {
     key: 'system',
@@ -473,7 +508,7 @@ export const MODULES = [
 ];
 
 // Parent modules that automatically roll up from their granular child sub-modules
-export const PARENT_MODULE_KEYS = ['sales', 'orders', 'warehouse', 'allowance', 'merchandise', 'master', 'warranty', 'marketing'];
+export const PARENT_MODULE_KEYS = ['sales', 'orders', 'warehouse', 'allowance', 'merchandise', 'master', 'warranty', 'membership', 'marketing'];
 const CHILDREN_BY_PARENT = new Map();
 for (const p of PARENT_MODULE_KEYS) {
   CHILDREN_BY_PARENT.set(p, MODULES.filter(m => m.parent === p));
@@ -519,6 +554,7 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     'merchandise.evaluation': { view: true, update: true },
     master: { view: true, create: false, update: true, delete: false, export: false },
     warranty: { view: true, create: true, update: true, delete: false },
+    membership: { view: true, create: true, update: true, delete: false, export: true, approve: false },
     marketing: { view: true, create: true, update: true, delete: false, export: true, approve: false },
     opex: { view: true, create: true, update: true, delete: false, export: true, approve: false },
     system: { view: true, update: false, export: false },
@@ -534,6 +570,7 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     merchandise: { view: true, create: true, update: true, delete: false, export: true },
     master: { view: true, create: true, update: true, delete: true, export: true },
     warranty: { view: true, create: true, update: true, delete: false },
+    membership: { view: true, create: true, update: true, delete: false, export: true, approve: false },
     marketing: { view: true, create: true, update: true, delete: false, export: true, approve: false },
     opex: { view: true, create: true, update: true, delete: false, export: true, approve: false },
     system: { view: true, update: false, export: false },
@@ -562,6 +599,7 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     'warranty.qc': {},
     'warranty.qc_lot': {},
     'warranty.support': {},
+    membership: { view: true, create: true, update: true, delete: false, export: true, approve: false },
     marketing: { view: true, create: true, update: true, delete: false, export: true, approve: false },
     opex: { view: true, create: true, update: true, delete: false, export: true, approve: false },
     system: {},
@@ -596,6 +634,7 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     'warranty.qc': {},
     'warranty.qc_lot': {},
     'warranty.support': { view: true, create: true, update: true },
+    membership: {},
     marketing: {},
     opex: {},
     system: {},
@@ -611,6 +650,7 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     merchandise: { view: true },
     master: { view: true },
     warranty: { view: true },
+    membership: { view: true },
     marketing: { view: true },
     opex: { view: true },
     system: {},
@@ -760,7 +800,7 @@ export function hasPermission(user, module, action = 'view') {
 
 export function getVisibleModules(user) {
   if (!user) return [];
-  const topKeys = ['dashboard', 'sales', 'orders', 'quote', 'warehouse', 'delivery3pl', 'allowance', 'merchandise', 'master', 'warranty', 'marketing', 'opex'];
+  const topKeys = ['dashboard', 'sales', 'orders', 'quote', 'warehouse', 'delivery3pl', 'allowance', 'merchandise', 'master', 'warranty', 'membership', 'marketing', 'opex'];
   return topKeys.filter(k => hasPermission(user, k, 'view'));
 }
 

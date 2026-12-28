@@ -1,8 +1,9 @@
 import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
-  Award, BarChart3, BookOpen, Briefcase, Calculator, ChevronDown, ChevronRight, Database, Globe,
-  Handshake, History, Home, KeyRound, Layers, LayoutDashboard, LogOut, Megaphone, Package, Palette,
-  Search, ShieldCheck, ShoppingBag, Sparkles, Tag, Target, TrendingUp, Truck, Users, Wallet, Warehouse
+  AlertOctagon, Award, BarChart3, BookOpen, Briefcase, Calculator, ChevronDown, ChevronRight,
+  ClipboardCheck, ClipboardList, Clock, Crown, Database, Factory, Globe, Handshake, History, Home, KeyRound,
+  Layers, LayoutDashboard, LogOut, Megaphone, Package, Palette, Search, ShieldCheck, ShoppingBag,
+  Sparkles, Tag, Target, Ticket, TrendingUp, Truck, Users, Wallet, Warehouse
 } from 'lucide-react';
 import {
   apiGet,
@@ -31,6 +32,7 @@ const WarehouseErpView = lazy(() => import('./views/WarehouseErpView'));
 const WarrantyQcView = lazy(() => import('./views/WarrantyQcView'));
 const MasterDataView = lazy(() => import('./views/MasterDataView'));
 const SalesView = lazy(() => import('./views/SalesView'));
+const MembershipView = lazy(() => import('./views/MembershipView'));
 const BrandingMarketingView = lazy(() => import('./views/BrandingMarketingView'));
 const PaymentOpexView = lazy(() => import('./views/PaymentOpexView'));
 const ShippingQuotePanel = lazy(() => import('./components/ShippingQuotePanel'));
@@ -57,6 +59,7 @@ const MODULE_META: Record<string, { labelVi: string; labelEn: string; dept: stri
   sales: { labelVi: 'Sales & Insight', labelEn: 'Sales & Insight', dept: 'home', permKey: 'sales' },
   merchandise: { labelVi: 'Đặt hàng & NCC (PO)', labelEn: 'Merchandise & PO', dept: 'dept_product', permKey: 'merchandise' },
   master: { labelVi: 'Master & HDLR', labelEn: 'Master & Guides', dept: 'dept_product', permKey: 'master' },
+  membership: { labelVi: 'Membership', labelEn: 'Membership', dept: 'home', permKey: 'membership' },
   marketing: { labelVi: 'Branding & Marketing', labelEn: 'Branding & Marketing', dept: 'home', permKey: 'marketing' },
   orders: { labelVi: 'Điều phối', labelEn: 'Dispatch', dept: 'dept_ops', permKey: 'orders' },
   quote: { labelVi: 'Báo giá Ship & Lắp đặt', labelEn: 'Shipping & Install Quote', dept: 'dept_ops', permKey: 'quote' },
@@ -482,7 +485,62 @@ export default function App() {
       });
     }
 
-    // 4. Branding & Marketing (Roadmap 30 ngày)
+    // 4. Membership (CRM, 2027 Loyalty Tiers & E-Vouchers — right after Product, before Branding & Marketing)
+    if (canDo(user, 'membership', 'view')) {
+      const memChildren = [
+        {
+          id: 'membership:dashboard',
+          perm: 'membership.dashboard',
+          labelVi: 'Dashboard Khách hàng',
+          labelEn: 'Customer Dashboard',
+          icon: LayoutDashboard,
+          toneClass: 'bg-[#E8F1EC] text-[#234E36]',
+          onSelect: () => navigateTo('membership', { subTab: 'dashboard' }),
+        },
+        {
+          id: 'membership:customers',
+          perm: 'membership.customers',
+          labelVi: 'Danh bạ & Hồ sơ KH',
+          labelEn: 'Customer Directory',
+          icon: Users,
+          toneClass: 'bg-[#E8EFF8] text-[#224B85]',
+          onSelect: () => navigateTo('membership', { subTab: 'customers' }),
+        },
+        {
+          id: 'membership:vouchers',
+          perm: 'membership.vouchers',
+          labelVi: 'Quản lý E-Voucher',
+          labelEn: 'E-Voucher Management',
+          icon: Ticket,
+          toneClass: 'bg-[#F8ECE0] text-[#9E5619]',
+          onSelect: () => navigateTo('membership', { subTab: 'vouchers' }),
+        },
+        {
+          id: 'membership:policy',
+          perm: 'membership.policy',
+          labelVi: 'Hạng & Thể lệ 2027',
+          labelEn: '2027 Tiers & Terms',
+          icon: BookOpen,
+          toneClass: 'bg-[#F1EAF5] text-[#5D3573]',
+          onSelect: () => navigateTo('membership', { subTab: 'policy' }),
+        },
+      ]
+        .filter(item => canDo(user, item.perm, 'view'))
+        .map(({ perm: _perm, ...rest }) => rest);
+
+      boxes.push({
+        id: 'membership',
+        labelVi: 'Membership',
+        labelEn: 'Membership',
+        subtitleVi: 'Hạng 2027 (Bronze→Diamond) • Hồ sơ KH • E-Voucher • JCCH',
+        subtitleEn: '2027 Tiers (Bronze→Diamond) • CRM • E-Vouchers • JCCH',
+        icon: Crown,
+        toneClass: 'bg-[#F5EBD8] text-[#7A4B1E]',
+        children: memChildren.length > 0 ? memChildren : undefined,
+      });
+    }
+
+    // 5. Branding & Marketing (Roadmap 30 ngày)
     if (canDo(user, 'marketing', 'view')) {
       const mktChildren = [
         {
@@ -571,14 +629,74 @@ export default function App() {
 
     // 6. QC & Hậu mãi
     if (canDo(user, 'warranty', 'view')) {
+      const warrantyChildren = [
+        {
+          id: 'warranty:warranty',
+          perm: 'warranty.warranty',
+          labelVi: 'Bảo hành BM-02',
+          labelEn: 'Warranty BM-02',
+          icon: ShieldCheck,
+          toneClass: 'bg-[#E8F1EC] text-[#234E36]',
+          onSelect: () => navigateTo('warranty', { subTab: 'warranty' }),
+        },
+        {
+          id: 'warranty:bm03',
+          perm: 'warranty.bm03',
+          labelVi: 'Kiểm định BM-03',
+          labelEn: 'Inspection BM-03',
+          icon: ClipboardList,
+          toneClass: 'bg-[#E8EFF8] text-[#224B85]',
+          onSelect: () => navigateTo('warranty', { subTab: 'bm03' }),
+        },
+        {
+          id: 'warranty:bm04',
+          perm: 'warranty.bm04',
+          labelVi: 'Sự cố 3PL BM-04',
+          labelEn: '3PL Claims BM-04',
+          icon: AlertOctagon,
+          toneClass: 'bg-[#F8E7E6] text-[#9A2B26]',
+          onSelect: () => navigateTo('warranty', { subTab: 'bm04' }),
+        },
+        {
+          id: 'warranty:qc',
+          perm: 'warranty.qc',
+          labelVi: 'QC Trả xưởng NCC',
+          labelEn: 'Factory QC Returns',
+          icon: Factory,
+          toneClass: 'bg-[#F8ECE0] text-[#9E5619]',
+          onSelect: () => navigateTo('warranty', { subTab: 'qc' }),
+        },
+        {
+          id: 'warranty:qc_lot',
+          perm: 'warranty.qc_lot',
+          labelVi: 'QC Kiểm hàng Lô (AQL & CAPA)',
+          labelEn: 'QC Lot Inspection (AQL & CAPA)',
+          icon: ClipboardCheck,
+          toneClass: 'bg-[#E6F1EE] text-[#1D544A]',
+          onSelect: () => navigateTo('warranty', { subTab: 'qc_lot' }),
+        },
+        {
+          id: 'warranty:support',
+          perm: 'warranty.support',
+          labelVi: 'Giờ Support chéo',
+          labelEn: 'Cross-Team Support',
+          icon: Clock,
+          toneClass: 'bg-[#EFE8DF] text-[#3B281A]',
+          onSelect: () => navigateTo('warranty', { subTab: 'support' }),
+        },
+      ]
+        .filter(item => canDo(user, item.perm, 'view'))
+        .map(({ perm: _perm, ...rest }) => rest);
+
       boxes.push({
         id: 'warranty',
         labelVi: 'QC & Hậu mãi',
         labelEn: 'QC & Warranty',
-        subtitleVi: 'BM-02 • BM-03 • BM-04 • QC Xưởng & AQL',
-        subtitleEn: 'BM-02 • BM-03 • BM-04 • Factory QC & AQL',
+        subtitleVi: 'BM-02 • BM-03 • BM-04 • QC Xưởng & AQL • Support',
+        subtitleEn: 'BM-02 • BM-03 • BM-04 • Factory QC & AQL • Support',
         icon: ShieldCheck,
         toneClass: 'bg-[#F8E7E6] text-[#9A2B26]',
+        children: warrantyChildren.length > 0 ? warrantyChildren : undefined,
       });
     }
 
@@ -945,6 +1063,15 @@ export default function App() {
                   onToast={showToast}
                   onNavigate={navigateTo}
                   navIntent={tab === 'sales' ? navIntent : null}
+                  onConsumeIntent={() => setNavIntent(null)}
+                />
+              )}
+              {tab === 'membership' && canDo(user, 'membership', 'view') && (
+                <MembershipView
+                  user={user}
+                  onToast={showToast}
+                  onNavigate={navigateTo}
+                  navIntent={tab === 'membership' ? navIntent : null}
                   onConsumeIntent={() => setNavIntent(null)}
                 />
               )}
