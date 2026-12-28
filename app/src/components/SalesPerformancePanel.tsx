@@ -459,7 +459,8 @@ export default function SalesPerformancePanel({
             </span>
             {Number(data.slip_context.net_sales_excl) > 0 &&
               categoryFilter === 'ALL' && supplierFilter === 'ALL' && familyFilter === 'ALL' && productTypeFilter === 'ALL' &&
-              Math.abs((Number(data.slip_context.net_sales_excl) || 0) - (Number(data.kpis?.rev) || 0)) >= 100000 && (
+              bcgFilter === 'ALL' && !searchQ.trim() &&
+              Math.abs((Number(data.slip_context.net_sales_excl) || 0) - (Number(sliceSummary.total.rev) || 0)) >= 100000 && (
                 <span
                   className="text-[11px] px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 font-medium"
                   title={t(
@@ -469,7 +470,7 @@ export default function SalesPerformancePanel({
                 >
                   {t('Chênh lệch DV/Ship & kỳ nạp Cloud:', 'Services/Ship & Cloud cutoff gap:')}{' '}
                   <b className="font-mono">
-                    {fmtVnd((Number(data.slip_context.net_sales_excl) || 0) - (Number(data.kpis?.rev) || 0))}
+                    {fmtVnd((Number(data.slip_context.net_sales_excl) || 0) - (Number(sliceSummary.total.rev) || 0))}
                   </b>
                 </span>
               )}
@@ -860,8 +861,14 @@ export default function SalesPerformancePanel({
 
       {/* KPI Summary Strip (Net Sale exclude Tax) */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
-        <div className="bg-white rounded-xl border border-[#E6DDD1] p-3.5">
-          <div className="text-[11px] font-semibold text-[#6e5543]">{t('Net Sale (excl. Tax)', 'Net Sale (excl. Tax)')}</div>
+        <div
+          className="bg-white rounded-xl border border-[#E6DDD1] p-3.5"
+          title={t(
+            'Doanh thu thuần hàng hóa SKU từ báo cáo Cloud Inventory (loại phí vận chuyển, lắp đặt, bao bì để tính đúng COGS & Biên LN gộp %)',
+            'Merchandise SKU net revenue from Cloud Inventory (excludes delivery/install services & bags for accurate COGS & Gross Margin %)'
+          )}
+        >
+          <div className="text-[11px] font-semibold text-[#6e5543]">{t('Doanh thu Hàng hóa (-VAT)', 'Merchandise Net Sale (-VAT)')}</div>
           <div className="text-base sm:text-lg font-extrabold text-[#224B85] font-mono mt-1">{fmtVnd(sliceSummary.total.rev)}</div>
           <div className="flex items-center justify-between mt-1">
             <DeltaBadge val={sliceSummary.total.rev_delta_pct} />
