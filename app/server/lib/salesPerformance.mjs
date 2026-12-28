@@ -44,7 +44,7 @@ const SERVICE_BARCODES = new Set([
 
 async function loadRawCommercialBase() {
   return getOrComputeCache('sales:perf:raw_base', 15 * 60 * 1000, async () => {
-    const [products, erp3001, erp9005Latest, posWeekly] = await Promise.all([
+    const [products, erp3001, erp9005Latest, posWeekly, partnerRows] = await Promise.all([
     dbAll(`SELECT barcode, name_vn, name_en, category, product_family, product_type, supplier_code, supplier_name, retail_price, cost_price, item_type, min_stock_3001 FROM products`),
     dbAll(`SELECT target_month, barcode, product_name, supplier_code, sales_qty, sales_amt, cogs, close_qty, close_cst FROM erp_snapshots WHERE store_code = '3001'`),
     dbAll(`
@@ -53,7 +53,23 @@ async function loadRawCommercialBase() {
       WHERE store_code = '9005' AND target_month = (SELECT MAX(target_month) FROM erp_snapshots WHERE store_code = '9005')
     `),
     dbAll(`SELECT week_key, week_start, sales_month, barcode, qty, sales_amt, sales_incl, discount_amt, cogs FROM pos_weekly_sales WHERE store_code = '3001'`),
+    dbAll(`SELECT code, name FROM partners`),
   ]);
+
+  // Canonical supplier code -> name map sourced directly from Merchandise Supplier Directory (partners)
+  const partnerNameByCode = new Map([
+    ['100173', 'KOHNAN (Dụng cụ)'],
+    ['990001', 'BENOM NỘI BỘ (Bao bì / DV)'],
+    ['100523', 'LÝ GIA VIÊN (HARIO)'],
+    ['100820', 'LÝ GIA VIÊN (KINTO)'],
+    ['100900', 'INARA'],
+  ]);
+  for (const pt of partnerRows) {
+    const code = String(pt.code || '').trim();
+    const name = String(pt.name || '').trim();
+    if (!code || !name || partnerNameByCode.has(code)) continue;
+    partnerNameByCode.set(code, name);
+  }
 
   const prodMap = new Map();
   for (const p of products) prodMap.set(p.barcode, p);
@@ -98,6 +114,7 @@ async function loadRawCommercialBase() {
 
   const base = {
     prodMap,
+    partnerNameByCode,
     erpFallbackMeta,
     stock3001Map,
     stock9005Map,
@@ -133,7 +150,7 @@ export async function computeSalesPerformance(params = {}) {
 
   const base = await loadRawCommercialBase();
   const {
-    prodMap, erpFallbackMeta, stock3001Map, stock9005Map,
+    prodMap, partnerNameByCode, erpFallbackMeta, stock3001Map, stock9005Map,
     erp3001, posWeekly, allWeeks, weekStartMap, allMonths,
     defaultMonth, latestMonth3001, allQuarters, allYears,
   } = base;
@@ -218,8 +235,13 @@ export async function computeSalesPerformance(params = {}) {
   const getSkuMeta = (bc) => {
     const p = prodMap.get(bc);
     const fb = erpFallbackMeta.get(bc);
-    const supCode = p?.supplier_code || fb?.supplier || '';
-    const supName = p?.supplier_name || fb?.supplier || 'Khác';
+    const supCode = String(p?.supplier_code || fb?.supplier || '').trim();
+    const canonicalPartner = supCode ? partnerNameByCode.get(supCode) : '';
+    const rawProdSup = String(p?.supplier_name || '').trim();
+    const supName =
+      canonicalPartner ||
+      (rawProdSup && !/^\d{5,7}$/.test(rawProdSup) ? rawProdSup : '') ||
+      (supCode ? (partnerNameByCode.get(supCode) || supCode) : 'Khác');
     const resolvedPt = resolveBusinessModel(p?.product_type, supCode, supName);
     return {
       barcode: bc,

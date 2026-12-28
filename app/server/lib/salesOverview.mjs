@@ -1,7 +1,13 @@
 import { dbAll } from '../db.mjs';
 import { getServerCache, setServerCache } from './cache.mjs';
 import { batchQueryByIds } from './helpers.mjs';
-import { DEFAULT_VAT_RATE, loadLayer1Monthly3001, loadPosReceiptsLean } from './posCache.mjs';
+import {
+  calcNetSalesExcl,
+  DEFAULT_VAT_RATE,
+  loadLayer1Monthly3001,
+  loadPosReceiptsLean,
+  loadPosSlipNetExclMap,
+} from './posCache.mjs';
 
 const num = (v) => {
   const n = Number(v);
@@ -104,7 +110,7 @@ const HOUR_SLOTS = [
   { key: 'late', labelVi: 'Sau 21h', labelEn: 'Late (21h+)', min: 21, max: 23 },
 ];
 
-function summarizeSlice(rows) {
+function summarizeSlice(rows, slipExclMap = null) {
   let salesSlips = 0;
   let merchSalesSlips = 0;
   let merchGrossSales = 0;
@@ -114,7 +120,9 @@ function summarizeSlice(rows) {
   let netItems = 0;
   let salesItems = 0;
   let netSalesIncl = 0;
+  let netSalesExcl = 0;
   let grossSalesOnly = 0;
+  let grossSalesExcl = 0;
   let returnSalesIncl = 0;
   let deleteValueIncl = 0;
   let totalDiscOnTotal = 0;
@@ -127,11 +135,14 @@ function summarizeSlice(rows) {
     const val = num(r.net_sales_incl);
     const qty = num(r.items);
     if (ty === 'Sales') {
+      const valExcl = calcNetSalesExcl(r.slip_no, val, slipExclMap);
       salesSlips++;
       salesItems += qty;
       netItems += qty;
       grossSalesOnly += val;
+      grossSalesExcl += valExcl;
       netSalesIncl += val;
+      netSalesExcl += valExcl;
       if (val >= 50000) {
         merchSalesSlips++;
         merchGrossSales += val;
@@ -146,10 +157,12 @@ function summarizeSlice(rows) {
         }
       }
     } else if (ty === 'Return') {
+      const valExcl = calcNetSalesExcl(r.slip_no, val, slipExclMap);
       returnSlips++;
       netItems += qty; // usually negative in POS
       returnSalesIncl += Math.abs(val);
       netSalesIncl += val;
+      netSalesExcl += valExcl;
       for (const pk of PAYMENT_KEYS) {
         const pv = num(r[pk.key]);
         if (pv !== 0) payTotals[pk.key].amount += pv;
@@ -166,11 +179,13 @@ function summarizeSlice(rows) {
   const customerCount = salesSlips; // 1 Sales slip = 1 checkout customer transaction
   const activeDays = Math.max(1, activeDates.size);
   const aov = customerCount > 0 ? Math.round(grossSalesOnly / customerCount) : 0;
+  const aovExcl = customerCount > 0 ? Math.round(netSalesExcl / customerCount) : 0;
   const merchAov = merchSalesSlips > 0 ? Math.round(merchGrossSales / merchSalesSlips) : aov;
   const arpc = customerCount > 0 ? Math.round(netSalesIncl / customerCount) : 0;
   const upt = customerCount > 0 ? Number((salesItems / customerCount).toFixed(2)) : 0;
   const avgOrdersPerDay = Number((customerCount / activeDays).toFixed(1));
   const avgRevPerDay = Math.round(netSalesIncl / activeDays);
+  const avgRevPerDayExcl = Math.round(netSalesExcl / activeDays);
   const returnRateSlip = customerCount > 0 ? pct(returnSlips, customerCount, 2) : 0;
   const returnRateVal = grossSalesOnly > 0 ? pct(returnSalesIncl, grossSalesOnly, 2) : 0;
   const deleteRateSlip = totalSlipsAll > 0 ? pct(deleteSlips, salesSlips + deleteSlips, 2) : 0;
@@ -187,17 +202,21 @@ function summarizeSlice(rows) {
     sales_items: Math.round(salesItems),
     net_items: Math.round(netItems),
     gross_sales_incl: Math.round(grossSalesOnly),
+    gross_sales_excl: Math.round(grossSalesExcl),
     net_sales_incl: Math.round(netSalesIncl),
+    net_sales_excl: Math.round(netSalesExcl),
     return_sales_incl: Math.round(returnSalesIncl),
     delete_value_incl: Math.round(deleteValueIncl),
     total_disc_on_total: Math.round(totalDiscOnTotal),
     aov,
+    aov_excl: aovExcl,
     merch_aov: merchAov,
     merch_slips: merchSalesSlips,
     arpc,
     upt,
     avg_orders_per_day: avgOrdersPerDay,
     avg_rev_per_day: avgRevPerDay,
+    avg_rev_per_day_excl: avgRevPerDayExcl,
     return_rate_slip_pct: returnRateSlip,
     return_rate_val_pct: returnRateVal,
     delete_rate_slip_pct: deleteRateSlip,
@@ -233,11 +252,12 @@ export async function computeSalesOverview(params = {}) {
   const cached = getServerCache(cacheKey);
   if (cached) return cached;
 
-  const [rawReceipts, allLayer1] = await Promise.all([
+  const [rawReceipts, allLayer1, slipExclMap] = await Promise.all([
     loadPosReceiptsLean(),
     storeFilter === '1001'
       ? Promise.resolve([])
       : loadLayer1Monthly3001(),
+    loadPosSlipNetExclMap(),
   ]);
   const allReceipts = storeFilter === 'ALL'
     ? rawReceipts
@@ -306,8 +326,8 @@ export async function computeSalesOverview(params = {}) {
     curRows = periodMap.get(activePeriod) || [];
     prevRows = comparePeriod ? (periodMap.get(comparePeriod) || []) : [];
   }
-  const curSum = summarizeSlice(curRows);
-  const prevSum = comparePeriod ? summarizeSlice(prevRows) : null;
+  const curSum = summarizeSlice(curRows, slipExclMap);
+  const prevSum = comparePeriod ? summarizeSlice(prevRows, slipExclMap) : null;
 
   // Build KPI comparison object
   const kpis = {
@@ -318,7 +338,9 @@ export async function computeSalesOverview(params = {}) {
           sales_slips: prevSum.sales_slips,
           net_items: prevSum.net_items,
           net_sales_incl: prevSum.net_sales_incl,
+          net_sales_excl: prevSum.net_sales_excl,
           aov: prevSum.aov,
+          aov_excl: prevSum.aov_excl,
           arpc: prevSum.arpc,
           upt: prevSum.upt,
           return_rate_val_pct: prevSum.return_rate_val_pct,
@@ -331,7 +353,8 @@ export async function computeSalesOverview(params = {}) {
           sales_slips_pct: deltaPct(curSum.sales_slips, prevSum.sales_slips),
           net_items_pct: deltaPct(curSum.net_items, prevSum.net_items),
           net_sales_incl_pct: deltaPct(curSum.net_sales_incl, prevSum.net_sales_incl),
-          aov_pct: deltaPct(curSum.aov, prevSum.aov),
+          net_sales_excl_pct: deltaPct(curSum.net_sales_excl, prevSum.net_sales_excl),
+          aov_pct: deltaPct(curSum.aov_excl, prevSum.aov_excl),
           arpc_pct: deltaPct(curSum.arpc, prevSum.arpc),
           upt_pct: deltaPct(curSum.upt, prevSum.upt),
           return_rate_pp: Number((curSum.return_rate_val_pct - prevSum.return_rate_val_pct).toFixed(2)),
@@ -581,15 +604,15 @@ export async function computeSalesOverview(params = {}) {
   // Trend series across periods (latest 18 for week, all for month/quarter/year)
   const trendKeys = granularity === 'week' ? availablePeriods.slice(-16) : availablePeriods;
   const trend = trendKeys.map(pk => {
-    const s = summarizeSlice(periodMap.get(pk) || []);
+    const s = summarizeSlice(periodMap.get(pk) || [], slipExclMap);
     return {
       period: pk,
       customers: s.customers,
       net_sales_incl: s.net_sales_incl,
-      net_sales_excl: exclTax(s.net_sales_incl),
+      net_sales_excl: s.net_sales_excl,
       net_items: s.net_items,
       aov: s.aov,
-      aov_excl: exclTax(s.aov),
+      aov_excl: s.aov_excl,
       upt: s.upt,
       delete_rate_slip_pct: s.delete_rate_slip_pct,
       delete_slips: s.delete_slips,
@@ -618,13 +641,13 @@ export async function computeSalesOverview(params = {}) {
   }
   const allMonths = [...new Set([...rcptByMonth.keys(), ...l1ByMonth.keys()])].sort();
   const monthly_reconciliation = allMonths.map((m, idx) => {
-    const ps = summarizeSlice(rcptByMonth.get(m) || []);
+    const ps = summarizeSlice(rcptByMonth.get(m) || [], slipExclMap);
     const l1 = l1ByMonth.get(m) || { cust: 0, qty: 0, excl: 0, incl: 0 };
-    const posExcl = exclTax(ps.net_sales_incl);
-    const posAovExcl = exclTax(ps.aov);
-    const prevPs = idx > 0 ? summarizeSlice(rcptByMonth.get(allMonths[idx - 1]) || []) : null;
-    const prevExcl = prevPs ? exclTax(prevPs.net_sales_incl) : 0;
-    const prevAovExcl = prevPs ? exclTax(prevPs.aov) : 0;
+    const posExcl = ps.net_sales_excl;
+    const posAovExcl = ps.aov_excl;
+    const prevPs = idx > 0 ? summarizeSlice(rcptByMonth.get(allMonths[idx - 1]) || [], slipExclMap) : null;
+    const prevExcl = prevPs ? prevPs.net_sales_excl : 0;
+    const prevAovExcl = prevPs ? prevPs.aov_excl : 0;
     return {
       month: m,
       pos_slips: ps.customers,
@@ -887,7 +910,10 @@ export async function getSlipContextForPerformance(granularity, periodKey, perio
   if (cached) return cached;
 
   let rows = [];
-  const allLean = await loadPosReceiptsLean();
+  const [allLean, slipExclMap] = await Promise.all([
+    loadPosReceiptsLean(),
+    loadPosSlipNetExclMap(),
+  ]);
   if (granularity === 'week') {
     rows = allLean.filter(r => isoToWeekKey(r.sales_date) === periodKey);
   } else if (periodMonths.length) {
@@ -899,7 +925,7 @@ export async function getSlipContextForPerformance(granularity, periodKey, perio
   }
 
   if (!rows.length) return null;
-  const s = summarizeSlice(rows);
+  const s = summarizeSlice(rows, slipExclMap);
   const cashlessAmt = s.payment_total - s.payTotals.cash.amount;
   const topPay = [...PAYMENT_KEYS].sort((a, b) => s.payTotals[b.key].amount - s.payTotals[a.key].amount)[0];
 
@@ -921,7 +947,10 @@ export async function getSlipContextForPerformance(granularity, periodKey, perio
     delete_slips: s.delete_slips,
     net_items: s.net_items,
     net_sales_incl: s.net_sales_incl,
-    aov: s.aov,
+    net_sales_excl: s.net_sales_excl,
+    aov: s.aov_excl,
+    aov_excl: s.aov_excl,
+    aov_incl: s.aov,
     upt: s.upt,
     cashless_pct: pct(cashlessAmt, s.payment_total, 1),
     top_payment_key: topPay?.key || 'credit',

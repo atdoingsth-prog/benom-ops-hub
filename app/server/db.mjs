@@ -1212,6 +1212,21 @@ const SCHEMA_STATEMENTS = [
     q_comm REAL DEFAULT 4,
     q_moq_price REAL DEFAULT 4,
     q_return_policy REAL DEFAULT 4,
+    prod_price_moq REAL DEFAULT 4,
+    prod_policy_legal REAL DEFAULT 4,
+    prod_notes TEXT DEFAULT '',
+    prod_rated_by TEXT DEFAULT '',
+    prod_rated_at TEXT DEFAULT '',
+    ops_quality_pack REAL DEFAULT 4,
+    ops_delivery_qc REAL DEFAULT 4,
+    ops_notes TEXT DEFAULT '',
+    ops_rated_by TEXT DEFAULT '',
+    ops_rated_at TEXT DEFAULT '',
+    sales_cust_sat REAL DEFAULT 4,
+    sales_support_display REAL DEFAULT 4,
+    sales_notes TEXT DEFAULT '',
+    sales_rated_by TEXT DEFAULT '',
+    sales_rated_at TEXT DEFAULT '',
     qualitative_score REAL DEFAULT 24,
     notes TEXT DEFAULT '',
     evaluated_by TEXT DEFAULT '',
@@ -1308,7 +1323,7 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_ssb_sup ON supplier_sku_baseline(supplier_code, supplier_group)`,
 ];
 
-const SCHEMA_VERSION = '2026-12-27-v35';
+const SCHEMA_VERSION = '2026-12-28-v36';
 
 // Shared Unicode-safe predicate for upholstered sofa line (Sofa + Ghế Bành) — max 2 stacking layers
 export function isSofaProduct(name) {
@@ -1393,6 +1408,21 @@ export async function initDb() {
     `ALTER TABLE po_payments ADD COLUMN submit_portal_date TEXT DEFAULT ''`,
     `ALTER TABLE po_payments ADD COLUMN pr_no TEXT DEFAULT ''`,
     `ALTER TABLE po_payments ADD COLUMN pr_creation_date TEXT DEFAULT ''`,
+    `ALTER TABLE supplier_evaluations ADD COLUMN prod_price_moq REAL DEFAULT 4`,
+    `ALTER TABLE supplier_evaluations ADD COLUMN prod_policy_legal REAL DEFAULT 4`,
+    `ALTER TABLE supplier_evaluations ADD COLUMN prod_notes TEXT DEFAULT ''`,
+    `ALTER TABLE supplier_evaluations ADD COLUMN prod_rated_by TEXT DEFAULT ''`,
+    `ALTER TABLE supplier_evaluations ADD COLUMN prod_rated_at TEXT DEFAULT ''`,
+    `ALTER TABLE supplier_evaluations ADD COLUMN ops_quality_pack REAL DEFAULT 4`,
+    `ALTER TABLE supplier_evaluations ADD COLUMN ops_delivery_qc REAL DEFAULT 4`,
+    `ALTER TABLE supplier_evaluations ADD COLUMN ops_notes TEXT DEFAULT ''`,
+    `ALTER TABLE supplier_evaluations ADD COLUMN ops_rated_by TEXT DEFAULT ''`,
+    `ALTER TABLE supplier_evaluations ADD COLUMN ops_rated_at TEXT DEFAULT ''`,
+    `ALTER TABLE supplier_evaluations ADD COLUMN sales_cust_sat REAL DEFAULT 4`,
+    `ALTER TABLE supplier_evaluations ADD COLUMN sales_support_display REAL DEFAULT 4`,
+    `ALTER TABLE supplier_evaluations ADD COLUMN sales_notes TEXT DEFAULT ''`,
+    `ALTER TABLE supplier_evaluations ADD COLUMN sales_rated_by TEXT DEFAULT ''`,
+    `ALTER TABLE supplier_evaluations ADD COLUMN sales_rated_at TEXT DEFAULT ''`,
     `ALTER TABLE partners ADD COLUMN main_bank TEXT DEFAULT ''`,
     `ALTER TABLE partners ADD COLUMN ipo_info TEXT DEFAULT ''`,
     `ALTER TABLE partners ADD COLUMN sales_postal_code TEXT DEFAULT ''`,

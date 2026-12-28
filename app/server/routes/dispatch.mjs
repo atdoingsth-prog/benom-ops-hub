@@ -435,9 +435,7 @@ dispatchRouter.get('/api/orders/all-transactions', requireAnyPerm(['orders', 'vi
     const rawOverride = String(meta?.order_type_override || '').trim().toUpperCase();
     const orderTypeOverride = rawOverride === 'DELIVERY' || rawOverride === 'NON_DELIVERY' ? rawOverride : '';
     const isDelivery = orderTypeOverride === 'DELIVERY' ? true : orderTypeOverride === 'NON_DELIVERY' ? false : autoIsDelivery;
-    const netExcl = dt && Number(dt.net_sales_excl_tax) > 0
-      ? Math.round(Number(dt.net_sales_excl_tax))
-      : calcNetSalesExcl(slipNo, r.net_sales_incl, slipExclMap);
+    const netExcl = calcNetSalesExcl(slipNo, r.net_sales_incl, slipExclMap);
     const channel = meta?.channel || 'Offline';
     const onlinePlatform = channel === 'Online' ? (meta?.online_platform || '') : '';
     const salesCareStaff = meta?.sales_care_staff || r.sales_staff || '';

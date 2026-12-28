@@ -257,7 +257,7 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
     setSkuSearch(val);
     if (val.trim().length < 2) { setSkuResults([]); return; }
     try {
-      const res = await apiGet<any[]>(`/api/master/products?q=${encodeURIComponent(val.trim())}&type=PRODUCT&limit=10`);
+      const res = await apiGet<any[]>(`/api/purchase-orders/lookup-sku?q=${encodeURIComponent(val.trim())}&limit=10`);
       setSkuResults(res);
     } catch { /* ignore */ }
   };
@@ -289,8 +289,8 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
     const bc = barcodeVal.trim();
     if (bc.length < 6) return;
     try {
-      const res = await apiGet<any[]>(`/api/master/products?q=${encodeURIComponent(bc)}&type=PRODUCT&limit=5`);
-      const exact = res.find(p => String(p.barcode || '').trim() === bc);
+      const res = await apiGet<any[]>(`/api/purchase-orders/lookup-sku?q=${encodeURIComponent(bc)}&limit=5`);
+      const exact = res.find(p => String(p.barcode || '').trim() === bc) || res[0];
       if (exact) {
         updateLine(idx, {
           product_code: exact.sku || '',
@@ -824,7 +824,7 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
                               <input
                                 value={it.barcode}
                                 onChange={e => updateLine(idx, { barcode: e.target.value })}
-                                onBlur={e => { if (!it.product_name) lookupBarcodeInline(idx, e.target.value); }}
+                                onBlur={e => { if (!it.product_name || !Number(it.unit_price)) lookupBarcodeInline(idx, e.target.value); }}
                                 placeholder="Barcode"
                                 className="w-28 px-1.5 py-1 rounded border border-[#D6BCA5] font-mono text-[11px]"
                               />
@@ -953,15 +953,42 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
                     </label>
                   </div>
 
-                  {activeTerm && (
-                    <div className="rounded-lg bg-blue-50/70 border border-blue-200 p-2.5 text-[11px] text-[#1E3A5F] space-y-1">
-                      <div className="font-bold">
-                        {t('Điều khoản thanh toán theo HĐ:', 'Contract Payment Schedule:')} <span className="font-mono">{activeTerm.code}</span>
+                  {activeTerm && (() => {
+                    const supDefaultTerm = partners.find(p => String(p.code || '') === String(form.supplier_code || ''))?.payment_term_code || '';
+                    const isOverridden = Boolean(supDefaultTerm && supDefaultTerm !== activeTerm.code);
+                    const isTwoTimes = activeTerm.payment_type === '2 TIMES' && Number(activeTerm.p2_pct) > 0;
+                    return (
+                      <div className={`rounded-lg border p-2.5 text-[11px] space-y-1.5 ${isOverridden ? 'bg-amber-50/80 border-amber-300 text-amber-950' : 'bg-blue-50/70 border-blue-200 text-[#1E3A5F]'}`}>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="font-bold">
+                            {isOverridden
+                              ? t(`Điều khoản áp dụng riêng cho PO này: ${activeTerm.code} (HĐ gốc NCC: ${supDefaultTerm})`, `PO-Specific Override: ${activeTerm.code} (Supplier Default: ${supDefaultTerm})`)
+                              : t(`Điều khoản thanh toán theo HĐ: ${activeTerm.code}`, `Contract Payment Schedule: ${activeTerm.code}`)}
+                          </div>
+                          {isTwoTimes && (
+                            <button
+                              type="button"
+                              onClick={() => applyPaymentTerm('1 TIME')}
+                              className="px-2 py-0.5 rounded-md bg-[#3B281A] hover:bg-[#523926] text-white text-[10px] font-bold cursor-pointer"
+                            >
+                              {t('Đổi PO này → 100% sau giao', 'Override PO → 100% on Delivery')}
+                            </button>
+                          )}
+                          {isOverridden && (
+                            <button
+                              type="button"
+                              onClick={() => applyPaymentTerm(supDefaultTerm)}
+                              className="px-2 py-0.5 rounded-md bg-white border border-amber-400 text-amber-900 hover:bg-amber-100 text-[10px] font-bold cursor-pointer"
+                            >
+                              {t(`Khôi phục mặc định (${supDefaultTerm})`, `Reset to Default (${supDefaultTerm})`)}
+                            </button>
+                          )}
+                        </div>
+                        {activeTerm.p1_vn && <div>• <strong>{t('Đợt 1', 'Tranche 1')} ({activeTerm.p1_pct}%):</strong> {activeTerm.p1_vn}</div>}
+                        {activeTerm.p2_vn && <div>• <strong>{t('Đợt 2', 'Tranche 2')} ({activeTerm.p2_pct}%):</strong> {activeTerm.p2_vn}</div>}
                       </div>
-                      {activeTerm.p1_vn && <div>• <strong>Đợt 1 ({activeTerm.p1_pct}%):</strong> {activeTerm.p1_vn}</div>}
-                      {activeTerm.p2_vn && <div>• <strong>Đợt 2 ({activeTerm.p2_pct}%):</strong> {activeTerm.p2_vn}</div>}
-                    </div>
-                  )}
+                    );
+                  })()}
 
                   <label className="block">
                     <span className="text-[10px] font-semibold text-[#6e5543]">{t('Ghi chú trên PO', 'PO Notes')}</span>

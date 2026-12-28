@@ -100,38 +100,57 @@ export async function loadPosReceiptsLean() {
 }
 
 /**
- * Shared map of exact POS Net Sales (excl. Tax) by slip_no from pos_slips (15 min TTL).
- * Prioritizes exact POS tax-excluded amounts over hardcoded / 1.08 division (P1).
+ * Shared map of exact POS Net Sales (excl. Tax) & effective VAT ratio by slip_no from pos_slips (15 min TTL).
+ * Stores { excl, gross, ratio } so calcNetSalesExcl applies exact per-slip VAT mix (8%/10%/0%)
+ * while ALWAYS honoring slip-level subtotal discounts from pos_receipts.net_sales_incl.
  */
 export async function loadPosSlipNetExclMap() {
   return getOrComputeCache('raw:pos_slip_net_excl_map', RAW_TTL_MS, async () => {
     const rows = await dbAll(`
-      SELECT slip_no, net_sales_excl_tax
+      SELECT slip_no, net_sales_excl_tax, gross_sales_incl_tax
       FROM pos_slips
       WHERE net_sales_excl_tax IS NOT NULL AND net_sales_excl_tax != 0
     `);
     const map = new Map();
     for (const r of rows) {
       const k = String(r.slip_no || '').trim();
-      const v = Number(r.net_sales_excl_tax);
-      if (k && Number.isFinite(v) && v !== 0) map.set(k, Math.round(v));
+      const excl = Number(r.net_sales_excl_tax);
+      const gross = Number(r.gross_sales_incl_tax);
+      if (!k || !Number.isFinite(excl) || excl === 0) continue;
+      let ratio = null;
+      if (Number.isFinite(gross) && gross !== 0) {
+        const vatFactor = gross / excl;
+        // Valid Vietnam VAT range: 0% to 15% (covers 0%, 5%, 8%, 10% mixed baskets)
+        if (vatFactor >= 0.999 && vatFactor <= 1.151) {
+          ratio = excl / gross;
+        }
+      }
+      map.set(k, { excl: Math.round(excl), gross: Number.isFinite(gross) ? Math.round(gross) : 0, ratio });
     }
     return map;
   });
 }
 
 /**
- * Resolve exact tax-excluded sales for a slip:
- * 1) Exact pos_slips.net_sales_excl_tax (preserving negative sign on Return slips)
- * 2) Fallback: net_sales_incl / DEFAULT_VAT_RATE
+ * Single Source of Truth for exact tax-excluded sales per slip across ALL modules
+ * (Dashboard, Sales Overview, Reconciliation, Staff Performance, Sales Bonus, All Transactions):
+ * 1) If pos_slips has a valid effective VAT ratio (excl / gross), multiply pos_receipts.net_sales_incl * ratio.
+ *    - Zero subtotal discount -> equals exact pos_slips.net_sales_excl_tax (preserving 8%/10%/0% VAT mix).
+ *    - With subtotal/promo discount -> applies full discount AND preserves exact slip VAT mix.
+ *    - Return slips (incl < 0) -> naturally preserves negative sign.
+ * 2) Fallback when slip is missing from pos_slips or lacks valid gross: net_sales_incl / DEFAULT_VAT_RATE.
  */
 export function calcNetSalesExcl(slipNo, netSalesIncl, slipExclMap, vatRate = DEFAULT_VAT_RATE) {
   const incl = Number(netSalesIncl) || 0;
+  if (incl === 0) return 0;
   const k = String(slipNo || '').trim();
-  const exact = k && slipExclMap ? slipExclMap.get(k) : undefined;
-  if (exact !== undefined && exact !== 0) {
-    if (incl < 0 && exact > 0) return -Math.abs(exact);
-    return exact;
+  const entry = k && slipExclMap ? slipExclMap.get(k) : undefined;
+  if (entry && typeof entry === 'object' && Number.isFinite(entry.ratio) && entry.ratio > 0) {
+    return Math.round(incl * entry.ratio);
+  }
+  if (typeof entry === 'number' && entry !== 0) {
+    if (incl < 0 && entry > 0) return -Math.abs(entry);
+    return entry;
   }
   return Math.round(incl / vatRate);
 }

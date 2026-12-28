@@ -635,10 +635,10 @@ export default function SalesCustomerOverviewPanel({
                 <span>{t('Net Sale (excl. Tax)', 'Net Sale (excl. Tax)')}</span>
                 <Receipt className="w-3.5 h-3.5 text-[#234E36]" />
               </div>
-              <div className="text-xl font-extrabold text-[#234E36] mt-1 font-mono tabular-nums">{fmtCompactVnd(Math.round((k.net_sales_incl || 0) / 1.08))}</div>
+              <div className="text-xl font-extrabold text-[#234E36] mt-1 font-mono tabular-nums">{fmtCompactVnd(k.net_sales_excl ?? Math.round((k.net_sales_incl || 0) / 1.08))}</div>
               <div className="flex items-center justify-between gap-1 mt-1">
-                <span className="text-[10px] text-[#7A6656]">{fmtCompactVnd(Math.round((k.avg_rev_per_day || 0) / 1.08))}/{t('ngày', 'day')}</span>
-                <DeltaBadge val={k.delta?.net_sales_incl_pct} />
+                <span className="text-[10px] text-[#7A6656]">{fmtCompactVnd(k.avg_rev_per_day_excl ?? Math.round((k.avg_rev_per_day || 0) / 1.08))}/{t('ngày', 'day')}</span>
+                <DeltaBadge val={k.delta?.net_sales_excl_pct ?? k.delta?.net_sales_incl_pct} />
               </div>
               <MiniBarSparkline
                 points={(data?.trend || []).map((r: any) => ({ period: r.period, value: Number(r.net_sales_excl ?? Math.round((r.net_sales_incl || 0) / 1.08)) || 0 }))}
@@ -689,10 +689,10 @@ export default function SalesCustomerOverviewPanel({
                 <span>{t('DT / Bill (AOV excl.)', 'Rev / Bill (AOV excl.)')}</span>
                 <ShoppingBag className="w-3.5 h-3.5 text-[#6B4E71]" />
               </div>
-              <div className="text-xl font-extrabold text-[#224B85] mt-1 font-mono tabular-nums">{fmtCompactVnd(Math.round((k.aov || 0) / 1.08))}</div>
+              <div className="text-xl font-extrabold text-[#224B85] mt-1 font-mono tabular-nums">{fmtCompactVnd(k.aov_excl ?? Math.round((k.aov || 0) / 1.08))}</div>
               <div className="flex items-center justify-between gap-1 mt-1">
                 <span className="text-[10px] text-[#7A6656] font-mono tabular-nums">
-                  {fmtVnd(Math.round((k.aov || 0) / 1.08))}
+                  {fmtVnd(k.aov_excl ?? Math.round((k.aov || 0) / 1.08))}
                 </span>
                 <DeltaBadge val={k.delta?.aov_pct} />
               </div>

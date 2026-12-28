@@ -441,8 +441,14 @@ export default function SalesPerformancePanel({
               <Users className="w-3.5 h-3.5 text-[#224B85]" />
               <b>{fmtNum(data.slip_context.slips)}</b> {t('hóa đơn (slips)', 'slips')}
             </span>
+            {Number(data.slip_context.net_sales_excl) > 0 && (
+              <span className="text-[#563C28]">
+                {t('Tổng POS (-VAT):', 'POS Total (-VAT):')}{' '}
+                <b className="font-mono text-[#234E36]">{fmtVnd(data.slip_context.net_sales_excl)}</b>
+              </span>
+            )}
             <span className="text-[#563C28]">
-              AOV: <b className="font-mono text-[#224B85]">{fmtVnd(data.slip_context.aov)}</b>
+              AOV (-VAT): <b className="font-mono text-[#224B85]">{fmtVnd(data.slip_context.aov_excl ?? data.slip_context.aov)}</b>
             </span>
             <span className="text-[#563C28]">
               UPT: <b className="font-mono text-[#3B281A]">{data.slip_context.upt}</b> {t('SP/bill', 'pcs/slip')}
@@ -451,6 +457,22 @@ export default function SalesPerformancePanel({
               <CreditCard className="w-3.5 h-3.5 text-[#234E36]" />
               {t('Không tiền mặt:', 'Cashless:')} <b className="font-mono">{data.slip_context.cashless_pct}%</b>
             </span>
+            {Number(data.slip_context.net_sales_excl) > 0 &&
+              categoryFilter === 'ALL' && supplierFilter === 'ALL' && familyFilter === 'ALL' && productTypeFilter === 'ALL' &&
+              Math.abs((Number(data.slip_context.net_sales_excl) || 0) - (Number(data.kpis?.rev) || 0)) >= 100000 && (
+                <span
+                  className="text-[11px] px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 font-medium"
+                  title={t(
+                    'Bảng dưới chỉ tính hàng hóa SKU từ Cloud Inventory (loại phí DV giao/lắp, túi giấy & phụ thuộc ngày nạp Inventory mới nhất). Tổng POS (-VAT) là doanh thu thực thu chuẩn khớp Kohnan Cloud.',
+                    'Table below reflects merchandise SKUs from Cloud Inventory (excludes delivery/install services & depends on latest Inventory CSV cutoff). POS Total (-VAT) is the exact reconciled store revenue.'
+                  )}
+                >
+                  {t('Chênh lệch DV/Ship & kỳ nạp Cloud:', 'Services/Ship & Cloud cutoff gap:')}{' '}
+                  <b className="font-mono">
+                    {fmtVnd((Number(data.slip_context.net_sales_excl) || 0) - (Number(data.kpis?.rev) || 0))}
+                  </b>
+                </span>
+              )}
           </div>
           {onJumpToOverview && (
             <button

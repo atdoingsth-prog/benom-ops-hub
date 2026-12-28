@@ -2,6 +2,7 @@ import { Router } from 'express';
 import * as XLSX from 'xlsx';
 import { dbAll, dbBulkWrite, dbGet, dbRun } from '../db.mjs';
 import { requireAnyPerm, requirePerm } from '../auth.mjs';
+import { normalizeRole } from '../../shared/permissions.mjs';
 import { getServerCache, setServerCache } from '../lib/cache.mjs';
 import { clearServerCache, getVnDateTime, getVnIsoDate, logAudit, wrap } from '../lib/helpers.mjs';
 
@@ -444,13 +445,57 @@ async function buildSupplierEvaluationPayload(periodKey = '2026-Q4') {
 
     const quantitative_score = Number(clamp(revScore + gmroiScore + coverScore + activeScore + deadScore + fillScore + qcScore + ltScore, 0, 70).toFixed(1));
 
-    // ─── 30% Qualitative Score (1-5 stars x 4 criteria) ───
+    // ─── 30% Qualitative Score — 3 Departments (Product 12đ · Operations 8đ · Sales 10đ) ───
     const ev = evalByCode.get(s.supplier_code);
-    const q_quality = ev ? Number(ev.q_quality) : 4;
-    const q_comm = ev ? Number(ev.q_comm) : 4;
-    const q_moq_price = ev ? Number(ev.q_moq_price) : 4;
-    const q_return_policy = ev ? Number(ev.q_return_policy) : 4;
-    const qualitative_score = Number((((q_quality + q_comm + q_moq_price + q_return_policy) / 20) * 30).toFixed(1));
+    const prod_price_moq = ev ? clamp(Number(ev.prod_price_moq ?? ev.q_moq_price ?? 4) || 4, 1, 5) : 4;
+    const prod_policy_legal = ev ? clamp(Number(ev.prod_policy_legal ?? ev.q_return_policy ?? 4) || 4, 1, 5) : 4;
+    const ops_quality_pack = ev ? clamp(Number(ev.ops_quality_pack ?? ev.q_quality ?? 4) || 4, 1, 5) : 4;
+    const ops_delivery_qc = ev ? clamp(Number(ev.ops_delivery_qc ?? ev.q_comm ?? 4) || 4, 1, 5) : 4;
+    const sales_cust_sat = ev ? clamp(Number(ev.sales_cust_sat ?? 4) || 4, 1, 5) : 4;
+    const sales_support_display = ev ? clamp(Number(ev.sales_support_display ?? 4) || 4, 1, 5) : 4;
+
+    const prod_score = Number((((prod_price_moq + prod_policy_legal) / 10) * 12).toFixed(1));
+    const ops_score = Number((((ops_quality_pack + ops_delivery_qc) / 10) * 8).toFixed(1));
+    const sales_score = Number((((sales_cust_sat + sales_support_display) / 10) * 10).toFixed(1));
+    const qualitative_score = Number(clamp(prod_score + ops_score + sales_score, 0, 30).toFixed(1));
+
+    const prod_rated = Boolean(ev?.prod_rated_by);
+    const ops_rated = Boolean(ev?.ops_rated_by);
+    const sales_rated = Boolean(ev?.sales_rated_by);
+    const rated_depts_count = (prod_rated ? 1 : 0) + (ops_rated ? 1 : 0) + (sales_rated ? 1 : 0);
+
+    const dept_scores = {
+      product: {
+        c1: prod_price_moq,
+        c2: prod_policy_legal,
+        score: prod_score,
+        max: 12,
+        notes: ev?.prod_notes || '',
+        rated: prod_rated,
+        rated_by: ev?.prod_rated_by || '',
+        rated_at: ev?.prod_rated_at || '',
+      },
+      ops: {
+        c1: ops_quality_pack,
+        c2: ops_delivery_qc,
+        score: ops_score,
+        max: 8,
+        notes: ev?.ops_notes || '',
+        rated: ops_rated,
+        rated_by: ev?.ops_rated_by || '',
+        rated_at: ev?.ops_rated_at || '',
+      },
+      sales: {
+        c1: sales_cust_sat,
+        c2: sales_support_display,
+        score: sales_score,
+        max: 10,
+        notes: ev?.sales_notes || '',
+        rated: sales_rated,
+        rated_by: ev?.sales_rated_by || '',
+        rated_at: ev?.sales_rated_at || '',
+      },
+    };
 
     const total_score = Number(clamp(quantitative_score + qualitative_score, 0, 100).toFixed(1));
     const tier =
@@ -542,15 +587,13 @@ async function buildSupplierEvaluationPayload(periodKey = '2026-Q4') {
       qc_defect_count: s.qc_defect_count,
       score_breakdown: { revScore, gmroiScore, coverScore, activeScore, deadScore, fillScore, qcScore, ltScore },
       quantitative_score,
-      q_quality,
-      q_comm,
-      q_moq_price,
-      q_return_policy,
+      dept_scores,
+      rated_depts_count,
       qualitative_score,
       qualitative_notes: ev?.notes || '',
       evaluated_by: ev?.evaluated_by || '',
       evaluated_at: ev?.updated_at || '',
-      is_rated: Boolean(ev),
+      is_rated: rated_depts_count > 0 || Boolean(ev),
       total_score,
       tier,
       action_rec,
@@ -753,57 +796,116 @@ supplierEvalRouter.get('/api/merchandise/supplier-evaluation/ledger', requireAny
   });
 }));
 
-// 4. Upsert Qualitative Rating (30% Weight — inline save, no reload)
+// 4. Upsert Qualitative Rating (30% Weight — 3 Departments: Product 12đ · Operations 8đ · Sales 10đ, role-enforced)
 supplierEvalRouter.put('/api/merchandise/supplier-evaluation/:code/qualitative', requireAnyPerm(['merchandise.evaluation', 'update'], ['merchandise', 'update']), wrap(async (req, res) => {
   const code = String(req.params.code || '').trim();
   if (!code) return res.status(400).json({ error: 'Thiếu mã nhà cung cấp.' });
   const periodKey = String(req.body?.period_key || '2026-Q4').trim() || '2026-Q4';
   const supplierName = String(req.body?.supplier_name || '').trim();
-  const q1 = clamp(Number(req.body?.q_quality) || 4, 1, 5);
-  const q2 = clamp(Number(req.body?.q_comm) || 4, 1, 5);
-  const q3 = clamp(Number(req.body?.q_moq_price) || 4, 1, 5);
-  const q4 = clamp(Number(req.body?.q_return_policy) || 4, 1, 5);
-  const qualScore = Number((((q1 + q2 + q3 + q4) / 20) * 30).toFixed(1));
-  const notes = String(req.body?.notes || '').trim();
+  const role = normalizeRole(req.user?.role);
   const actor = req.user?.full_name || req.user?.email || 'System';
   const now = getVnDateTime();
 
+  const existing = await dbGet(`SELECT * FROM supplier_evaluations WHERE supplier_code = ? AND period_key = ?`, [code, periodKey]);
+
+  // Enforce which departments this user role is allowed to modify
+  const canProd = role === 'ADMIN' || role === 'PRODUCT';
+  const canOps = role === 'ADMIN' || role === 'OPS';
+  const canSales = role === 'ADMIN' || role === 'SALES';
+  if (!canProd && !canOps && !canSales) {
+    return res.status(403).json({ error: 'Vai trò hiện tại không có quyền chấm điểm định tính NCC.' });
+  }
+
+  const body = req.body || {};
+  const prodTouched = canProd && body.product !== undefined;
+  const opsTouched = canOps && body.ops !== undefined;
+  const salesTouched = canSales && body.sales !== undefined;
+
+  const prod_price_moq = prodTouched ? clamp(Number(body.product?.c1) || 4, 1, 5) : Number(existing?.prod_price_moq ?? 4);
+  const prod_policy_legal = prodTouched ? clamp(Number(body.product?.c2) || 4, 1, 5) : Number(existing?.prod_policy_legal ?? 4);
+  const prod_notes = prodTouched ? String(body.product?.notes || '').trim() : String(existing?.prod_notes || '');
+  const prod_rated_by = prodTouched ? actor : String(existing?.prod_rated_by || '');
+  const prod_rated_at = prodTouched ? now : String(existing?.prod_rated_at || '');
+
+  const ops_quality_pack = opsTouched ? clamp(Number(body.ops?.c1) || 4, 1, 5) : Number(existing?.ops_quality_pack ?? 4);
+  const ops_delivery_qc = opsTouched ? clamp(Number(body.ops?.c2) || 4, 1, 5) : Number(existing?.ops_delivery_qc ?? 4);
+  const ops_notes = opsTouched ? String(body.ops?.notes || '').trim() : String(existing?.ops_notes || '');
+  const ops_rated_by = opsTouched ? actor : String(existing?.ops_rated_by || '');
+  const ops_rated_at = opsTouched ? now : String(existing?.ops_rated_at || '');
+
+  const sales_cust_sat = salesTouched ? clamp(Number(body.sales?.c1) || 4, 1, 5) : Number(existing?.sales_cust_sat ?? 4);
+  const sales_support_display = salesTouched ? clamp(Number(body.sales?.c2) || 4, 1, 5) : Number(existing?.sales_support_display ?? 4);
+  const sales_notes = salesTouched ? String(body.sales?.notes || '').trim() : String(existing?.sales_notes || '');
+  const sales_rated_by = salesTouched ? actor : String(existing?.sales_rated_by || '');
+  const sales_rated_at = salesTouched ? now : String(existing?.sales_rated_at || '');
+
+  const prodScore = Number((((prod_price_moq + prod_policy_legal) / 10) * 12).toFixed(1));
+  const opsScore = Number((((ops_quality_pack + ops_delivery_qc) / 10) * 8).toFixed(1));
+  const salesScore = Number((((sales_cust_sat + sales_support_display) / 10) * 10).toFixed(1));
+  const qualScore = Number(clamp(prodScore + opsScore + salesScore, 0, 30).toFixed(1));
+
   await dbRun(
-    `INSERT INTO supplier_evaluations (supplier_code, supplier_name, period_key, q_quality, q_comm, q_moq_price, q_return_policy, qualitative_score, notes, evaluated_by, updated_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?)
+    `INSERT INTO supplier_evaluations (
+       supplier_code, supplier_name, period_key,
+       q_quality, q_comm, q_moq_price, q_return_policy,
+       prod_price_moq, prod_policy_legal, prod_notes, prod_rated_by, prod_rated_at,
+       ops_quality_pack, ops_delivery_qc, ops_notes, ops_rated_by, ops_rated_at,
+       sales_cust_sat, sales_support_display, sales_notes, sales_rated_by, sales_rated_at,
+       qualitative_score, notes, evaluated_by, updated_at
+     )
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
      ON CONFLICT(supplier_code, period_key) DO UPDATE SET
        supplier_name = CASE WHEN excluded.supplier_name != '' THEN excluded.supplier_name ELSE supplier_evaluations.supplier_name END,
        q_quality = excluded.q_quality,
        q_comm = excluded.q_comm,
        q_moq_price = excluded.q_moq_price,
        q_return_policy = excluded.q_return_policy,
+       prod_price_moq = excluded.prod_price_moq,
+       prod_policy_legal = excluded.prod_policy_legal,
+       prod_notes = excluded.prod_notes,
+       prod_rated_by = excluded.prod_rated_by,
+       prod_rated_at = excluded.prod_rated_at,
+       ops_quality_pack = excluded.ops_quality_pack,
+       ops_delivery_qc = excluded.ops_delivery_qc,
+       ops_notes = excluded.ops_notes,
+       ops_rated_by = excluded.ops_rated_by,
+       ops_rated_at = excluded.ops_rated_at,
+       sales_cust_sat = excluded.sales_cust_sat,
+       sales_support_display = excluded.sales_support_display,
+       sales_notes = excluded.sales_notes,
+       sales_rated_by = excluded.sales_rated_by,
+       sales_rated_at = excluded.sales_rated_at,
        qualitative_score = excluded.qualitative_score,
-       notes = excluded.notes,
        evaluated_by = excluded.evaluated_by,
        updated_at = excluded.updated_at`,
-    [code, supplierName, periodKey, q1, q2, q3, q4, qualScore, notes, actor, now]
+    [
+      code, supplierName || existing?.supplier_name || '', periodKey,
+      ops_quality_pack, ops_delivery_qc, prod_price_moq, prod_policy_legal,
+      prod_price_moq, prod_policy_legal, prod_notes, prod_rated_by, prod_rated_at,
+      ops_quality_pack, ops_delivery_qc, ops_notes, ops_rated_by, ops_rated_at,
+      sales_cust_sat, sales_support_display, sales_notes, sales_rated_by, sales_rated_at,
+      qualScore, [prod_notes, ops_notes, sales_notes].filter(Boolean).join(' | '), actor, now,
+    ]
   );
 
   clearServerCache();
+  const touchedLabels = [prodTouched && `Product ${prodScore}/12`, opsTouched && `Ops ${opsScore}/8`, salesTouched && `Sales ${salesScore}/10`].filter(Boolean).join(', ');
   await logAudit(
     req,
     'UPDATE_SUPPLIER_EVAL',
     'SUPPLIER_EVAL',
     `${code}@${periodKey}`,
-    `Chấm điểm định tính NCC ${code} (${periodKey}): ${qualScore}/30 điểm (CL:${q1}, GT:${q2}, Giá/MOQ:${q3}, Đổi trả:${q4})`
+    `Chấm điểm 3 phòng ban NCC ${code} (${periodKey}): ${qualScore}/30 điểm (${touchedLabels})`
   );
 
   res.json({
     ok: true,
     supplier_code: code,
     period_key: periodKey,
-    q_quality: q1,
-    q_comm: q2,
-    q_moq_price: q3,
-    q_return_policy: q4,
+    prod_score: prodScore,
+    ops_score: opsScore,
+    sales_score: salesScore,
     qualitative_score: qualScore,
-    notes,
-    evaluated_by: actor,
     updated_at: now,
   });
 }));
@@ -917,6 +1019,10 @@ supplierEvalRouter.get('/api/merchandise/supplier-evaluation/export', requireAny
     'Tổng điểm (/100)': s.total_score,
     'Điểm Định lượng (/70)': s.quantitative_score,
     'Điểm Định tính (/30)': s.qualitative_score,
+    'Product (/12)': s.dept_scores?.product?.score ?? 0,
+    'Operations (/8)': s.dept_scores?.ops?.score ?? 0,
+    'Sales (/10)': s.dept_scores?.sales?.score ?? 0,
+    'Tiến độ chấm (3 phòng)': `${s.rated_depts_count || 0}/3`,
     'Mã NCC': s.supplier_code,
     'Tên NCC': s.supplier_name,
     'Nhóm NCC': s.supplier_group,

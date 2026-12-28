@@ -621,9 +621,7 @@ salesRouter.get('/api/sales/staff-performance/details', requirePerm('sales', 'vi
     const slipNo = String(r.slip_no).trim();
     const revIncl = Number(r.net_sales_incl) || 0;
     const ps = posSlipMap.get(slipNo);
-    const revExcl = ps?.net_sales_excl_tax
-      ? (revIncl < 0 && Number(ps.net_sales_excl_tax) > 0 ? -Math.abs(Math.round(Number(ps.net_sales_excl_tax))) : Math.round(Number(ps.net_sales_excl_tax)))
-      : calcNetSalesExcl(slipNo, revIncl, slipExclMap);
+    const revExcl = calcNetSalesExcl(slipNo, revIncl, slipExclMap);
     const discIncl = Math.abs(Number(r.disc_on_total) || 0);
     const discExcl = Math.round(discIncl / DEFAULT_VAT_RATE);
     const meta = metaMap.get(slipNo);

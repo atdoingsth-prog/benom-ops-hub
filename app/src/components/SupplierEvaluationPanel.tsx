@@ -23,7 +23,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { apiDownload, apiGet, apiSend, AuthUser, canDo, fmtNum, fmtVnd, NavIntent } from '../api';
+import { apiDownload, apiGet, apiSend, AuthUser, canDo, fmtNum, fmtVnd, NavIntent, normalizeRole } from '../api';
 import { useI18n } from '../i18n';
 import type { PoPrefillPayload } from './PurchaseOrderFormModal';
 
@@ -93,7 +93,11 @@ export default function SupplierEvaluationPanel({
   initialSupplierCode,
 }: Props) {
   const { lang, t, pName } = useI18n();
+  const normRole = normalizeRole(user?.role);
   const canEdit = canDo(user, 'merchandise.evaluation', 'update') || canDo(user, 'merchandise', 'update');
+  const canRateProduct = canEdit && (normRole === 'ADMIN' || normRole === 'PRODUCT');
+  const canRateOps = canEdit && (normRole === 'ADMIN' || normRole === 'OPS');
+  const canRateSales = canEdit && (normRole === 'ADMIN' || normRole === 'SALES');
   const canCreate = canDo(user, 'merchandise.evaluation', 'create') || canDo(user, 'merchandise', 'create');
   const canExport = canDo(user, 'merchandise.evaluation', 'export') || canDo(user, 'merchandise', 'export');
 
@@ -127,9 +131,13 @@ export default function SupplierEvaluationPanel({
   const togglePoSort = mkToggle(poSortKey, setPoSortKey, setPoSortDir);
   const toggleRcSort = mkToggle(rcSortKey, setRcSortKey, setRcSortDir);
 
-  // Qualitative rating modal (30% score)
+  // Qualitative rating modal (30% score — 3 departments: Product 12 · Ops 8 · Sales 10)
   const [ratingTarget, setRatingTarget] = useState<any | null>(null);
-  const [ratingForm, setRatingForm] = useState({ q_quality: 4, q_comm: 4, q_moq_price: 4, q_return_policy: 4, notes: '' });
+  const [ratingForm, setRatingForm] = useState({
+    product: { c1: 4, c2: 4, notes: '' },
+    ops: { c1: 4, c2: 4, notes: '' },
+    sales: { c1: 4, c2: 4, notes: '' },
+  });
   const [savingRating, setSavingRating] = useState(false);
 
   // Tab 3: SKU Heatmap drill-down
@@ -307,13 +315,12 @@ export default function SupplierEvaluationPanel({
   }, [ledgerData, ledgerQ, rcSortKey, rcSortDir]);
 
   const openRatingModal = (row: any) => {
+    const ds = row.dept_scores || {};
     setRatingTarget(row);
     setRatingForm({
-      q_quality: Number(row.q_quality) || 4,
-      q_comm: Number(row.q_comm) || 4,
-      q_moq_price: Number(row.q_moq_price) || 4,
-      q_return_policy: Number(row.q_return_policy) || 4,
-      notes: row.qualitative_notes || '',
+      product: { c1: Number(ds.product?.c1) || 4, c2: Number(ds.product?.c2) || 4, notes: ds.product?.notes || '' },
+      ops: { c1: Number(ds.ops?.c1) || 4, c2: Number(ds.ops?.c2) || 4, notes: ds.ops?.notes || '' },
+      sales: { c1: Number(ds.sales?.c1) || 4, c2: Number(ds.sales?.c2) || 4, notes: ds.sales?.notes || '' },
     });
   };
 
@@ -321,12 +328,15 @@ export default function SupplierEvaluationPanel({
     if (!ratingTarget) return;
     setSavingRating(true);
     try {
-      await apiSend(`/api/merchandise/supplier-evaluation/${encodeURIComponent(ratingTarget.supplier_code)}/qualitative`, 'PUT', {
+      const payload: any = {
         period_key: period,
         supplier_name: ratingTarget.supplier_name,
-        ...ratingForm,
-      });
-      onToast(t(`Đã lưu điểm định tính cho ${ratingTarget.short_name}`, `Saved qualitative rating for ${ratingTarget.short_name}`), 'ok');
+      };
+      if (canRateProduct) payload.product = ratingForm.product;
+      if (canRateOps) payload.ops = ratingForm.ops;
+      if (canRateSales) payload.sales = ratingForm.sales;
+      await apiSend(`/api/merchandise/supplier-evaluation/${encodeURIComponent(ratingTarget.supplier_code)}/qualitative`, 'PUT', payload);
+      onToast(t(`Đã lưu điểm đánh giá 3 phòng ban cho ${ratingTarget.short_name}`, `Saved 3-department rating for ${ratingTarget.short_name}`), 'ok');
       setRatingTarget(null);
       await loadMain(true);
     } catch (e: any) {
@@ -738,22 +748,33 @@ export default function SupplierEvaluationPanel({
                         </td>
                         <td className="py-2.5 px-2 align-top text-center whitespace-nowrap">
                           <div className="text-[11px] font-semibold text-[#3B281A]">
-                            <span title="Định lượng (tối đa 70)">{s.quantitative_score}</span>
+                            <span title={t('Định lượng (tối đa 70)', 'Quantitative (max 70)')}>{s.quantitative_score}</span>
                             <span className="text-[#8A7360] mx-0.5">+</span>
-                            <span className="text-amber-700" title="Định tính (tối đa 30)">{s.qualitative_score}</span>
+                            <span className="text-amber-700" title={t('Định tính 3 phòng ban (12-8-10 = 30)', '3-Dept Qualitative (12-8-10 = 30)')}>{s.qualitative_score}</span>
+                          </div>
+                          <div className="flex items-center justify-center gap-1 mt-0.5 text-[9px] font-mono">
+                            <span className={s.dept_scores?.product?.rated ? 'text-emerald-700 font-bold' : 'text-[#A89A8D]'} title={`Product: ${s.dept_scores?.product?.score ?? 9.6}/12`}>
+                              {s.dept_scores?.product?.rated ? '✓P' : '○P'}
+                            </span>
+                            <span className={s.dept_scores?.ops?.rated ? 'text-emerald-700 font-bold' : 'text-[#A89A8D]'} title={`Operations: ${s.dept_scores?.ops?.score ?? 6.4}/8`}>
+                              {s.dept_scores?.ops?.rated ? '✓O' : '○O'}
+                            </span>
+                            <span className={s.dept_scores?.sales?.rated ? 'text-emerald-700 font-bold' : 'text-[#A89A8D]'} title={`Sales: ${s.dept_scores?.sales?.score ?? 8.0}/10`}>
+                              {s.dept_scores?.sales?.rated ? '✓S' : '○S'}
+                            </span>
                           </div>
                           {canEdit && (
                             <button
                               type="button"
                               onClick={() => openRatingModal(s)}
                               className={`mt-1 px-2 py-0.5 rounded-lg text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer border transition ${
-                                s.is_rated
+                                (s.rated_depts_count || 0) > 0
                                   ? 'bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100'
                                   : 'bg-white border-[#D6BCA5] text-[#6E5543] hover:bg-[#F8F4EC]'
                               }`}
                             >
                               <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-500" />
-                              {s.is_rated ? t('Sửa 30%', 'Edit 30%') : t('Chấm 30%', 'Rate 30%')}
+                              {(s.rated_depts_count || 0) > 0 ? `${t('Sửa', 'Edit')} (${s.rated_depts_count}/3)` : t('Chấm 30%', 'Rate 30%')}
                             </button>
                           )}
                         </td>
@@ -1252,91 +1273,174 @@ export default function SupplierEvaluationPanel({
         </div>
       )}
 
-      {/* ═══════════════════ INLINE QUALITATIVE RATING MODAL (30%) ═══════════════════ */}
-      {ratingTarget && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-[#FFFDF9] rounded-2xl border border-[#E6DDD1] shadow-2xl w-full max-w-lg overflow-hidden">
-            <div className="px-5 py-3.5 bg-[#3B281A] text-[#FFFDF9] flex items-center justify-between">
-              <div>
-                <div className="font-bold text-sm">{t('Chấm điểm Định tính NCC (Trọng số 30%)', 'Qualitative Supplier Rating (30% Weight)')}</div>
-                <div className="text-[11px] text-[#D6BCA5]">{ratingTarget.supplier_code} · {ratingTarget.supplier_name} ({period})</div>
-              </div>
-              <button type="button" onClick={() => setRatingTarget(null)} className="p-1 rounded-lg hover:bg-white/15 cursor-pointer">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      {/* ═══════════════════ 3-DEPARTMENT 360° QUALITATIVE RATING MODAL (12 - 8 - 10 = 30%) ═══════════════════ */}
+      {ratingTarget && (() => {
+        const pScore = Number((((ratingForm.product.c1 + ratingForm.product.c2) / 10) * 12).toFixed(1));
+        const oScore = Number((((ratingForm.ops.c1 + ratingForm.ops.c2) / 10) * 8).toFixed(1));
+        const sScore = Number((((ratingForm.sales.c1 + ratingForm.sales.c2) / 10) * 10).toFixed(1));
+        const sum30 = Number((pScore + oScore + sScore).toFixed(1));
+        const ds = ratingTarget.dept_scores || {};
 
-            <div className="p-5 space-y-4">
-              {([
-                { key: 'q_quality', label: t('1. Chất lượng hàng hóa & đóng gói (QC/Độ bền)', '1. Product Quality & Packaging') },
-                { key: 'q_comm', label: t('2. Giao tiếp, phản hồi & hỗ trợ xử lý sự cố', '2. Communication & Issue Support') },
-                { key: 'q_moq_price', label: t('3. Chính sách giá, MOQ & chiết khấu thương mại', '3. Pricing, MOQ & Commercial Terms') },
-                { key: 'q_return_policy', label: t('4. Chính sách đổi trả, bảo hành & chứng từ pháp lý', '4. Return/Warranty Policy & Compliance') },
-              ] as const).map(item => {
-                const val = (ratingForm as any)[item.key] as number;
-                return (
-                  <div key={item.key} className="flex items-center justify-between gap-3">
-                    <div className="text-xs font-semibold text-[#3B281A]">{item.label}</div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      {[1, 2, 3, 4, 5].map(star => (
-                        <button
-                          key={star}
-                          type="button"
-                          onClick={() => setRatingForm(f => ({ ...f, [item.key]: star }))}
-                          className="p-0.5 cursor-pointer"
-                        >
-                          <Star
-                            className={`w-5 h-5 transition ${
-                              star <= val ? 'fill-amber-400 text-amber-500' : 'text-[#D6BCA5]'
-                            }`}
-                          />
-                        </button>
-                      ))}
-                      <span className="ml-1.5 text-xs font-bold text-[#3B281A] w-6 text-right">{val}/5</span>
-                    </div>
+        const deptCards: Array<{
+          key: 'product' | 'ops' | 'sales';
+          title: string;
+          maxPts: number;
+          score: number;
+          editable: boolean;
+          accent: string;
+          c1Label: string;
+          c2Label: string;
+          notePlaceholder: string;
+          ratedBy: string;
+          ratedAt: string;
+        }> = [
+          {
+            key: 'product',
+            title: t('1. Phòng Product / Merchandise', '1. Product / Merchandise'),
+            maxPts: 12,
+            score: pScore,
+            editable: canRateProduct,
+            accent: 'border-[#7B4B94]/30 bg-[#FAF6FC]',
+            c1Label: t('Chính sách Giá, MOQ & Chiết khấu thương mại', 'Pricing, MOQ & Commercial Rebates'),
+            c2Label: t('Chính sách Đổi trả, Chứng từ pháp lý (ATTP/Công bố) & Hợp tác phát triển SP', 'Return Policy, Legal Compliance & Product Co-development'),
+            notePlaceholder: t('Nhận xét của Product: giá vốn, MOQ, chứng từ pháp lý, đàm phán quý tới...', 'Product notes: cost, MOQ, legal certs, next-quarter negotiation...'),
+            ratedBy: ds.product?.rated_by || '',
+            ratedAt: ds.product?.rated_at || '',
+          },
+          {
+            key: 'ops',
+            title: t('2. Phòng Operations (Kho · QC · KTV)', '2. Operations (Warehouse · QC · Tech)'),
+            maxPts: 8,
+            score: oScore,
+            editable: canRateOps,
+            accent: 'border-[#224B85]/30 bg-[#F4F8FD]',
+            c1Label: t('Chất lượng hàng hóa, đóng gói & quy cách kiện (QC / Độ bền / Dễ lắp)', 'Product Quality, Packaging & Carton Specs (QC / Durability / Assembly)'),
+            c2Label: t('Kỷ luật giao nhận, chứng từ kho & hỗ trợ xử lý lỗi/bảo hành (BM-02/03)', 'Delivery Discipline, Warehouse Docs & Warranty/Defect Support'),
+            notePlaceholder: t('Nhận xét của Operations: chất lượng kiện carton, tỷ lệ lỗi lắp đặt, tốc độ đổi hàng...', 'Ops notes: carton strength, assembly issues, replacement speed...'),
+            ratedBy: ds.ops?.rated_by || '',
+            ratedAt: ds.ops?.rated_at || '',
+          },
+          {
+            key: 'sales',
+            title: t('3. Phòng Sales (Store 3001 / 1001 & CSKH)', '3. Sales (Store 3001 / 1001 & CS)'),
+            maxPts: 10,
+            score: sScore,
+            editable: canRateSales,
+            accent: 'border-[#234E36]/30 bg-[#F3FAF6]',
+            c1Label: t('Mức độ hài lòng & phản hồi của khách hàng tại cửa hàng (Thẩm mỹ, giá trị)', 'Customer Satisfaction & Store Feedback (Aesthetics, Value)'),
+            c2Label: t('Hỗ trợ mẫu thử/trưng bày, tài liệu SP & tốc độ phản hồi khi khách cần tư vấn', 'Sample/Display Support, Sales Materials & Inquiry Response Speed'),
+            notePlaceholder: t('Nhận xét của Sales: phản hồi khách mua hàng, điểm mạnh/yếu khi tư vấn chốt đơn...', 'Sales notes: shopper feedback, display samples, selling points...'),
+            ratedBy: ds.sales?.rated_by || '',
+            ratedAt: ds.sales?.rated_at || '',
+          },
+        ];
+
+        return (
+          <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-3 overflow-y-auto">
+            <div className="bg-[#FFFDF9] rounded-2xl border border-[#E6DDD1] shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden">
+              <div className="px-5 py-3.5 bg-[#3B281A] text-[#FFFDF9] flex items-center justify-between shrink-0">
+                <div>
+                  <div className="font-bold text-sm">
+                    {t('Đánh giá Định tính 360° — 3 Phòng ban (Product 12 · Ops 8 · Sales 10 = 30đ)', '360° Qualitative Rating — 3 Departments (Product 12 · Ops 8 · Sales 10 = 30 pts)')}
                   </div>
-                );
-              })}
-
-              <div className="bg-[#F8F4EC] rounded-xl p-3 flex items-center justify-between text-xs border border-[#E6DDD1]">
-                <span className="text-[#6E5543] font-semibold">{t('Điểm Định tính dự kiến:', 'Projected Qualitative Score:')}</span>
-                <span className="text-base font-extrabold text-[#3B281A]">
-                  {(((ratingForm.q_quality + ratingForm.q_comm + ratingForm.q_moq_price + ratingForm.q_return_policy) / 20) * 30).toFixed(1)} / 30
-                </span>
+                  <div className="text-[11px] text-[#D6BCA5]">{ratingTarget.supplier_code} · {ratingTarget.supplier_name} ({period})</div>
+                </div>
+                <button type="button" onClick={() => setRatingTarget(null)} className="p-1 rounded-lg hover:bg-white/15 cursor-pointer">
+                  <X className="w-4 h-4" />
+                </button>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-[#3B281A] mb-1">{t('Ghi chú đánh giá (Merchandiser / PM)', 'Evaluation Notes')}</label>
-                <textarea
-                  rows={3}
-                  value={ratingForm.notes}
-                  onChange={e => setRatingForm(f => ({ ...f, notes: e.target.value }))}
-                  placeholder={t('Nhập nhận xét về chất lượng, tiến độ, đề xuất đàm phán quý tới...', 'Notes on quality, lead time, next quarter negotiation...')}
-                  className="w-full px-3 py-2 rounded-xl border border-[#D6BCA5] bg-white text-xs text-[#3B281A]"
-                />
+              <div className="p-4 space-y-3 overflow-y-auto">
+                {deptCards.map(dc => {
+                  const deptVal = ratingForm[dc.key];
+                  return (
+                    <div key={dc.key} className={`rounded-xl border p-3.5 space-y-2.5 ${dc.accent} ${!dc.editable ? 'opacity-75' : ''}`}>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs font-extrabold text-[#3B281A] flex items-center gap-2">
+                          <span>{dc.title}</span>
+                          {!dc.editable && (
+                            <span className="px-1.5 py-0.5 rounded bg-white/80 border border-[#D6BCA5] text-[10px] font-semibold text-[#6E5543]">
+                              {t('Chỉ xem', 'Read-only')}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs font-extrabold text-[#3B281A]">
+                          {dc.score} / {dc.maxPts} {t('điểm', 'pts')}
+                        </div>
+                      </div>
+
+                      {([
+                        { field: 'c1' as const, label: dc.c1Label },
+                        { field: 'c2' as const, label: dc.c2Label },
+                      ]).map(crit => {
+                        const val = deptVal[crit.field];
+                        return (
+                          <div key={crit.field} className="flex items-center justify-between gap-3">
+                            <div className="text-[11px] font-semibold text-[#3B281A] leading-snug">{crit.label}</div>
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              {[1, 2, 3, 4, 5].map(star => (
+                                <button
+                                  key={star}
+                                  type="button"
+                                  disabled={!dc.editable}
+                                  onClick={() => setRatingForm(f => ({ ...f, [dc.key]: { ...f[dc.key], [crit.field]: star } }))}
+                                  className={`p-0.5 ${dc.editable ? 'cursor-pointer' : 'cursor-not-allowed'}`}
+                                >
+                                  <Star className={`w-4 h-4 transition ${star <= val ? 'fill-amber-400 text-amber-500' : 'text-[#D6BCA5]'}`} />
+                                </button>
+                              ))}
+                              <span className="ml-1 text-[11px] font-bold text-[#3B281A] w-6 text-right">{val}/5</span>
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      <input
+                        type="text"
+                        disabled={!dc.editable}
+                        value={deptVal.notes}
+                        onChange={e => setRatingForm(f => ({ ...f, [dc.key]: { ...f[dc.key], notes: e.target.value } }))}
+                        placeholder={dc.notePlaceholder}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-[11px] text-[#3B281A] disabled:bg-white/60"
+                      />
+
+                      <div className="text-[10px] text-[#6E5543]">
+                        {dc.ratedBy
+                          ? `${t('Đã chấm bởi:', 'Rated by:')} ${dc.ratedBy} (${dc.ratedAt})`
+                          : t('Chưa chấm trong kỳ này (tạm giữ mức trung tính 4/5)', 'Not rated yet this period (neutral 4/5 default)')}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
 
-              <div className="flex justify-end gap-2 pt-2 border-t border-[#EFE7DC]">
-                <button
-                  type="button"
-                  onClick={() => setRatingTarget(null)}
-                  className="px-4 py-1.5 rounded-xl border border-[#D6BCA5] text-xs font-semibold text-[#6E5543] hover:bg-[#FAF7F2] cursor-pointer"
-                >
-                  {t('Hủy', 'Cancel')}
-                </button>
-                <button
-                  type="button"
-                  disabled={savingRating}
-                  onClick={saveQualitativeRating}
-                  className="px-4 py-1.5 rounded-xl bg-[#3B281A] hover:bg-[#523926] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
-                >
-                  {savingRating ? t('Đang lưu...', 'Saving...') : t('Lưu Điểm Đánh Giá', 'Save Rating')}
-                </button>
+              <div className="px-5 py-3 bg-[#F8F4EC] border-t border-[#E6DDD1] flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <div className="text-xs text-[#6E5543]">
+                  <span className="font-semibold">Product {pScore}/12</span> · <span className="font-semibold">Ops {oScore}/8</span> · <span className="font-semibold">Sales {sScore}/10</span>
+                  <span className="ml-2 text-sm font-extrabold text-[#3B281A]">= {sum30} / 30</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setRatingTarget(null)}
+                    className="px-4 py-1.5 rounded-xl border border-[#D6BCA5] bg-white text-xs font-semibold text-[#6E5543] hover:bg-[#FAF7F2] cursor-pointer"
+                  >
+                    {t('Hủy', 'Cancel')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingRating || (!canRateProduct && !canRateOps && !canRateSales)}
+                    onClick={saveQualitativeRating}
+                    className="px-4 py-1.5 rounded-xl bg-[#3B281A] hover:bg-[#523926] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    {savingRating ? t('Đang lưu...', 'Saving...') : t('Lưu Điểm Đánh Giá', 'Save Rating')}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

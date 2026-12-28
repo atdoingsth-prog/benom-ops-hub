@@ -135,6 +135,44 @@ async function syncPoPaymentsOnPoMutation(po, actorName) {
     return;
   }
 
+  // If user switched payment term between 1-time and 2-times while NO tranche is Paid yet, rebuild unpaid schedule cleanly
+  const anyPaid = existingPays.some(p => p.status === 'Paid');
+  const wantsTwoTimes = Boolean(term && term.payment_type === '2 TIMES' && Number(term.p2_pct) > 0);
+  const currentlyTwoTimes = existingPays.length >= 2;
+  if (!anyPaid && existingPays.length > 0 && wantsTwoTimes !== currentlyTwoTimes) {
+    await dbRun(`DELETE FROM po_payments WHERE (po_id = ? OR po_no = ?) AND status != 'Paid'`, [po.id, po.po_no]);
+    const total = Number(po.total_after_vat) || 0;
+    if (total > 0) {
+      if (wantsTwoTimes) {
+        const amt1 = Math.round((total * Number(term.p1_pct)) / 100);
+        const amt2 = total - amt1;
+        const due1 = addWorkingDaysIso(po.po_date, term.p1_days);
+        const due2 = actualDate ? addDaysFromEndOfMonthIso(actualDate, term.p2_days) : '';
+        await dbBatch([
+          {
+            sql: `INSERT INTO po_payments (po_id, po_no, po_cloud_no, supplier_code, supplier_name, payment_stage, payment_term_code, payment_no, payment_pct, amount_vnd, trigger_date, due_date, status, created_by)
+                  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+            args: [po.id, po.po_no, po.po_cloud_no || '', po.supplier_code || '', po.supplier_name, `Đợt 1 (${term.p1_pct}%)`, term.code, 1, term.p1_pct, amt1, po.po_date || '', due1, 'Pending', actorName],
+          },
+          {
+            sql: `INSERT INTO po_payments (po_id, po_no, po_cloud_no, supplier_code, supplier_name, payment_stage, payment_term_code, payment_no, payment_pct, amount_vnd, trigger_date, due_date, status, created_by)
+                  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+            args: [po.id, po.po_no, po.po_cloud_no || '', po.supplier_code || '', po.supplier_name, `Đợt 2 (${term.p2_pct}%)`, term.code, 2, term.p2_pct, amt2, actualDate, due2, 'Pending', actorName],
+          },
+        ]);
+      } else {
+        const days = term ? (Number(term.p1_days) || 0) : 0;
+        const due1 = actualDate ? (days > 0 ? addDaysFromEndOfMonthIso(actualDate, days) : actualDate) : '';
+        await dbRun(
+          `INSERT INTO po_payments (po_id, po_no, po_cloud_no, supplier_code, supplier_name, payment_stage, payment_term_code, payment_no, payment_pct, amount_vnd, trigger_date, due_date, status, created_by)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          [po.id, po.po_no, po.po_cloud_no || '', po.supplier_code || '', po.supplier_name, 'Thanh toán 100%', term?.code || termCode || '1 TIME', 1, 100, total, actualDate, due1, 'Pending', actorName]
+        );
+      }
+    }
+    return;
+  }
+
   // Sync PO Cloud No. & recalculate due_date when actual_delivery_date is filled
   for (const pay of existingPays) {
     let nextTrigger = pay.trigger_date || '';
@@ -164,9 +202,146 @@ async function fetchPoWithItems(id) {
   return { ...po, items };
 }
 
-// Static /next-no and /calendar MUST stay before /:id (CS-005)
+// Static /next-no, /lookup-sku and /calendar MUST stay before /:id (CS-005)
 merchandiseRouter.get('/api/purchase-orders/next-no', requirePerm('merchandise', 'view'), wrap(async (req, res) => {
   res.json({ po_no: await nextBnPoNo(req.query.date) });
+}));
+
+// Smart multi-source SKU & purchase unit price lookup for PO Template (products -> PO history -> Cloud Receipts -> ERP Snapshots)
+merchandiseRouter.get('/api/purchase-orders/lookup-sku', requireAnyPerm(['merchandise.orders', 'view'], ['merchandise', 'view']), wrap(async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  const limit = Math.min(20, Math.max(1, Number(req.query.limit) || 10));
+  if (q.length < 2) return res.json([]);
+  const like = `%${q}%`;
+
+  const [prodRows, receiptRows, snapRows] = await Promise.all([
+    dbAll(
+      `SELECT barcode, sku, name_vn, name_en, unit, cost_price, retail_price, moq, product_type, supplier_code, supplier_name
+       FROM products
+       WHERE barcode = ? OR barcode LIKE ? OR name_vn LIKE ? OR name_en LIKE ? OR sku LIKE ?
+       ORDER BY CASE WHEN barcode = ? THEN 0 ELSE 1 END, name_vn ASC
+       LIMIT ?`,
+      [q, like, like, like, like, q, limit]
+    ),
+    dbAll(
+      `SELECT barcode, item_name, purchase_unit_price, supplier_code, supplier_name, purchased_date
+       FROM supplier_cloud_receipts
+       WHERE barcode = ? OR barcode LIKE ? OR item_name LIKE ?
+       ORDER BY CASE WHEN barcode = ? THEN 0 ELSE 1 END, purchased_date DESC, id DESC
+       LIMIT ?`,
+      [q, like, like, q, limit * 2]
+    ),
+    dbAll(
+      `SELECT barcode, product_name, close_qty, close_cst, supplier_code, target_month
+       FROM erp_snapshots
+       WHERE barcode = ? OR barcode LIKE ? OR product_name LIKE ?
+       ORDER BY CASE WHEN barcode = ? THEN 0 ELSE 1 END, target_month DESC, id DESC
+       LIMIT ?`,
+      [q, like, like, q, limit * 2]
+    ),
+  ]);
+
+  const byBc = new Map();
+  for (const p of prodRows) {
+    const bc = String(p.barcode || '').trim();
+    if (!bc) continue;
+    byBc.set(bc, {
+      barcode: bc,
+      sku: p.sku || '',
+      name_vn: p.name_vn || '',
+      name_en: p.name_en || '',
+      unit: p.unit || 'Cái',
+      cost_price: Number(p.cost_price) || 0,
+      retail_price: Number(p.retail_price) || 0,
+      moq: Number(p.moq) || 0,
+      product_type: p.product_type || '',
+      supplier_code: p.supplier_code || '',
+      supplier_name: p.supplier_name || '',
+      price_source: Number(p.cost_price) > 0 ? 'master' : '',
+    });
+  }
+  for (const r of receiptRows) {
+    const bc = String(r.barcode || '').trim();
+    if (!bc) continue;
+    const price = Math.round(Number(r.purchase_unit_price) || 0);
+    if (!byBc.has(bc)) {
+      byBc.set(bc, {
+        barcode: bc,
+        sku: '',
+        name_vn: r.item_name || bc,
+        name_en: '',
+        unit: 'Cái',
+        cost_price: price,
+        retail_price: 0,
+        moq: 0,
+        product_type: 'Cloud Receipt',
+        supplier_code: r.supplier_code || '',
+        supplier_name: r.supplier_name || '',
+        price_source: price > 0 ? 'cloud_receipt' : '',
+      });
+    } else {
+      const cur = byBc.get(bc);
+      if (cur.cost_price <= 0 && price > 0) {
+        cur.cost_price = price;
+        cur.price_source = 'cloud_receipt';
+      }
+    }
+  }
+  for (const s of snapRows) {
+    const bc = String(s.barcode || '').trim();
+    if (!bc) continue;
+    const unitCost = (Number(s.close_qty) > 0 && Number(s.close_cst) > 0)
+      ? Math.round(Number(s.close_cst) / Number(s.close_qty))
+      : 0;
+    if (!byBc.has(bc)) {
+      byBc.set(bc, {
+        barcode: bc,
+        sku: '',
+        name_vn: s.product_name || bc,
+        name_en: '',
+        unit: 'Cái',
+        cost_price: unitCost,
+        retail_price: 0,
+        moq: 0,
+        product_type: 'Cloud Inventory',
+        supplier_code: s.supplier_code || '',
+        supplier_name: s.supplier_code || '',
+        price_source: unitCost > 0 ? 'inventory' : '',
+      });
+    } else {
+      const cur = byBc.get(bc);
+      if (cur.cost_price <= 0 && unitCost > 0) {
+        cur.cost_price = unitCost;
+        cur.price_source = 'inventory';
+      }
+    }
+  }
+
+  // Also backfill cost_price from latest PO items / Cloud receipts for any matched barcode still at 0
+  const zeroBcs = Array.from(byBc.values()).filter(x => x.cost_price <= 0).map(x => x.barcode);
+  if (zeroBcs.length > 0) {
+    const ph = zeroBcs.map(() => '?').join(',');
+    const [poPrices, recPrices] = await Promise.all([
+      dbAll(`SELECT barcode, unit_price, unit_price_after_disc FROM purchase_order_items WHERE barcode IN (${ph}) AND unit_price > 0 ORDER BY id DESC`, zeroBcs),
+      dbAll(`SELECT barcode, purchase_unit_price FROM supplier_cloud_receipts WHERE barcode IN (${ph}) AND purchase_unit_price > 0 ORDER BY purchased_date DESC, id DESC`, zeroBcs),
+    ]);
+    for (const r of poPrices) {
+      const cur = byBc.get(String(r.barcode || '').trim());
+      if (cur && cur.cost_price <= 0) {
+        cur.cost_price = Math.round(Number(r.unit_price_after_disc || r.unit_price) || 0);
+        cur.price_source = 'po_history';
+      }
+    }
+    for (const r of recPrices) {
+      const cur = byBc.get(String(r.barcode || '').trim());
+      if (cur && cur.cost_price <= 0) {
+        cur.cost_price = Math.round(Number(r.purchase_unit_price) || 0);
+        cur.price_source = 'cloud_receipt';
+      }
+    }
+  }
+
+  res.json(Array.from(byBc.values()).slice(0, limit));
 }));
 
 function extractIsoDateFromText(val) {
