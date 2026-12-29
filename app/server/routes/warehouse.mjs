@@ -585,7 +585,7 @@ const ERP_COLS = [
   'category_code', 'layer1', 'layer2', 'layer3', 'layer4',
 ];
 
-warehouseRouter.post('/api/erp/upload', requirePerm('warehouse', 'approve'), uploadDisk.single('file'), wrap(async (req, res) => {
+warehouseRouter.post('/api/erp/upload', uploadDisk.single('file'), wrap(async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'Chưa chọn file CSV' });
   const filePath = req.file.path;
   const stripZ = (v) => { const s = String(v || '').trim(); return s ? s.replace(/^0+/, '') || '0' : ''; };

@@ -595,7 +595,7 @@ delivery3plRouter.post('/api/delivery-tracking/unmerge', requirePerm('delivery3p
   res.json({ ok: true, unmerged: unmergedSlips });
 }));
 
-delivery3plRouter.post('/api/delivery-tracking/upload-pos', requirePerm('delivery3pl', 'export'), uploadDisk.single('file'), wrap(async (req, res) => {
+delivery3plRouter.post('/api/delivery-tracking/upload-pos', uploadDisk.single('file'), wrap(async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'Chưa chọn file transaction_detail CSV' });
   const filePath = req.file.path;
   try {

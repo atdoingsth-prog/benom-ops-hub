@@ -1,14 +1,18 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import {
-  ArrowUpRight, BarChart3, BookOpen, Calculator, Clock, CreditCard,
-  LayoutDashboard, Lock, Package, Receipt, RefreshCw, ShieldCheck, ShoppingBag,
-  Star, Truck, UploadCloud, Users, Warehouse,
+  AlertTriangle, ArrowDownRight, ArrowUpRight, BarChart3, BookOpen, Calculator, Calendar, Clock, CreditCard,
+  LayoutDashboard, Lock, Package, RefreshCw, ShieldCheck, ShoppingBag,
+  Star, TrendingUp, Truck, UploadCloud, Users, Warehouse,
 } from 'lucide-react';
 import { apiGet, AuthUser, canDo, fmtNum, fmtVnd, NavIntent } from '../api';
 import { useI18n } from '../i18n';
 import type { DashboardCsvType } from '../components/DashboardCsvUploadModal';
 
 const DashboardCsvUploadModal = lazy(() => import('../components/DashboardCsvUploadModal'));
+const DateRangePicker = lazy(() => import('../components/DateRangePicker'));
+
+type DashPreset = 'today' | '7d' | 'this_month' | 'last_month' | 'quarter' | 'ytd' | 'custom';
+type DashCompare = 'prev' | 'yoy' | 'none';
 
 interface Props {
   user: AuthUser;
@@ -24,26 +28,56 @@ function fmtShortVnd(v: number): string {
   return String(Math.round(v));
 }
 
+function DeltaBadge({
+  value,
+  suffix = '%',
+  invert = false,
+}: {
+  value: number | null | undefined;
+  suffix?: string;
+  invert?: boolean;
+}) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return null;
+  const numVal = Number(value);
+  const isUp = numVal > 0;
+  const isFlat = numVal === 0;
+  const isGood = isFlat ? null : invert ? !isUp : isUp;
+  const cls =
+    isGood === null
+      ? 'bg-stone-100 text-stone-600 border-stone-200'
+      : isGood
+        ? 'bg-emerald-50 text-[#234E36] border-emerald-200'
+        : 'bg-rose-50 text-rose-700 border-rose-200';
+  return (
+    <span className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full border text-[10px] font-bold font-mono ${cls}`}>
+      {!isFlat && (isUp ? <ArrowUpRight className="w-2.5 h-2.5" /> : <ArrowDownRight className="w-2.5 h-2.5" />)}
+      {isUp ? '+' : ''}{numVal}{suffix}
+    </span>
+  );
+}
+
 export default function DashboardView({ user, onToast, onNavigate }: Props) {
   const { t } = useI18n();
+  const [preset, setPreset] = useState<DashPreset>('this_month');
+  const [compare, setCompare] = useState<DashCompare>('prev');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [csvModalType, setCsvModalType] = useState<DashboardCsvType | null>(null);
 
-  const canUploadTx = canDo(user, 'sales', 'export');
-  const canUploadTxDetail = canDo(user, 'delivery3pl', 'export');
-  const canUploadErp = canDo(user, 'warehouse', 'approve');
-  const canUploadAny = canUploadTx || canUploadTxDetail || canUploadErp;
-  const defaultCsvType: DashboardCsvType = canUploadTx
-    ? 'transaction'
-    : canUploadTxDetail
-      ? 'transaction_detail'
-      : 'erp';
+  const canUploadAny = true;
+  const defaultCsvType: DashboardCsvType = 'transaction';
 
   const load = async (force = false) => {
     setLoading(true);
     try {
-      const res = await apiGet('/api/dashboard/hub-summary', { force, cacheMs: 30000 });
+      const qs = new URLSearchParams({ preset, compare });
+      if (preset === 'custom' && fromDate && toDate) {
+        qs.set('from_date', fromDate);
+        qs.set('to_date', toDate);
+      }
+      const res = await apiGet(`/api/dashboard/hub-summary?${qs.toString()}`, { force, cacheMs: 30000 });
       setData(res);
     } catch (err: any) {
       onToast(err.message, 'err');
@@ -52,7 +86,10 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
     }
   };
 
-  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (preset === 'custom' && (!fromDate || !toDate)) return;
+    load(false);
+  }, [preset, compare, fromDate, toDate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const jump = (tab: string, intent?: NavIntent) => {
     onNavigate?.(tab, intent);
@@ -66,6 +103,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
     );
   }
 
+  const f = data?.filter || {};
   const s = data?.sales || {};
   const o = data?.operations || {};
   const w = data?.warehouse || {};
@@ -75,25 +113,176 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
 
   const recentMonths = s.recent_months || [];
   const maxMonthRev = Math.max(1, ...recentMonths.map((m: any) => Number(m.net_sales_excl ?? m.net_sales_incl ?? 0)));
-  const agingOver6mPct = w.aging_total_val > 0 ? Number(((w.aging_over_6m_val / w.aging_total_val) * 100).toFixed(1)) : 0;
+  const agingOver6mPct = w.aging_over_6m_pct ?? (w.aging_total_val > 0 ? Number(((w.aging_over_6m_val / w.aging_total_val) * 100).toFixed(1)) : 0);
+  const agingOver12mPct = w.aging_over_12m_pct ?? (w.aging_total_val > 0 ? Number(((w.aging_over_12m_val / w.aging_total_val) * 100).toFixed(1)) : 0);
   const whUtilPct = w.capacity_m2 > 0 ? Math.min(100, Math.round((w.footprint_m2 / w.capacity_m2) * 100)) : 0;
 
+  const PRESET_TABS: Array<{ id: DashPreset; vi: string; en: string }> = [
+    { id: 'today', vi: 'Hôm nay', en: 'Today' },
+    { id: '7d', vi: '7 ngày', en: '7D' },
+    { id: 'this_month', vi: 'Tháng này', en: 'This Month' },
+    { id: 'last_month', vi: 'Tháng trước', en: 'Last Month' },
+    { id: 'quarter', vi: 'Quý này', en: 'Quarter' },
+    { id: 'ytd', vi: 'Năm nay', en: 'YTD' },
+  ];
+
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold text-[#3B281A] flex items-center gap-2">
-            <LayoutDashboard className="w-6 h-6 text-[#234E36]" />
-            {t('Tổng quan Điều hành — benom hub 3.0', 'Executive Overview — benom hub 3.0')}
-          </h1>
-          <p className="text-xs text-[#6e5543] mt-0.5">
-            {t(
-              'Toàn cảnh 6 trụ cột: Sales · Operations · Warehouse · Logistics · Allowance · Products — bấm vào từng nút để đi thẳng vào phân hệ chi tiết.',
-              'Live 6-pillar overview: Sales · Operations · Warehouse · Logistics · Allowance · Products — click any link to jump directly into its module.'
-            )}
-          </p>
+    <div className="space-y-4">
+      {/* Header + Unified Global Time & Comparison Bar */}
+      <div className="bg-[#FFFDF9] border border-[#E6DAC8] rounded-2xl p-4 shadow-xs space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-extrabold text-[#3B281A] flex items-center gap-2">
+              <LayoutDashboard className="w-6 h-6 text-[#234E36]" />
+              {t('Tổng quan Điều hành — benom hub 3.0', 'Executive Overview — benom hub 3.0')}
+            </h1>
+            <p className="text-xs text-[#6e5543] mt-0.5">
+              {t(
+                'Đồng bộ trục thời gian cho toàn bộ 6 trụ cột — dành cho Brand Manager & BOD theo dõi mỗi ngày.',
+                'Unified reporting period across all 6 pillars — built for daily Brand Manager & BOD review.'
+              )}
+            </p>
+          </div>
+          {f.label && (
+            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FAF7F2] border border-[#D6BCA5] text-xs font-bold text-[#3B281A]">
+              <Calendar className="w-3.5 h-3.5 text-[#234E36]" />
+              <span>{f.label}</span>
+              {f.prev_label && compare !== 'none' && (
+                <span className="text-[#7A6656] font-semibold">vs {f.prev_label}</span>
+              )}
+            </div>
+          )}
         </div>
+
+        {/* Filter Controls Row */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#EFE6D8]">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="inline-flex flex-wrap rounded-xl border border-[#D6BCA5] bg-[#FAF7F2] p-0.5 text-xs">
+              {PRESET_TABS.map(tab => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setPreset(tab.id);
+                    setFromDate('');
+                    setToDate('');
+                  }}
+                  className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer transition-colors ${
+                    preset === tab.id ? 'bg-[#3B281A] text-white shadow-xs' : 'text-[#563C28] hover:bg-[#EFE7DC]'
+                  }`}
+                >
+                  {t(tab.vi, tab.en)}
+                </button>
+              ))}
+            </div>
+
+            <Suspense fallback={null}>
+              <DateRangePicker
+                fromDate={preset === 'custom' ? fromDate : ''}
+                toDate={preset === 'custom' ? toDate : ''}
+                onChange={(fd, td) => {
+                  if (fd && td) {
+                    setFromDate(fd);
+                    setToDate(td);
+                    setPreset('custom');
+                  } else {
+                    setFromDate('');
+                    setToDate('');
+                    setPreset('this_month');
+                  }
+                }}
+              />
+            </Suspense>
+          </div>
+
+          <div className="flex items-center gap-2 text-xs">
+            <span className="text-[#7A6656] font-semibold hidden sm:inline">{t('So sánh:', 'Compare:')}</span>
+            <select
+              value={compare}
+              onChange={e => setCompare(e.target.value as DashCompare)}
+              className="px-2.5 py-1.5 rounded-xl border border-[#D6BCA5] bg-white font-bold text-[#3B281A] cursor-pointer outline-none"
+            >
+              <option value="prev">{t('Kỳ liền trước (MoM / PoP)', 'Previous Period (MoM / PoP)')}</option>
+              <option value="yoy">{t('Cùng kỳ năm trước (YoY)', 'Same Period Last Year (YoY)')}</option>
+              <option value="none">{t('Không so sánh', 'No Comparison')}</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* 4-KPI EXECUTIVE PULSE STRIP (Brand Manager & BOD 3-Second Health Check) */}
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+        <button
+          type="button"
+          onClick={() => canDo(user, 'sales', 'view') && jump('sales', { subTab: 'overview' })}
+          className="text-left bg-[#FFFDF9] hover:bg-[#FAF6EE] border border-[#E6DAC8] rounded-2xl p-3.5 shadow-xs transition cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[11px] font-bold text-[#6e5543]">{t('Doanh thu thuần (-VAT)', 'Net Sale (-VAT)')}</span>
+            <DeltaBadge value={s.rev_delta_pct} suffix="%" />
+          </div>
+          <div className="text-xl sm:text-2xl font-extrabold text-[#234E36] mt-1 font-mono">
+            {fmtShortVnd(s.net_sales_excl ?? 0)}
+          </div>
+          <div className="text-[11px] text-[#7A6656] mt-0.5">
+            {fmtNum(s.slips || 0)} {t('bill bán', 'slips')} • AOV {fmtShortVnd(s.aov || 0)}
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => canDo(user, 'sales', 'view') && jump('sales', { subTab: 'performance' })}
+          className="text-left bg-[#FFFDF9] hover:bg-[#FAF6EE] border border-[#E6DAC8] rounded-2xl p-3.5 shadow-xs transition cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[11px] font-bold text-[#6e5543] inline-flex items-center gap-1">
+              <TrendingUp className="w-3.5 h-3.5 text-[#224B85]" /> {t('Biên Lợi nhuận Gộp (% GP)', 'Gross Profit Margin (% GP)')}
+            </span>
+            <DeltaBadge value={s.gp_delta_pp} suffix="pp" />
+          </div>
+          <div className="text-xl sm:text-2xl font-extrabold text-[#224B85] mt-1 font-mono">
+            {Number(s.gp_pct || 0).toFixed(1)}%
+          </div>
+          <div className="text-[11px] text-[#7A6656] mt-0.5">
+            {t('Lãi gộp:', 'Gross Profit:')} <b className="text-[#3B281A]">{fmtShortVnd(s.gp_vnd || 0)}</b>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => canDo(user, 'delivery3pl', 'view') && jump('delivery3pl')}
+          className="text-left bg-[#FFFDF9] hover:bg-[#FAF6EE] border border-[#E6DAC8] rounded-2xl p-3.5 shadow-xs transition cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[11px] font-bold text-[#6e5543]">{t('Chi phí 3PL / Doanh thu', '3PL Cost / Net Sale')}</span>
+            <DeltaBadge value={l.fee_vs_store_delta_pp} suffix="pp" invert />
+          </div>
+          <div className="text-xl sm:text-2xl font-extrabold text-[#1D5B6B] mt-1 font-mono">
+            {Number(l.fee_vs_store_sales_pct || 0).toFixed(1)}%
+          </div>
+          <div className="text-[11px] text-[#7A6656] mt-0.5">
+            {t('Phí 3PL:', '3PL Cost:')} <b className="text-rose-700">{fmtShortVnd(l.month_fee_3pl || 0)}</b> • {t('Thu hồi:', 'Recov:')} <b>{l.cust_recovery_pct || 0}%</b>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => canDo(user, 'warehouse', 'view') && jump('warehouse', { subTab: 'aging' })}
+          className="text-left bg-rose-50/50 hover:bg-rose-50 border border-rose-200 rounded-2xl p-3.5 shadow-xs transition cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[11px] font-bold text-rose-900 inline-flex items-center gap-1">
+              <AlertTriangle className="w-3.5 h-3.5 text-rose-700" /> {t('Tồn kho > 12 tháng', 'Aging Stock > 12M')}
+            </span>
+            <DeltaBadge value={w.aging_12m_delta_pct} suffix="%" invert />
+          </div>
+          <div className="text-xl sm:text-2xl font-extrabold text-rose-800 mt-1 font-mono">
+            {fmtShortVnd(w.aging_over_12m_val || 0)}
+          </div>
+          <div className="text-[11px] text-rose-900/80 mt-0.5">
+            <b>{agingOver12mPct}%</b> {t('tổng tồn', 'of stock')} • {t('Cuối kỳ', 'As of')} {w.aging_month || '—'}
+          </div>
+        </button>
       </div>
 
       {/* 6 Executive Pillars Grid */}
@@ -109,25 +298,31 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                 <div>
                   <h2 className="text-sm font-extrabold text-[#3B281A]">Sales</h2>
                   <div className="text-[11px] text-[#7A6656]">
-                    {t('Kỳ POS mới nhất:', 'Latest POS month:')} <b>{s.latest_month || '—'}</b>
+                    {t('Kỳ báo cáo:', 'Period:')} <b>{f.label || s.latest_month || '—'}</b>
                   </div>
                 </div>
               </div>
-              <span className="px-2 py-0.5 rounded-full bg-blue-50 text-[#224B85] border border-blue-200 text-[10px] font-bold">
-                {s.total_months || 0} {t('tháng', 'mo')}
-              </span>
+              <DeltaBadge value={s.rev_delta_pct} suffix="%" />
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              <div className="bg-[#FBF7F0] rounded-xl p-3 border border-[#EFE6D8]">
-                <div className="text-[10px] font-semibold text-[#7A6656]">{t('Doanh thu kỳ mới (-VAT)', 'Latest Net Sale (-VAT)')}</div>
-                <div className="text-lg font-extrabold text-[#234E36] mt-0.5">{fmtShortVnd(s.net_sales_excl ?? s.net_sales_incl ?? 0)}</div>
-                <div className="text-[10px] text-[#7A6656]">{fmtNum(s.slips || 0)} {t('bill bán', 'slips')}</div>
+            <div className="grid grid-cols-3 gap-2">
+              <div className="bg-[#FBF7F0] rounded-xl p-2.5 border border-[#EFE6D8]">
+                <div className="text-[10px] font-semibold text-[#7A6656]">{t('Net Sale (-VAT)', 'Net Sale (-VAT)')}</div>
+                <div className="text-base font-extrabold text-[#234E36] mt-0.5 font-mono">{fmtShortVnd(s.net_sales_excl ?? 0)}</div>
+                <div className="text-[10px] text-[#7A6656]">{fmtNum(s.slips || 0)} {t('bill', 'slips')}</div>
               </div>
-              <div className="bg-[#FBF7F0] rounded-xl p-3 border border-[#EFE6D8]">
-                <div className="text-[10px] font-semibold text-[#7A6656]">AOV (-VAT) • UPT</div>
-                <div className="text-lg font-extrabold text-[#224B85] mt-0.5">{fmtShortVnd(s.aov || 0)}</div>
-                <div className="text-[10px] text-[#7A6656]">UPT {s.upt || 0} • <CreditCard className="w-2.5 h-2.5 inline" /> {s.cashless_pct || 0}%</div>
+              <div className="bg-[#FBF7F0] rounded-xl p-2.5 border border-[#EFE6D8]">
+                <div className="text-[10px] font-semibold text-[#7A6656] flex items-center justify-between gap-1">
+                  <span>% GP</span>
+                  <DeltaBadge value={s.gp_delta_pp} suffix="pp" />
+                </div>
+                <div className="text-base font-extrabold text-[#224B85] mt-0.5 font-mono">{Number(s.gp_pct || 0).toFixed(1)}%</div>
+                <div className="text-[10px] text-[#7A6656] font-mono">{fmtShortVnd(s.gp_vnd || 0)}</div>
+              </div>
+              <div className="bg-[#FBF7F0] rounded-xl p-2.5 border border-[#EFE6D8]">
+                <div className="text-[10px] font-semibold text-[#7A6656]">AOV • UPT</div>
+                <div className="text-base font-extrabold text-[#3B281A] mt-0.5 font-mono">{fmtShortVnd(s.aov || 0)}</div>
+                <div className="text-[10px] text-[#7A6656]">{s.upt || 0} • <CreditCard className="w-2.5 h-2.5 inline" /> {s.cashless_pct || 0}%</div>
               </div>
             </div>
 
@@ -135,7 +330,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
             {recentMonths.length > 0 && (
               <div className="pt-1">
                 <div className="flex items-center justify-between text-[10px] text-[#7A6656] mb-1">
-                  <span>{t('Xu hướng 6 tháng gần nhất (-VAT)', 'Last 6 Months Net Sale (-VAT)')}</span>
+                  <span>{t('Xu hướng 6 tháng đến kỳ chọn (-VAT)', '6-Month Net Sale Trend (-VAT)')}</span>
                   <span className="font-mono font-semibold text-[#3B281A]">
                     {t('Lũy kế:', 'Total:')} {fmtShortVnd(s.total_rev_all || 0)}
                   </span>
@@ -144,10 +339,11 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                   {recentMonths.map((m: any) => {
                     const revExcl = Number(m.net_sales_excl ?? m.net_sales_incl ?? 0);
                     const h = Math.max(14, Math.round((revExcl / maxMonthRev) * 100));
+                    const isSelectedMonth = m.sales_month === f.end_ym;
                     return (
                       <div key={m.sales_month} className="flex flex-col items-center gap-0.5 h-full justify-end" title={`${m.sales_month}: ${fmtVnd(revExcl)} (-VAT, ${m.slips} slips)`}>
-                        <div className="w-full rounded-t bg-[#224B85]/80 hover:bg-[#224B85]" style={{ height: `${h}%` }} />
-                        <span className="text-[9px] font-mono text-[#7A6656]">{String(m.sales_month).slice(5)}</span>
+                        <div className={`w-full rounded-t transition-colors ${isSelectedMonth ? 'bg-[#234E36]' : 'bg-[#224B85]/70 hover:bg-[#224B85]'}`} style={{ height: `${h}%` }} />
+                        <span className={`text-[9px] font-mono ${isSelectedMonth ? 'font-extrabold text-[#234E36]' : 'text-[#7A6656]'}`}>{String(m.sales_month).slice(5)}</span>
                       </div>
                     );
                   })}
@@ -189,7 +385,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
               <div className="flex items-center gap-1.5 flex-wrap justify-end">
                 {o.month_orders > 0 && (
                   <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-[#234E36] border border-emerald-200 text-[10px] font-bold">
-                    {o.current_month?.slice(5)}: {o.month_completion_pct || 0}% ({o.month_done}/{o.month_orders})
+                    {o.month_completion_pct || 0}% ({o.month_done}/{o.month_orders})
                   </span>
                 )}
                 {o.avg_csat > 0 && (
@@ -206,10 +402,13 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                 onClick={() => canDo(user, 'orders', 'view') && jump('orders', { subTab: 'orders' })}
                 className="text-left bg-[#FBF7F0] hover:bg-[#F3EADF] rounded-xl p-3 border border-[#EFE6D8] transition cursor-pointer"
               >
-                <div className="text-[10px] font-semibold text-[#7A6656]">{t('Tổng đơn giao/lắp', 'Total Dispatch Orders')}</div>
-                <div className="text-lg font-extrabold text-[#3B281A] mt-0.5">{fmtNum(o.total_orders || 0)}</div>
+                <div className="text-[10px] font-semibold text-[#7A6656]">{t('Đơn giao/lắp trong kỳ', 'Period Dispatch Orders')}</div>
+                <div className="flex items-baseline gap-1.5 mt-0.5 flex-wrap">
+                  <div className="text-lg font-extrabold text-[#3B281A]">{fmtNum(o.month_orders || 0)}</div>
+                  {compare !== 'none' && <DeltaBadge value={o.orders_delta_pct} />}
+                </div>
                 <div className="text-[10px] text-[#7A6656]">
-                  {t('Đang xử lý:', 'Open:')} <b className="text-amber-800">{fmtNum(o.open_orders || 0)}</b> • {t('Xong:', 'Done:')} <b className="text-[#234E36]">{fmtNum(o.done_orders || 0)}</b>
+                  {t('Đang xử lý:', 'Open:')} <b className="text-amber-800">{fmtNum(o.open_orders || 0)}</b> • {t('Lũy kế:', 'All:')} <b>{fmtNum(o.total_orders || 0)}</b>
                 </div>
               </button>
               <button
@@ -290,17 +489,30 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
             </div>
 
             <div className="space-y-1.5">
-              <button
-                type="button"
-                onClick={() => canDo(user, 'warehouse', 'view') && jump('warehouse', { subTab: 'aging' })}
-                className="w-full flex items-center justify-between text-[11px] bg-amber-50/70 hover:bg-amber-100/70 border border-amber-200 rounded-xl px-3 py-2 text-amber-950 transition cursor-pointer"
-              >
-                <span className="inline-flex items-center gap-1 font-semibold">
-                  <Clock className="w-3.5 h-3.5 text-amber-700" />
-                  {t('Tồn Aging > 6 tháng:', 'Aging > 6M Stock:')}
-                </span>
-                <span className="font-mono font-bold">{fmtShortVnd(w.aging_over_6m_val || 0)} ({agingOver6mPct}%) →</span>
-              </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => canDo(user, 'warehouse', 'view') && jump('warehouse', { subTab: 'aging' })}
+                  className="w-full flex items-center justify-between text-[11px] bg-amber-50/75 hover:bg-amber-100/75 border border-amber-200 rounded-xl px-2.5 py-2 text-amber-950 transition cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-1 font-semibold">
+                    <Clock className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                    {t('Tồn > 6 tháng', 'Aging > 6M')}
+                  </span>
+                  <span className="font-mono font-bold">{fmtShortVnd(w.aging_over_6m_val || 0)} ({agingOver6mPct}%) →</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => canDo(user, 'warehouse', 'view') && jump('warehouse', { subTab: 'aging' })}
+                  className="w-full flex items-center justify-between text-[11px] bg-rose-50/85 hover:bg-rose-100/85 border border-rose-300 rounded-xl px-2.5 py-2 text-rose-950 transition cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-1 font-semibold">
+                    <AlertTriangle className="w-3.5 h-3.5 text-rose-700 shrink-0" />
+                    {t('Tồn > 12 tháng', 'Aging > 12M')}
+                  </span>
+                  <span className="font-mono font-bold text-rose-800">{fmtShortVnd(w.aging_over_12m_val || 0)} ({agingOver12mPct}%) →</span>
+                </button>
+              </div>
               {(w.negative_skus_3001 > 0 || w.replenish_needed_count > 0) && (
                 <button
                   type="button"
@@ -346,7 +558,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                 <div>
                   <h2 className="text-sm font-extrabold text-[#3B281A]">Logistics (3PL)</h2>
                   <div className="text-[11px] text-[#7A6656]">
-                    {t('Kỳ đối soát 3PL mới nhất:', 'Latest 3PL period:')} <b>{l.latest_month || '—'}</b>
+                    {t('Kỳ báo cáo:', 'Period:')} <b>{f.label || l.latest_month || '—'}</b>
                   </div>
                 </div>
               </div>
@@ -367,8 +579,11 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
 
             <div className="grid grid-cols-2 gap-2.5">
               <div className="bg-[#FBF7F0] rounded-xl p-3 border border-[#EFE6D8]">
-                <div className="text-[10px] font-semibold text-[#7A6656]">{t('Phí 3PL thực chi (tháng)', '3PL Cost (Month)')}</div>
-                <div className="text-lg font-extrabold text-rose-700 mt-0.5">{fmtShortVnd(l.month_fee_3pl || 0)}</div>
+                <div className="text-[10px] font-semibold text-[#7A6656]">{t('Phí 3PL thực chi (kỳ)', '3PL Cost (Period)')}</div>
+                <div className="flex items-baseline gap-1.5 mt-0.5 flex-wrap">
+                  <div className="text-lg font-extrabold text-rose-700">{fmtShortVnd(l.month_fee_3pl || 0)}</div>
+                  {compare !== 'none' && <DeltaBadge value={l.fee_3pl_delta_pct} invert />}
+                </div>
                 <div className="text-[10px] text-[#7A6656]">{fmtNum(l.month_slips || 0)} {t('đơn giao', 'slips')}</div>
               </div>
               <div className="bg-[#FBF7F0] rounded-xl p-3 border border-[#EFE6D8]">
@@ -417,7 +632,7 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
 
             <div className="grid grid-cols-2 gap-2.5">
               <div className="bg-[#FBF7F0] rounded-xl p-3 border border-[#EFE6D8]">
-                <div className="text-[10px] font-semibold text-[#7A6656]">{t('Đơn lắp đặt đủ chuẩn', 'Eligible Install Jobs')}</div>
+                <div className="text-[10px] font-semibold text-[#7A6656]">{t('Đơn lắp đặt trong kỳ', 'Period Install Jobs')}</div>
                 <div className="text-lg font-extrabold text-[#3B281A] mt-0.5">{fmtNum(a.completed_installs || 0)}</div>
                 <div className="text-[10px] text-[#7A6656]">{t('Tổng đơn lắp:', 'Total install:')} {fmtNum(a.eligible_orders || 0)}</div>
               </div>
@@ -494,10 +709,13 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                 onClick={() => canDo(user, 'merchandise', 'view') && jump('merchandise', { subTab: 'orders' })}
                 className="text-left bg-[#FBF7F0] hover:bg-[#F3EADF] rounded-xl p-3 border border-[#EFE6D8] transition cursor-pointer"
               >
-                <div className="text-[10px] font-semibold text-[#7A6656]">{t('Đơn đặt hàng (PO)', 'Purchase Orders')}</div>
-                <div className="text-lg font-extrabold text-[#4E2C61] mt-0.5">{fmtNum(p.total_pos || 0)}</div>
+                <div className="text-[10px] font-semibold text-[#7A6656]">{t('PO phát sinh trong kỳ', 'Period POs')}</div>
+                <div className="text-lg font-extrabold text-[#4E2C61] mt-0.5">
+                  {fmtNum(p.period_pos ?? p.total_pos ?? 0)}
+                  {p.period_po_value > 0 && <span className="text-[11px] font-bold text-[#7A6656] ml-1.5">({fmtShortVnd(p.period_po_value)})</span>}
+                </div>
                 <div className="text-[10px] text-[#7A6656]">
-                  {t('Đang mở:', 'Open:')} <b>{p.open_pos || 0}</b> • HDLR: <b>{p.guides_count || 0}</b>
+                  {t('Đang mở:', 'Open:')} <b>{p.open_pos || 0}</b> • {t('Tổng:', 'All:')} <b>{p.total_pos || 0}</b> • HDLR: <b>{p.guides_count || 0}</b>
                 </div>
               </button>
             </div>

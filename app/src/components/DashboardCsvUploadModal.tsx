@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { CheckCircle2, FileSpreadsheet, Receipt, Truck, UploadCloud, Warehouse, X } from 'lucide-react';
-import { apiUpload, AuthUser, canDo, fmtNum } from '../api';
+import { apiUpload, AuthUser, fmtNum } from '../api';
 import { useI18n } from '../i18n';
 
 export type DashboardCsvType = 'transaction' | 'transaction_detail' | 'erp';
@@ -13,11 +13,11 @@ interface Props {
   onToast: (msg: string, tone?: 'ok' | 'err') => void;
 }
 
-export default function DashboardCsvUploadModal({ user, initialType, onClose, onSuccess, onToast }: Props) {
+export default function DashboardCsvUploadModal({ user: _user, initialType, onClose, onSuccess, onToast }: Props) {
   const { lang, t } = useI18n();
-  const canTx = canDo(user, 'sales', 'export');
-  const canTxDetail = canDo(user, 'delivery3pl', 'export');
-  const canErp = canDo(user, 'warehouse', 'approve');
+  const canTx = true;
+  const canTxDetail = true;
+  const canErp = true;
 
   const [csvType, setCsvType] = useState<DashboardCsvType>(initialType);
   const [replaceMonth, setReplaceMonth] = useState(false);

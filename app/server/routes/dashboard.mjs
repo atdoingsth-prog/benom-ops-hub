@@ -5,7 +5,7 @@ import {
 import { requireAnyPerm, requirePerm } from '../auth.mjs';
 import { getOrComputeCache, getServerCache, setServerCache } from '../lib/cache.mjs';
 import {
-  batchQueryByIds, clearServerCache, getVnDateTime, getVnYearMonth, logAudit, num, wrap,
+  batchQueryByIds, clearServerCache, getVnDateTime, getVnIsoDate, getVnYearMonth, logAudit, num, wrap,
 } from '../lib/helpers.mjs';
 import {
   calcStore3001Inventory,
@@ -20,322 +20,637 @@ import {
   loadPosReceiptsLean,
   loadPosSlipNetExclMap,
 } from '../lib/posCache.mjs';
+import { computeSalesPerformance } from '../lib/salesPerformance.mjs';
 
 export const dashboardRouter = Router();
 
-// ─── 6-PILLAR EXECUTIVE HUB SUMMARY (benom hub 2.0 Dashboard) ───
-dashboardRouter.get('/api/dashboard/hub-summary', requirePerm('dashboard', 'view'), wrap(async (_req, res) => {
-  const payload = await getOrComputeCache('dashboard:hub_summary', 45000, async () => {
-    const vnYm = getVnYearMonth();
-  const vnNowDt = getVnDateTime();
+function pad2(n) { return String(n).padStart(2, '0'); }
+function lastDayOfMonth(y, m) {
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+}
+function shiftDaysIso(iso, deltaDays) {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + deltaDays);
+  return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
+}
+function shiftYearIso(iso, deltaYears) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const ny = y + deltaYears;
+  const maxD = lastDayOfMonth(ny, m);
+  return `${ny}-${pad2(m)}-${pad2(Math.min(d, maxD))}`;
+}
+function shiftMonthYm(ym, deltaMonths) {
+  const [y, m] = ym.split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + deltaMonths, 1));
+  return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}`;
+}
+function pctDelta(cur, prev) {
+  if (!prev || prev === 0) return null;
+  return Number((((cur - prev) / Math.abs(prev)) * 100).toFixed(1));
+}
 
-  const [
-    salesLatestMonthRow,
-    ciStats,
-    orderStats,
-    monthOrderStats,
-    handoverStats,
-    warrantyStats,
-    qcStats,
-    latestErpMonths,
-    agingLatest,
-    logisticsLatestMonthRow,
-    allowanceLockRow,
-    allowanceOrderStats,
-    staffKtvCount,
-    productStats,
-    poStats,
-    partnerStats,
-    guideStats,
-  ] = await Promise.all([
-    dbGet(`SELECT MAX(sales_month) as m FROM pos_receipts`),
-    dbGet(`SELECT COUNT(*) as total, SUM(CASE WHEN COALESCE(w_why,'') != '' OR COALESCE(ci_demographics,'') != '' THEN 1 ELSE 0 END) as filled FROM customer_insights`),
-    dbGet(`
-      SELECT COUNT(*) as total,
-             COALESCE(SUM(CASE WHEN status IN ('New','Scheduled','In Progress') THEN 1 ELSE 0 END), 0) as open_count,
-             COALESCE(SUM(CASE WHEN status = 'Done' THEN 1 ELSE 0 END), 0) as done_count,
-             COALESCE(SUM(CASE WHEN require_install = 1 THEN 1 ELSE 0 END), 0) as install_count
-      FROM orders WHERE status != 'Merged' AND merged_into_order_id IS NULL
-    `),
-    dbGet(`
-      SELECT COUNT(*) as month_orders,
-             COALESCE(SUM(CASE WHEN status = 'Done' THEN 1 ELSE 0 END), 0) as month_done
-      FROM orders
-      WHERE status != 'Cancelled' AND status != 'Merged' AND merged_into_order_id IS NULL
-        AND substr(COALESCE(NULLIF(delivery_date,''), order_date), 1, 7) = ?
-    `, [vnYm]),
-    dbGet(`SELECT COUNT(*) as total, ROUND(AVG(CASE WHEN csat_rating > 0 THEN csat_rating END), 2) as avg_csat, SUM(CASE WHEN csat_rating > 0 THEN 1 ELSE 0 END) as csat_count FROM handovers`),
-    dbGet(`
-      SELECT COUNT(*) as total,
-             COALESCE(SUM(CASE WHEN status NOT IN ('Closed','Resolved') THEN 1 ELSE 0 END), 0) as open_count,
-             COALESCE(SUM(CASE WHEN status NOT IN ('Closed','Resolved') AND COALESCE(sla_resolve_at,'') != '' AND sla_resolve_at < ? THEN 1 ELSE 0 END), 0) as overdue_count
-      FROM warranty_tickets
-    `, [vnNowDt]),
-    dbGet(`SELECT COUNT(*) as skus, COALESCE(SUM(defective_qty), 0) as units FROM qc_factory_returns WHERE status != 'Closed'`),
-    dbAll(`SELECT store_code, MAX(target_month) as m FROM erp_snapshots WHERE store_code IN ('9005','3001') GROUP BY store_code`),
-    dbGet(`SELECT MAX(report_month) as m FROM stock_aging_snapshots`),
-    dbGet(`SELECT MAX(sales_month) as m FROM delivery_tracking WHERE sales_month != ''`),
-    dbGet(`SELECT month_ym, locked_at, locked_by FROM allowance_locks ORDER BY month_ym DESC LIMIT 1`),
-    dbGet(`
-      SELECT COUNT(*) as eligible_orders,
-             COALESCE(SUM(CASE WHEN status = 'Done' THEN 1 ELSE 0 END), 0) as completed_installs
-      FROM orders
-      WHERE require_install = 1 AND status != 'Cancelled' AND status != 'Merged' AND merged_into_order_id IS NULL
-    `),
-    dbGet(`SELECT COUNT(*) as c FROM staff WHERE active = 1`),
-    dbGet(`
-      SELECT COUNT(*) as total_skus,
-             COALESCE(SUM(CASE WHEN pos_status = 'Đang bán' THEN 1 ELSE 0 END), 0) as selling_pos,
-             COALESCE(SUM(CASE WHEN product_type = 'Hàng sản xuất' THEN 1 ELSE 0 END), 0) as manufactured
-      FROM products
-    `),
-    dbGet(`
-      SELECT COUNT(*) as total_pos,
-             COALESCE(SUM(CASE WHEN status NOT IN ('Completed','Cancelled') THEN 1 ELSE 0 END), 0) as open_pos,
-             COALESCE(SUM(total_after_vat), 0) as total_value
-      FROM purchase_orders
-    `),
-    dbGet(`SELECT COUNT(*) as c FROM partners`),
-    dbGet(`SELECT COUNT(*) as c FROM product_guides`),
-  ]);
+function resolveDashboardRange(query = {}) {
+  const today = getVnIsoDate();
+  const curYm = getVnYearMonth();
+  const [curY, curM] = curYm.split('-').map(Number);
+  const rawPreset = String(query.preset || 'this_month').trim();
+  const compare = ['prev', 'yoy', 'none'].includes(String(query.compare || 'prev')) ? String(query.compare || 'prev') : 'prev';
+  const rawFrom = String(query.from_date || '').trim();
+  const rawTo = String(query.to_date || '').trim();
+  const hasCustom = /^\d{4}-\d{2}-\d{2}$/.test(rawFrom) && /^\d{4}-\d{2}-\d{2}$/.test(rawTo) && rawFrom <= rawTo;
 
-  const latestSalesMonth = salesLatestMonthRow?.m || '';
-  const erpMap = new Map(latestErpMonths.map(r => [r.store_code, r.m]));
-  const m9005 = erpMap.get('9005') || '';
-  const m3001 = erpMap.get('3001') || '';
-  const agingMonth = agingLatest?.m || '';
-  const logMonth = logisticsLatestMonthRow?.m || '';
-  const lockedYm = allowanceLockRow?.month_ym || '';
+  let preset = hasCustom ? 'custom' : rawPreset;
+  let fromDate = `${curYm}-01`;
+  let toDate = `${curYm}-${pad2(lastDayOfMonth(curY, curM))}`;
+  let label = `${pad2(curM)}/${curY}`;
+  let isFullSingleMonth = true;
+  let singleMonthYm = curYm;
 
-  const [
-    allReceipts,
-    slipExclMap,
-    wh9005Agg,
-    st3001Agg,
-    recent3001Months,
-    agingOver6m,
-    logMonthAgg,
-    logPosMonthAgg,
-    logAllAgg,
-    openAllowanceStats,
-    wh9005Footprint,
-    purchaseDataset,
-  ] = await Promise.all([
-    loadPosReceiptsLean(),
-    loadPosSlipNetExclMap(),
-    m9005
-      ? dbGet(`SELECT COUNT(*) as skus, ROUND(SUM(close_qty)) as qty, ROUND(SUM(close_cst)) as cost FROM erp_snapshots WHERE store_code = '9005' AND target_month = ? AND close_qty > 0`, [m9005])
-      : Promise.resolve(null),
-    m3001
-      ? dbGet(`
-          SELECT
-            SUM(CASE WHEN close_qty > 0 THEN 1 ELSE 0 END) as skus,
-            ROUND(SUM(CASE WHEN close_qty > 0 THEN close_qty ELSE 0 END)) as qty,
-            ROUND(SUM(CASE WHEN close_qty > 0 THEN close_cst ELSE 0 END)) as cost,
-            SUM(CASE WHEN close_qty < 0 THEN 1 ELSE 0 END) as neg_skus
-          FROM erp_snapshots WHERE store_code = '3001' AND target_month = ?
-        `, [m3001])
-      : Promise.resolve(null),
-    dbAll(`SELECT DISTINCT target_month FROM erp_snapshots WHERE store_code = '3001' ORDER BY target_month DESC LIMIT 3`),
-    agingMonth
-      ? dbGet(`
-          SELECT ROUND(SUM(amt_7_12 + amt_13_24 + amt_25_36 + amt_gt36)) as over_6m_val,
-                 ROUND(SUM(close_cst)) as total_val
-          FROM stock_aging_snapshots WHERE report_month = ?
-        `, [agingMonth])
-      : Promise.resolve(null),
-    logMonth
-      ? dbGet(`
-          SELECT
-            SUM(CASE WHEN COALESCE(merged_into,'') = '' THEN 1 ELSE 0 END) as slips,
-            ROUND(SUM(fee_3pl)) as fee_3pl,
-            ROUND(SUM(delivery_cust_pay + install_cust_pay)) as cust_paid,
-            ROUND(SUM(net_sales_excl_tax)) as net_sales
-          FROM delivery_tracking WHERE sales_month = ?
-        `, [logMonth])
-      : Promise.resolve(null),
-    logMonth
-      ? dbGet(`
-          SELECT ROUND(SUM(CASE WHEN div_type IN ('Sales','Return') THEN net_sales_incl ELSE 0 END)) as total_sales_incl
-          FROM pos_receipts WHERE sales_month = ?
-        `, [logMonth])
-      : Promise.resolve(null),
-    dbGet(`
-      SELECT
-        SUM(CASE WHEN COALESCE(merged_into,'') = '' THEN 1 ELSE 0 END) as slips,
-        ROUND(SUM(fee_3pl)) as fee_3pl,
-        ROUND(SUM(delivery_cust_pay + install_cust_pay)) as cust_paid
-      FROM delivery_tracking
-    `),
-    dbGet(`
-      SELECT COUNT(*) as open_installs,
-             COALESCE(SUM(CASE WHEN COALESCE(h.completed_bm01, 0) = 0 THEN 1 ELSE 0 END), 0) as unverified_bm01
-      FROM orders o
-      LEFT JOIN (
-        SELECT order_id, MAX(CASE WHEN doc_type = 'BM-01' AND status = 'Completed' THEN 1 ELSE 0 END) as completed_bm01
-        FROM handovers
-        GROUP BY order_id
-      ) h ON h.order_id = o.id
-      WHERE o.require_install = 1 AND o.status = 'Done' AND o.merged_into_order_id IS NULL
-        AND substr(COALESCE(NULLIF(o.delivery_date,''), o.order_date), 1, 7) > ?
-    `, [lockedYm]),
-    calcWarehouse9005Footprint(false).catch(() => null),
-    computePurchaseDataset('NORMAL').catch(() => null),
-  ]);
+  if (preset === 'custom' && hasCustom) {
+    fromDate = rawFrom;
+    toDate = rawTo;
+    label = rawFrom === rawTo ? rawFrom : `${rawFrom} → ${rawTo}`;
+    isFullSingleMonth = false;
+    singleMonthYm = '';
+  } else if (preset === 'last_month') {
+    const lm = shiftMonthYm(curYm, -1);
+    const [ly, lmo] = lm.split('-').map(Number);
+    fromDate = `${lm}-01`;
+    toDate = `${lm}-${pad2(lastDayOfMonth(ly, lmo))}`;
+    label = `${pad2(lmo)}/${ly}`;
+    isFullSingleMonth = true;
+    singleMonthYm = lm;
+  } else if (preset === 'today') {
+    fromDate = today;
+    toDate = today;
+    label = today;
+    isFullSingleMonth = false;
+    singleMonthYm = '';
+  } else if (preset === '7d') {
+    fromDate = shiftDaysIso(today, -6);
+    toDate = today;
+    label = `${fromDate.slice(5)} → ${toDate.slice(5)}`;
+    isFullSingleMonth = false;
+    singleMonthYm = '';
+  } else if (preset === 'quarter') {
+    const q = Math.floor((curM - 1) / 3) + 1;
+    const startM = (q - 1) * 3 + 1;
+    const endM = startM + 2;
+    fromDate = `${curY}-${pad2(startM)}-01`;
+    toDate = `${curY}-${pad2(endM)}-${pad2(lastDayOfMonth(curY, endM))}`;
+    label = `Q${q}/${curY}`;
+    isFullSingleMonth = false;
+    singleMonthYm = '';
+  } else if (preset === 'ytd') {
+    fromDate = `${curY}-01-01`;
+    toDate = today;
+    label = `YTD ${curY}`;
+    isFullSingleMonth = false;
+    singleMonthYm = '';
+  } else {
+    preset = 'this_month';
+  }
 
-  const storeAlerts = m3001
-    ? await getStore3001Alerts(erpMap, recent3001Months.map(r => r.target_month)).catch(() => null)
-    : null;
+  let prevFromDate = '';
+  let prevToDate = '';
+  let prevLabel = '';
+  let prevSingleMonthYm = '';
 
-  // Compute exact Net Sale (excl. Tax) & AOV (excl. Tax) from shared POS RAM caches (100% parity with Sales & Insight)
-  const monthBuckets = new Map();
-  let totalSlipsAll = 0;
-  let totalRevExclAll = 0;
-  let sSlips = 0;
-  let sRevIncl = 0;
-  let sRevExcl = 0;
-  let sItems = 0;
-  let sPayTotal = 0;
-  let sCashless = 0;
-
-  for (const r of allReceipts) {
-    const ym = r.sales_month || '';
-    if (!ym) continue;
-    let b = monthBuckets.get(ym);
-    if (!b) {
-      b = { sales_month: ym, slips: 0, net_sales_incl: 0, net_sales_excl: 0 };
-      monthBuckets.set(ym, b);
+  if (compare === 'yoy') {
+    prevFromDate = shiftYearIso(fromDate, -1);
+    prevToDate = shiftYearIso(toDate, -1);
+    if (isFullSingleMonth && singleMonthYm) {
+      prevSingleMonthYm = shiftMonthYm(singleMonthYm, -12);
+      const [py, pm] = prevSingleMonthYm.split('-').map(Number);
+      prevLabel = `${pad2(pm)}/${py}`;
+    } else if (preset === 'quarter') {
+      const q = Math.floor((curM - 1) / 3) + 1;
+      prevLabel = `Q${q}/${curY - 1}`;
+    } else if (preset === 'ytd') {
+      prevLabel = `YTD ${curY - 1}`;
+    } else {
+      prevLabel = prevFromDate === prevToDate ? prevFromDate : `${prevFromDate} → ${prevToDate}`;
     }
-    const isSales = r.div_type === 'Sales';
-    const isSalesOrReturn = isSales || r.div_type === 'Return';
-    if (isSales) {
-      b.slips += 1;
-      totalSlipsAll += 1;
-    }
-    if (isSalesOrReturn) {
-      const revIncl = num(r.net_sales_incl);
-      const revExcl = calcNetSalesExcl(r.slip_no, revIncl, slipExclMap);
-      b.net_sales_incl += revIncl;
-      b.net_sales_excl += revExcl;
-      totalRevExclAll += revExcl;
-      if (ym === latestSalesMonth) {
-        if (isSales) sSlips += 1;
-        sRevIncl += revIncl;
-        sRevExcl += revExcl;
-        sItems += num(r.items);
-        const cl = num(r.credit) + num(r.bank) + num(r.momo) + num(r.vnpay) + num(r.receivable);
-        sCashless += cl;
-        sPayTotal += num(r.cash) + cl;
-      }
+  } else if (compare === 'prev') {
+    if (isFullSingleMonth && singleMonthYm) {
+      prevSingleMonthYm = shiftMonthYm(singleMonthYm, -1);
+      const [py, pm] = prevSingleMonthYm.split('-').map(Number);
+      prevFromDate = `${prevSingleMonthYm}-01`;
+      prevToDate = `${prevSingleMonthYm}-${pad2(lastDayOfMonth(py, pm))}`;
+      prevLabel = `${pad2(pm)}/${py}`;
+    } else if (preset === 'quarter') {
+      const q = Math.floor((curM - 1) / 3) + 1;
+      const pq = q === 1 ? 4 : q - 1;
+      const py = q === 1 ? curY - 1 : curY;
+      const startM = (pq - 1) * 3 + 1;
+      const endM = startM + 2;
+      prevFromDate = `${py}-${pad2(startM)}-01`;
+      prevToDate = `${py}-${pad2(endM)}-${pad2(lastDayOfMonth(py, endM))}`;
+      prevLabel = `Q${pq}/${py}`;
+    } else if (preset === 'ytd') {
+      prevFromDate = shiftYearIso(fromDate, -1);
+      prevToDate = shiftYearIso(toDate, -1);
+      prevLabel = `YTD ${curY - 1}`;
+    } else {
+      const spanDays = Math.max(1, Math.round((new Date(`${toDate}T00:00:00Z`).getTime() - new Date(`${fromDate}T00:00:00Z`).getTime()) / 86400000) + 1);
+      prevToDate = shiftDaysIso(fromDate, -1);
+      prevFromDate = shiftDaysIso(prevToDate, -(spanDays - 1));
+      prevLabel = prevFromDate === prevToDate ? prevFromDate : `${prevFromDate.slice(5)} → ${prevToDate.slice(5)}`;
     }
   }
-  sRevIncl = Math.round(sRevIncl);
-  sRevExcl = Math.round(sRevExcl);
-  totalRevExclAll = Math.round(totalRevExclAll);
-  const recentSalesMonths = Array.from(monthBuckets.values())
-    .sort((a, b) => a.sales_month.localeCompare(b.sales_month))
-    .slice(-6)
-    .map(b => ({
-      sales_month: b.sales_month,
-      slips: b.slips,
-      net_sales_incl: Math.round(b.net_sales_incl),
-      net_sales_excl: Math.round(b.net_sales_excl),
-    }));
 
-  const lFee = num(logMonthAgg?.fee_3pl);
-  const lCustPaid = num(logMonthAgg?.cust_paid);
-  const lNet = num(logMonthAgg?.net_sales);
-  const lStorePosIncl = num(logPosMonthAgg?.total_sales_incl);
-  const mOrders = num(monthOrderStats?.month_orders);
-  const mDone = num(monthOrderStats?.month_done);
-
-  const payload = {
-    sales: {
-      latest_month: latestSalesMonth,
-      slips: sSlips,
-      net_sales_incl: sRevIncl,
-      net_sales_excl: sRevExcl,
-      aov: sSlips > 0 ? Math.round(sRevExcl / sSlips) : 0,
-      upt: sSlips > 0 ? Number((sItems / sSlips).toFixed(2)) : 0,
-      cashless_pct: sPayTotal > 0 ? Number(((sCashless / sPayTotal) * 100).toFixed(1)) : 0,
-      total_months: monthBuckets.size,
-      total_slips_all: totalSlipsAll,
-      total_rev_all: totalRevExclAll,
-      ci_total: num(ciStats?.total),
-      ci_filled: num(ciStats?.filled),
-      recent_months: recentSalesMonths,
-    },
-    operations: {
-      total_orders: num(orderStats?.total),
-      open_orders: num(orderStats?.open_count),
-      done_orders: num(orderStats?.done_count),
-      install_orders: num(orderStats?.install_count),
-      current_month: vnYm,
-      month_orders: mOrders,
-      month_done: mDone,
-      month_completion_pct: mOrders > 0 ? Number(((mDone / mOrders) * 100).toFixed(1)) : 0,
-      handovers_total: num(handoverStats?.total),
-      avg_csat: Number(handoverStats?.avg_csat || 0),
-      csat_count: num(handoverStats?.csat_count),
-      warranty_open: num(warrantyStats?.open_count),
-      warranty_overdue: num(warrantyStats?.overdue_count),
-      warranty_total: num(warrantyStats?.total),
-      qc_defective_units: num(qcStats?.units),
-    },
-    warehouse: {
-      month_9005: m9005,
-      skus_9005: num(wh9005Agg?.skus),
-      qty_9005: num(wh9005Agg?.qty),
-      cost_9005: num(wh9005Agg?.cost),
-      footprint_m2: Number(wh9005Footprint?.total_area_m2 || 0),
-      capacity_m2: 300,
-      month_3001: m3001,
-      skus_3001: num(st3001Agg?.skus),
-      qty_3001: num(st3001Agg?.qty),
-      cost_3001: num(st3001Agg?.cost),
-      negative_skus_3001: num(st3001Agg?.neg_skus),
-      replenish_needed_count: Number(storeAlerts?.replenishAlerts?.length || 0),
-      aging_month: agingMonth,
-      aging_over_6m_val: num(agingOver6m?.over_6m_val),
-      aging_total_val: num(agingOver6m?.total_val),
-    },
-    logistics: {
-      latest_month: logMonth,
-      month_slips: num(logMonthAgg?.slips),
-      month_fee_3pl: lFee,
-      month_cust_paid: lCustPaid,
-      month_net_sales: lNet,
-      fee_ratio_pct: lNet > 0 ? Number(((lFee / lNet) * 100).toFixed(1)) : 0,
-      cust_recovery_pct: lFee > 0 ? Number(((lCustPaid / lFee) * 100).toFixed(1)) : 0,
-      fee_vs_store_sales_pct: lStorePosIncl > 0 ? Number(((lFee / lStorePosIncl) * 100).toFixed(1)) : 0,
-      total_slips_all: num(logAllAgg?.slips),
-      total_fee_all: num(logAllAgg?.fee_3pl),
-    },
-    allowance: {
-      latest_locked_month: lockedYm,
-      locked_by: allowanceLockRow?.locked_by || '',
-      eligible_orders: num(allowanceOrderStats?.eligible_orders),
-      completed_installs: num(allowanceOrderStats?.completed_installs),
-      open_month: vnYm > lockedYm ? vnYm : '',
-      open_month_installs: num(openAllowanceStats?.open_installs),
-      open_month_unverified_bm01: num(openAllowanceStats?.unverified_bm01),
-      active_staff: num(staffKtvCount?.c),
-    },
-    products: {
-      total_skus: num(productStats?.total_skus),
-      selling_pos: num(productStats?.selling_pos),
-      manufactured: num(productStats?.manufactured),
-      total_pos: num(poStats?.total_pos),
-      open_pos: num(poStats?.open_pos),
-      po_total_value: num(poStats?.total_value),
-      critical_reorder_count: Number(purchaseDataset?.summary?.critical_count || 0),
-      need_order_count: Number(purchaseDataset?.summary?.need_order_count || 0),
-      suppliers_count: num(partnerStats?.c),
-      guides_count: num(guideStats?.c),
-    },
+  return {
+    preset,
+    compare,
+    fromDate,
+    toDate,
+    label,
+    prevFromDate,
+    prevToDate,
+    prevLabel,
+    endYm: toDate.slice(0, 7),
+    endYmCompact: toDate.slice(0, 7).replace('-', ''),
+    prevEndYm: prevToDate ? prevToDate.slice(0, 7) : '',
+    prevEndYmCompact: prevToDate ? prevToDate.slice(0, 7).replace('-', '') : '',
+    isFullSingleMonth,
+    singleMonthYm,
+    prevSingleMonthYm,
   };
+}
 
-  return payload;
+// ─── 6-PILLAR EXECUTIVE HUB SUMMARY (benom hub 3.0 Unified Timebar Dashboard) ───
+dashboardRouter.get('/api/dashboard/hub-summary', requirePerm('dashboard', 'view'), wrap(async (req, res) => {
+  const rng = resolveDashboardRange(req.query);
+  const cacheKey = `dashboard:hub_summary:${rng.preset}:${rng.fromDate}:${rng.toDate}:${rng.compare}`;
+  const payload = await getOrComputeCache(cacheKey, 45000, async () => {
+    const vnYm = getVnYearMonth();
+    const vnNowDt = getVnDateTime();
+    const hasPrev = Boolean(rng.compare !== 'none' && rng.prevFromDate && rng.prevToDate);
+
+    const [
+      ciStats,
+      orderPeriodStats,
+      orderPrevStats,
+      handoverPeriodStats,
+      warrantyStats,
+      qcStats,
+      erp9005CurMRow,
+      erp3001CurMRow,
+      erp9005PrevMRow,
+      erp3001PrevMRow,
+      agingCurMRow,
+      agingPrevMRow,
+      allowanceLockRow,
+      allowancePeriodStats,
+      allowancePrevStats,
+      staffKtvCount,
+      productStats,
+      poPeriodStats,
+      poPrevStats,
+      poOpenStats,
+      partnerStats,
+      guideStats,
+    ] = await Promise.all([
+      dbGet(`SELECT COUNT(*) as total, SUM(CASE WHEN COALESCE(w_why,'') != '' OR COALESCE(ci_demographics,'') != '' THEN 1 ELSE 0 END) as filled FROM customer_insights`),
+      dbGet(`
+        SELECT COUNT(*) as total,
+               COALESCE(SUM(CASE WHEN status IN ('New','Scheduled','In Progress','In Transit') THEN 1 ELSE 0 END), 0) as open_count,
+               COALESCE(SUM(CASE WHEN status = 'Done' THEN 1 ELSE 0 END), 0) as done_count,
+               COALESCE(SUM(CASE WHEN require_install = 1 THEN 1 ELSE 0 END), 0) as install_count
+        FROM orders
+        WHERE status NOT IN ('Cancelled','Merged') AND merged_into_order_id IS NULL
+          AND COALESCE(NULLIF(delivery_date,''), order_date) BETWEEN ? AND ?
+      `, [rng.fromDate, rng.toDate]),
+      hasPrev
+        ? dbGet(`
+            SELECT COUNT(*) as total,
+                   COALESCE(SUM(CASE WHEN status = 'Done' THEN 1 ELSE 0 END), 0) as done_count
+            FROM orders
+            WHERE status NOT IN ('Cancelled','Merged') AND merged_into_order_id IS NULL
+              AND COALESCE(NULLIF(delivery_date,''), order_date) BETWEEN ? AND ?
+          `, [rng.prevFromDate, rng.prevToDate])
+        : Promise.resolve(null),
+      dbGet(`
+        SELECT COUNT(*) as total,
+               ROUND(AVG(CASE WHEN csat_rating > 0 THEN csat_rating END), 2) as avg_csat,
+               SUM(CASE WHEN csat_rating > 0 THEN 1 ELSE 0 END) as csat_count
+        FROM handovers
+        WHERE status != 'Cancelled' AND COALESCE(NULLIF(handover_date,''), substr(created_at,1,10)) BETWEEN ? AND ?
+      `, [rng.fromDate, rng.toDate]),
+      dbGet(`
+        SELECT COUNT(*) as total,
+               COALESCE(SUM(CASE WHEN status NOT IN ('Closed','Resolved') THEN 1 ELSE 0 END), 0) as open_count,
+               COALESCE(SUM(CASE WHEN status NOT IN ('Closed','Resolved') AND COALESCE(sla_resolve_at,'') != '' AND sla_resolve_at < ? THEN 1 ELSE 0 END), 0) as overdue_count
+        FROM warranty_tickets
+      `, [vnNowDt]),
+      dbGet(`SELECT COUNT(*) as skus, COALESCE(SUM(defective_qty), 0) as units FROM qc_factory_returns WHERE status != 'Closed'`),
+      dbGet(`SELECT MAX(target_month) as m FROM erp_snapshots WHERE store_code = '9005' AND target_month <= ?`, [rng.endYmCompact]),
+      dbGet(`SELECT MAX(target_month) as m FROM erp_snapshots WHERE store_code = '3001' AND target_month <= ?`, [rng.endYmCompact]),
+      hasPrev ? dbGet(`SELECT MAX(target_month) as m FROM erp_snapshots WHERE store_code = '9005' AND target_month <= ?`, [rng.prevEndYmCompact]) : Promise.resolve(null),
+      hasPrev ? dbGet(`SELECT MAX(target_month) as m FROM erp_snapshots WHERE store_code = '3001' AND target_month <= ?`, [rng.prevEndYmCompact]) : Promise.resolve(null),
+      dbGet(`SELECT MAX(report_month) as m FROM stock_aging_snapshots WHERE report_month <= ?`, [rng.endYmCompact]),
+      hasPrev ? dbGet(`SELECT MAX(report_month) as m FROM stock_aging_snapshots WHERE report_month <= ?`, [rng.prevEndYmCompact]) : Promise.resolve(null),
+      dbGet(`SELECT month_ym, locked_at, locked_by FROM allowance_locks ORDER BY month_ym DESC LIMIT 1`),
+      dbGet(`
+        SELECT COUNT(*) as eligible_orders,
+               COALESCE(SUM(CASE WHEN o.status = 'Done' THEN 1 ELSE 0 END), 0) as completed_installs,
+               COALESCE(SUM(CASE WHEN o.status = 'Done' AND COALESCE(h.completed_bm01, 0) = 0 THEN 1 ELSE 0 END), 0) as unverified_bm01
+        FROM orders o
+        LEFT JOIN (
+          SELECT order_id, MAX(CASE WHEN doc_type = 'BM-01' AND status = 'Completed' THEN 1 ELSE 0 END) as completed_bm01
+          FROM handovers GROUP BY order_id
+        ) h ON h.order_id = o.id
+        WHERE o.require_install = 1 AND o.status NOT IN ('Cancelled','Merged') AND o.merged_into_order_id IS NULL
+          AND COALESCE(NULLIF(o.delivery_date,''), o.order_date) BETWEEN ? AND ?
+      `, [rng.fromDate, rng.toDate]),
+      hasPrev
+        ? dbGet(`
+            SELECT COUNT(*) as eligible_orders,
+                   COALESCE(SUM(CASE WHEN status = 'Done' THEN 1 ELSE 0 END), 0) as completed_installs
+            FROM orders
+            WHERE require_install = 1 AND status NOT IN ('Cancelled','Merged') AND merged_into_order_id IS NULL
+              AND COALESCE(NULLIF(delivery_date,''), order_date) BETWEEN ? AND ?
+          `, [rng.prevFromDate, rng.prevToDate])
+        : Promise.resolve(null),
+      dbGet(`SELECT COUNT(*) as c FROM staff WHERE active = 1`),
+      dbGet(`
+        SELECT COUNT(*) as total_skus,
+               COALESCE(SUM(CASE WHEN pos_status = 'Đang bán' THEN 1 ELSE 0 END), 0) as selling_pos,
+               COALESCE(SUM(CASE WHEN product_type = 'Hàng sản xuất' THEN 1 ELSE 0 END), 0) as manufactured
+        FROM products
+      `),
+      dbGet(`
+        SELECT COUNT(*) as total_pos,
+               COALESCE(SUM(total_after_vat), 0) as total_value
+        FROM purchase_orders
+        WHERE status != 'Cancelled' AND po_date BETWEEN ? AND ?
+      `, [rng.fromDate, rng.toDate]),
+      hasPrev
+        ? dbGet(`
+            SELECT COUNT(*) as total_pos,
+                   COALESCE(SUM(total_after_vat), 0) as total_value
+            FROM purchase_orders
+            WHERE status != 'Cancelled' AND po_date BETWEEN ? AND ?
+          `, [rng.prevFromDate, rng.prevToDate])
+        : Promise.resolve(null),
+      dbGet(`
+        SELECT COUNT(*) as total_all,
+               COALESCE(SUM(CASE WHEN status NOT IN ('Completed','Cancelled') THEN 1 ELSE 0 END), 0) as open_pos
+        FROM purchase_orders
+      `),
+      dbGet(`SELECT COUNT(*) as c FROM partners`),
+      dbGet(`SELECT COUNT(*) as c FROM product_guides`),
+    ]);
+
+    const m9005 = erp9005CurMRow?.m || '';
+    const m3001 = erp3001CurMRow?.m || '';
+    const prevM9005 = erp9005PrevMRow?.m || '';
+    const prevM3001 = erp3001PrevMRow?.m || '';
+    const agingMonth = agingCurMRow?.m || '';
+    const prevAgingMonth = agingPrevMRow?.m || '';
+    const lockedYm = allowanceLockRow?.month_ym || '';
+
+    const erpMap = new Map();
+    if (m9005) erpMap.set('9005', m9005);
+    if (m3001) erpMap.set('3001', m3001);
+
+    let perfParams;
+    if (rng.isFullSingleMonth && rng.singleMonthYm) {
+      perfParams = {
+        granularity: 'month',
+        period: rng.singleMonthYm.replace('-', ''),
+        compare: rng.compare === 'none' ? 'none' : (rng.compare === 'yoy' ? 'yoy' : 'prev'),
+      };
+    } else if (rng.preset === 'quarter') {
+      const q = Math.floor((Number(rng.endYm.slice(5, 7)) - 1) / 3) + 1;
+      perfParams = {
+        granularity: 'quarter',
+        period: `${rng.endYm.slice(0, 4)}-Q${q}`,
+        compare: rng.compare === 'none' ? 'none' : (rng.compare === 'yoy' ? 'yoy' : 'prev'),
+      };
+    } else if (rng.preset === 'ytd') {
+      perfParams = {
+        granularity: 'year',
+        period: rng.endYm.slice(0, 4),
+        compare: rng.compare === 'none' ? 'none' : 'prev',
+      };
+    } else {
+      perfParams = {
+        granularity: 'month',
+        from_date: rng.fromDate,
+        to_date: rng.toDate,
+        compare: rng.compare === 'none' ? 'none' : 'prev',
+      };
+    }
+
+    const [
+      allReceipts,
+      slipExclMap,
+      perfReport,
+      wh9005Agg,
+      st3001Agg,
+      prevWhAgg,
+      recent3001Months,
+      agingAgg,
+      prevAgingAgg,
+      logPeriodAgg,
+      logPrevAgg,
+      logAllAgg,
+      wh9005Footprint,
+      purchaseDataset,
+    ] = await Promise.all([
+      loadPosReceiptsLean(),
+      loadPosSlipNetExclMap(),
+      computeSalesPerformance(perfParams).catch(() => null),
+      m9005
+        ? dbGet(`SELECT COUNT(*) as skus, ROUND(SUM(close_qty)) as qty, ROUND(SUM(close_cst)) as cost FROM erp_snapshots WHERE store_code = '9005' AND target_month = ? AND close_qty > 0`, [m9005])
+        : Promise.resolve(null),
+      m3001
+        ? dbGet(`
+            SELECT
+              SUM(CASE WHEN close_qty > 0 THEN 1 ELSE 0 END) as skus,
+              ROUND(SUM(CASE WHEN close_qty > 0 THEN close_qty ELSE 0 END)) as qty,
+              ROUND(SUM(CASE WHEN close_qty > 0 THEN close_cst ELSE 0 END)) as cost,
+              SUM(CASE WHEN close_qty < 0 THEN 1 ELSE 0 END) as neg_skus
+            FROM erp_snapshots WHERE store_code = '3001' AND target_month = ?
+          `, [m3001])
+        : Promise.resolve(null),
+      hasPrev && (prevM9005 || prevM3001)
+        ? dbGet(`
+            SELECT ROUND(SUM(CASE WHEN close_qty > 0 THEN close_cst ELSE 0 END)) as total_cost
+            FROM erp_snapshots
+            WHERE (store_code = '9005' AND target_month = ?) OR (store_code = '3001' AND target_month = ?)
+          `, [prevM9005 || '__NONE__', prevM3001 || '__NONE__'])
+        : Promise.resolve(null),
+      dbAll(`SELECT DISTINCT target_month FROM erp_snapshots WHERE store_code = '3001' ORDER BY target_month DESC LIMIT 3`),
+      agingMonth
+        ? dbGet(`
+            SELECT ROUND(SUM(amt_7_12 + amt_13_24 + amt_25_36 + amt_gt36)) as over_6m_val,
+                   ROUND(SUM(amt_13_24 + amt_25_36 + amt_gt36)) as over_12m_val,
+                   ROUND(SUM(close_cst)) as total_val
+            FROM stock_aging_snapshots WHERE report_month = ?
+          `, [agingMonth])
+        : Promise.resolve(null),
+      hasPrev && prevAgingMonth
+        ? dbGet(`
+            SELECT ROUND(SUM(amt_7_12 + amt_13_24 + amt_25_36 + amt_gt36)) as over_6m_val,
+                   ROUND(SUM(amt_13_24 + amt_25_36 + amt_gt36)) as over_12m_val,
+                   ROUND(SUM(close_cst)) as total_val
+            FROM stock_aging_snapshots WHERE report_month = ?
+          `, [prevAgingMonth])
+        : Promise.resolve(null),
+      dbGet(`
+        SELECT
+          SUM(CASE WHEN COALESCE(merged_into,'') = '' THEN 1 ELSE 0 END) as slips,
+          ROUND(SUM(fee_3pl)) as fee_3pl,
+          ROUND(SUM(delivery_cust_pay + install_cust_pay)) as cust_paid,
+          ROUND(SUM(net_sales_excl_tax)) as net_sales
+        FROM delivery_tracking
+        WHERE COALESCE(NULLIF(sales_day,''), sales_month || '-01') BETWEEN ? AND ?
+      `, [rng.fromDate, rng.toDate]),
+      hasPrev
+        ? dbGet(`
+            SELECT
+              SUM(CASE WHEN COALESCE(merged_into,'') = '' THEN 1 ELSE 0 END) as slips,
+              ROUND(SUM(fee_3pl)) as fee_3pl,
+              ROUND(SUM(delivery_cust_pay + install_cust_pay)) as cust_paid,
+              ROUND(SUM(net_sales_excl_tax)) as net_sales
+            FROM delivery_tracking
+            WHERE COALESCE(NULLIF(sales_day,''), sales_month || '-01') BETWEEN ? AND ?
+          `, [rng.prevFromDate, rng.prevToDate])
+        : Promise.resolve(null),
+      dbGet(`
+        SELECT
+          SUM(CASE WHEN COALESCE(merged_into,'') = '' THEN 1 ELSE 0 END) as slips,
+          ROUND(SUM(fee_3pl)) as fee_3pl
+        FROM delivery_tracking
+      `),
+      calcWarehouse9005Footprint(false).catch(() => null),
+      computePurchaseDataset('NORMAL').catch(() => null),
+    ]);
+
+    const storeAlerts = m3001
+      ? await getStore3001Alerts(erpMap, recent3001Months.map(r => r.target_month)).catch(() => null)
+      : null;
+
+    // Compute exact Net Sale (excl. Tax) & AOV (excl. Tax) for selected period + comparison period in RAM
+    const monthBuckets = new Map();
+    let totalSlipsAll = 0;
+    let totalRevExclAll = 0;
+    let sSlips = 0, sRevIncl = 0, sRevExcl = 0, sItems = 0, sPayTotal = 0, sCashless = 0;
+    let pSlips = 0, pRevExcl = 0;
+
+    for (const r of allReceipts) {
+      const ym = r.sales_month || '';
+      const dt = r.sales_date || (ym ? `${ym}-01` : '');
+      if (!ym) continue;
+      let b = monthBuckets.get(ym);
+      if (!b) {
+        b = { sales_month: ym, slips: 0, net_sales_incl: 0, net_sales_excl: 0 };
+        monthBuckets.set(ym, b);
+      }
+      const isSales = r.div_type === 'Sales';
+      const isSalesOrReturn = isSales || r.div_type === 'Return';
+      if (isSales) {
+        b.slips += 1;
+        totalSlipsAll += 1;
+      }
+      if (isSalesOrReturn) {
+        const revIncl = num(r.net_sales_incl);
+        const revExcl = calcNetSalesExcl(r.slip_no, revIncl, slipExclMap);
+        b.net_sales_incl += revIncl;
+        b.net_sales_excl += revExcl;
+        totalRevExclAll += revExcl;
+
+        if (dt >= rng.fromDate && dt <= rng.toDate) {
+          if (isSales) sSlips += 1;
+          sRevIncl += revIncl;
+          sRevExcl += revExcl;
+          sItems += num(r.items);
+          const cl = num(r.credit) + num(r.bank) + num(r.momo) + num(r.vnpay) + num(r.receivable);
+          sCashless += cl;
+          sPayTotal += num(r.cash) + cl;
+        }
+        if (hasPrev && dt >= rng.prevFromDate && dt <= rng.prevToDate) {
+          if (isSales) pSlips += 1;
+          pRevExcl += revExcl;
+        }
+      }
+    }
+
+    sRevIncl = Math.round(sRevIncl);
+    sRevExcl = Math.round(sRevExcl);
+    pRevExcl = Math.round(pRevExcl);
+    totalRevExclAll = Math.round(totalRevExclAll);
+    const curAov = sSlips > 0 ? Math.round(sRevExcl / sSlips) : 0;
+    const prevAov = pSlips > 0 ? Math.round(pRevExcl / pSlips) : 0;
+
+    const recentSalesMonths = Array.from(monthBuckets.values())
+      .filter(b => b.sales_month <= rng.endYm)
+      .sort((a, b) => a.sales_month.localeCompare(b.sales_month))
+      .slice(-6)
+      .map(b => ({
+        sales_month: b.sales_month,
+        slips: b.slips,
+        net_sales_incl: Math.round(b.net_sales_incl),
+        net_sales_excl: Math.round(b.net_sales_excl),
+      }));
+
+    // Gross Profit % from Sales Performance engine (exact parity with Sales -> Price & Margin)
+    const gpPct = Number(perfReport?.totals?.margin_pct || 0);
+    const prevGpPct = hasPrev ? Number(perfReport?.totals?.prev_margin_pct || 0) : 0;
+    const gpVnd = Math.round(Number(perfReport?.totals?.profit || 0));
+    const gpDeltaPp = hasPrev && perfReport?.totals && prevGpPct > 0 ? Number((gpPct - prevGpPct).toFixed(1)) : null;
+
+    const lFee = num(logPeriodAgg?.fee_3pl);
+    const lPrevFee = num(logPrevAgg?.fee_3pl);
+    const lCustPaid = num(logPeriodAgg?.cust_paid);
+    const lNet = num(logPeriodAgg?.net_sales);
+    const feeVsStorePct = sRevExcl > 0 ? Number(((lFee / sRevExcl) * 100).toFixed(1)) : 0;
+    const prevFeeVsStorePct = hasPrev && pRevExcl > 0 ? Number(((lPrevFee / pRevExcl) * 100).toFixed(1)) : 0;
+    const feeVsStoreDeltaPp = hasPrev && pRevExcl > 0 ? Number((feeVsStorePct - prevFeeVsStorePct).toFixed(1)) : null;
+
+    const oTotal = num(orderPeriodStats?.total);
+    const oDone = num(orderPeriodStats?.done_count);
+    const oPrevTotal = num(orderPrevStats?.total);
+
+    const totalStockCost = num(wh9005Agg?.cost) + num(st3001Agg?.cost);
+    const prevTotalStockCost = num(prevWhAgg?.total_cost);
+    const agingTotal = num(agingAgg?.total_val);
+    const over6mVal = num(agingAgg?.over_6m_val);
+    const over12mVal = num(agingAgg?.over_12m_val);
+    const prevOver12mVal = num(prevAgingAgg?.over_12m_val);
+    const over6mPct = agingTotal > 0 ? Number(((over6mVal / agingTotal) * 100).toFixed(1)) : 0;
+    const over12mPct = agingTotal > 0 ? Number(((over12mVal / agingTotal) * 100).toFixed(1)) : 0;
+
+    const alEligible = num(allowancePeriodStats?.eligible_orders);
+    const alDone = num(allowancePeriodStats?.completed_installs);
+    const alUnverified = num(allowancePeriodStats?.unverified_bm01);
+    const alPrevDone = num(allowancePrevStats?.completed_installs);
+
+    const poVal = num(poPeriodStats?.total_value);
+    const prevPoVal = num(poPrevStats?.total_value);
+
+    return {
+      filter: {
+        preset: rng.preset,
+        compare: rng.compare,
+        from_date: rng.fromDate,
+        to_date: rng.toDate,
+        label: rng.label,
+        prev_from_date: rng.prevFromDate,
+        prev_to_date: rng.prevToDate,
+        prev_label: rng.prevLabel,
+        end_ym: rng.endYm,
+      },
+      sales: {
+        latest_month: rng.endYm,
+        slips: sSlips,
+        prev_slips: pSlips,
+        slips_delta_pct: hasPrev ? pctDelta(sSlips, pSlips) : null,
+        net_sales_incl: sRevIncl,
+        net_sales_excl: sRevExcl,
+        prev_net_sales_excl: pRevExcl,
+        rev_delta_pct: hasPrev ? pctDelta(sRevExcl, pRevExcl) : null,
+        gp_pct: gpPct,
+        gp_vnd: gpVnd,
+        prev_gp_pct: prevGpPct,
+        gp_delta_pp: gpDeltaPp,
+        aov: curAov,
+        prev_aov: prevAov,
+        aov_delta_pct: hasPrev ? pctDelta(curAov, prevAov) : null,
+        upt: sSlips > 0 ? Number((sItems / sSlips).toFixed(2)) : 0,
+        cashless_pct: sPayTotal > 0 ? Number(((sCashless / sPayTotal) * 100).toFixed(1)) : 0,
+        total_months: monthBuckets.size,
+        total_slips_all: totalSlipsAll,
+        total_rev_all: totalRevExclAll,
+        ci_total: num(ciStats?.total),
+        ci_filled: num(ciStats?.filled),
+        recent_months: recentSalesMonths,
+      },
+      operations: {
+        total_orders: oTotal,
+        prev_orders: oPrevTotal,
+        orders_delta_pct: hasPrev ? pctDelta(oTotal, oPrevTotal) : null,
+        open_orders: num(orderPeriodStats?.open_count),
+        done_orders: oDone,
+        install_orders: num(orderPeriodStats?.install_count),
+        current_month: rng.label,
+        month_orders: oTotal,
+        month_done: oDone,
+        month_completion_pct: oTotal > 0 ? Number(((oDone / oTotal) * 100).toFixed(1)) : 0,
+        handovers_total: num(handoverPeriodStats?.total),
+        avg_csat: Number(handoverPeriodStats?.avg_csat || 0),
+        csat_count: num(handoverPeriodStats?.csat_count),
+        warranty_open: num(warrantyStats?.open_count),
+        warranty_overdue: num(warrantyStats?.overdue_count),
+        warranty_total: num(warrantyStats?.total),
+        qc_defective_units: num(qcStats?.units),
+      },
+      warehouse: {
+        month_9005: m9005,
+        skus_9005: num(wh9005Agg?.skus),
+        qty_9005: num(wh9005Agg?.qty),
+        cost_9005: num(wh9005Agg?.cost),
+        footprint_m2: Number(wh9005Footprint?.total_area_m2 || 0),
+        capacity_m2: 300,
+        month_3001: m3001,
+        skus_3001: num(st3001Agg?.skus),
+        qty_3001: num(st3001Agg?.qty),
+        cost_3001: num(st3001Agg?.cost),
+        total_stock_cost: totalStockCost,
+        stock_delta_pct: hasPrev ? pctDelta(totalStockCost, prevTotalStockCost) : null,
+        negative_skus_3001: num(st3001Agg?.neg_skus),
+        replenish_needed_count: Number(storeAlerts?.replenishAlerts?.length || 0),
+        aging_month: agingMonth,
+        aging_over_6m_val: over6mVal,
+        aging_over_6m_pct: over6mPct,
+        aging_over_12m_val: over12mVal,
+        aging_over_12m_pct: over12mPct,
+        aging_12m_delta_pct: hasPrev ? pctDelta(over12mVal, prevOver12mVal) : null,
+        aging_total_val: agingTotal,
+      },
+      logistics: {
+        latest_month: rng.label,
+        month_slips: num(logPeriodAgg?.slips),
+        month_fee_3pl: lFee,
+        prev_fee_3pl: lPrevFee,
+        fee_delta_pct: hasPrev ? pctDelta(lFee, lPrevFee) : null,
+        month_cust_paid: lCustPaid,
+        month_net_sales: lNet,
+        fee_ratio_pct: lNet > 0 ? Number(((lFee / lNet) * 100).toFixed(1)) : 0,
+        cust_recovery_pct: lFee > 0 ? Number(((lCustPaid / lFee) * 100).toFixed(1)) : 0,
+        fee_vs_store_sales_pct: feeVsStorePct,
+        fee_vs_store_delta_pp: feeVsStoreDeltaPp,
+        total_slips_all: num(logAllAgg?.slips),
+        total_fee_all: num(logAllAgg?.fee_3pl),
+      },
+      allowance: {
+        latest_locked_month: lockedYm,
+        locked_by: allowanceLockRow?.locked_by || '',
+        eligible_orders: alEligible,
+        completed_installs: alDone,
+        installs_delta_pct: hasPrev ? pctDelta(alDone, alPrevDone) : null,
+        open_month: rng.label,
+        open_month_installs: alDone,
+        open_month_unverified_bm01: alUnverified,
+        active_staff: num(staffKtvCount?.c),
+      },
+      products: {
+        total_skus: num(productStats?.total_skus),
+        selling_pos: num(productStats?.selling_pos),
+        manufactured: num(productStats?.manufactured),
+        total_pos: num(poPeriodStats?.total_pos),
+        total_pos_all: num(poOpenStats?.total_all),
+        open_pos: num(poOpenStats?.open_pos),
+        po_total_value: poVal,
+        po_val_delta_pct: hasPrev ? pctDelta(poVal, prevPoVal) : null,
+        critical_reorder_count: Number(purchaseDataset?.summary?.critical_count || 0),
+        need_order_count: Number(purchaseDataset?.summary?.need_order_count || 0),
+        suppliers_count: num(partnerStats?.c),
+        guides_count: num(guideStats?.c),
+      },
+    };
   });
   res.json(payload);
 }));

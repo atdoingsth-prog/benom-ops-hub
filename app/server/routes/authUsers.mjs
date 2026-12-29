@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { Router } from 'express';
 import { dbAll, dbGet, dbRun, isCloudDb } from '../db.mjs';
 import {
@@ -211,6 +212,60 @@ usersRouter.put('/api/users/:id', requirePerm('system', 'update'), wrap(async (r
     { role, active: nextActive, permissions_json: nextPermJson }
   );
   res.json({ ok: true, email_result: emailResult });
+}));
+
+function generateServerTempPassword() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+  const bytes = crypto.randomBytes(8);
+  let out = 'Bn';
+  for (let i = 0; i < bytes.length; i++) out += chars[bytes[i] % chars.length];
+  return out;
+}
+
+usersRouter.post('/api/users/:id/resend-password', requirePerm('system', 'update'), wrap(async (req, res) => {
+  const { id } = req.params;
+  const existing = await dbGet('SELECT * FROM users WHERE id = ?', [id]);
+  if (!existing) return res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
+
+  const customPwd = String(req.body?.new_password || '').trim();
+  const tempPassword = customPwd.length >= 4 ? customPwd : generateServerTempPassword();
+  await dbRun('UPDATE users SET password_hash = ? WHERE id = ?', [hashPassword(tempPassword), id]);
+  invalidateAuthCache(id);
+
+  const origin = process.env.APP_URL || `${req.headers['x-forwarded-proto'] || req.protocol}://${req.get('host')}`;
+  let emailResult = { sent: false, configured: isMailerConfigured() };
+  if (isMailerConfigured()) {
+    try {
+      emailResult = await sendInviteEmail({
+        to: existing.email,
+        fullName: existing.full_name,
+        password: tempPassword,
+        role: existing.role,
+        appUrl: origin,
+        invitedBy: req.user.full_name,
+        isReset: true,
+      });
+    } catch (err) {
+      emailResult = { sent: false, configured: true, error: err.message };
+    }
+  }
+
+  await logAudit(
+    req,
+    'RESEND_PASSWORD',
+    'USER',
+    existing.email || id,
+    `Cấp & gửi lại mật khẩu mới cho ${existing.email} (${existing.full_name}) — email=${emailResult.sent ? 'SENT' : 'MANUAL'}`
+  );
+
+  res.json({
+    ok: true,
+    email: existing.email,
+    full_name: existing.full_name,
+    role: existing.role,
+    password: tempPassword,
+    email_result: emailResult,
+  });
 }));
 
 usersRouter.delete('/api/users/:id', requirePerm('system', 'update'), wrap(async (req, res) => {

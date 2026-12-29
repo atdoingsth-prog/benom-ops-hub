@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2, ChevronDown, ChevronUp, Copy, KeyRound, Mail,
-  RotateCcw, Save, Shield, SlidersHorizontal, Trash2, UserPlus, Users, X
+  RotateCcw, Save, Send, Shield, SlidersHorizontal, Trash2, UserPlus, Users, X
 } from 'lucide-react';
 import {
   ACTIONS,
@@ -290,7 +290,8 @@ export default function ShareUsersModal({ currentUser, onSelfPermissionsUpdated,
   const { lang, t } = useI18n();
   const [users, setUsers] = useState<any[]>([]);
   const [mailerReady, setMailerReady] = useState(false);
-  const [lastInvite, setLastInvite] = useState<{ email: string; fullName: string; password: string; role: string; sent: boolean; error?: string } | null>(null);
+  const [lastInvite, setLastInvite] = useState<{ email: string; fullName: string; password: string; role: string; sent: boolean; isReset?: boolean; error?: string } | null>(null);
+  const [resendingId, setResendingId] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   // Add Member Form + optional custom matrix
@@ -343,24 +344,28 @@ export default function ShareUsersModal({ currentUser, onSelfPermissionsUpdated,
     return lang === 'en' ? (m?.labelEn || r) : (m?.labelVi || r);
   };
 
-  const buildInviteText = (inv: { email: string; fullName: string; password: string; role: string }) => {
+  const buildInviteText = (inv: { email: string; fullName: string; password: string; role: string; isReset?: boolean }) => {
     const appUrl = window.location.origin;
     if (lang === 'en') {
       return [
         `Hello ${inv.fullName},`,
-        `You have been invited to the benom Operations Hub.`,
+        inv.isReset
+          ? `Your password for benom Operations Hub has been reset.`
+          : `You have been invited to the benom Operations Hub.`,
         `- URL: ${appUrl}`,
         `- Email: ${inv.email}`,
-        `- Password: ${inv.password}`,
+        `- ${inv.isReset ? 'New Password' : 'Password'}: ${inv.password}`,
         `- Role: ${getRoleLabel(inv.role)}`,
       ].join('\n');
     }
     return [
       `Xin chào ${inv.fullName},`,
-      `Bạn đã được mời tham gia hệ thống vận hành nội bộ benom Operations Hub.`,
+      inv.isReset
+        ? `Mật khẩu đăng nhập hệ thống benom Operations Hub của bạn đã được cấp lại.`
+        : `Bạn đã được mời tham gia hệ thống vận hành nội bộ benom Operations Hub.`,
       `- Đường dẫn: ${appUrl}`,
       `- Email đăng nhập: ${inv.email}`,
-      `- Mật khẩu: ${inv.password}`,
+      `- ${inv.isReset ? 'Mật khẩu mới' : 'Mật khẩu'}: ${inv.password}`,
       `- Quyền truy cập: ${getRoleLabel(inv.role)}`,
     ].join('\n');
   };
@@ -464,6 +469,36 @@ export default function ShareUsersModal({ currentUser, onSelfPermissionsUpdated,
     const pwd = prompt(`Nhập mật khẩu mới cho ${u.email} (tối thiểu 4 ký tự):`);
     if (!pwd || pwd.trim().length < 4) return;
     await updateUser(u, { new_password: pwd.trim() });
+  };
+
+  const resendPassword = async (u: any) => {
+    const msg = lang === 'en'
+      ? `Generate a new password and resend login credentials to ${u.email} (${u.full_name})?`
+      : `Tạo mật khẩu mới và gửi lại thông tin đăng nhập cho ${u.email} (${u.full_name})?`;
+    if (!confirm(msg)) return;
+    setResendingId(u.id);
+    try {
+      const res = await apiSend(`/api/users/${u.id}/resend-password`, 'POST', {});
+      const sent = Boolean(res.email_result?.sent);
+      setLastInvite({
+        email: res.email || u.email,
+        fullName: res.full_name || u.full_name,
+        password: res.password,
+        role: res.role || u.role,
+        sent,
+        isReset: true,
+        error: res.email_result?.error,
+      });
+      if (sent) {
+        onToast(t(`Đã tạo mật khẩu mới & gửi email tới ${u.email}!`, `Generated new password & emailed ${u.email}!`));
+      } else {
+        onToast(t(`Đã tạo mật khẩu mới cho ${u.email} — sao chép hoặc gửi mail bên trên!`, `New password created for ${u.email} — copy or email above!`));
+      }
+    } catch (err: any) {
+      onToast(err.message, 'err');
+    } finally {
+      setResendingId(null);
+    }
   };
 
   const deleteUser = async (u: any) => {
@@ -577,16 +612,23 @@ export default function ShareUsersModal({ currentUser, onSelfPermissionsUpdated,
             <div className={`p-3.5 rounded-xl border text-xs space-y-2 ${lastInvite.sent ? 'bg-emerald-50 border-[#234E36] text-[#234E36]' : 'bg-amber-50 border-amber-400 text-amber-950'}`}>
               <div className="font-bold flex items-center gap-1.5">
                 {lastInvite.sent ? <CheckCircle2 className="w-4 h-4" /> : <Mail className="w-4 h-4" />}
-                {lastInvite.sent
-                  ? t(`Đã gửi email mời kèm mật khẩu tới ${lastInvite.email}!`, `Sent invite email with password to ${lastInvite.email}!`)
-                  : t(`Đã tạo tài khoản ${lastInvite.email} (${lastInvite.error || 'Chưa cấu hình SMTP'})`, `Created account ${lastInvite.email} (${lastInvite.error || 'SMTP not configured'})`)}
+                {lastInvite.isReset
+                  ? (lastInvite.sent
+                      ? t(`Đã cấp lại & gửi email mật khẩu mới tới ${lastInvite.email}!`, `Reset & emailed new password to ${lastInvite.email}!`)
+                      : t(`Đã cấp mật khẩu mới cho ${lastInvite.email}: ${lastInvite.password} (${lastInvite.error || 'Chưa cấu hình SMTP'})`, `New password for ${lastInvite.email}: ${lastInvite.password} (${lastInvite.error || 'SMTP not configured'})`))
+                  : (lastInvite.sent
+                      ? t(`Đã gửi email mời kèm mật khẩu tới ${lastInvite.email}!`, `Sent invite email with password to ${lastInvite.email}!`)
+                      : t(`Đã tạo tài khoản ${lastInvite.email} (${lastInvite.error || 'Chưa cấu hình SMTP'})`, `Created account ${lastInvite.email} (${lastInvite.error || 'SMTP not configured'})`))}
+              </div>
+              <div className="text-[11px] font-mono bg-white/80 px-2.5 py-1 rounded-lg border border-current/15 inline-block">
+                {lastInvite.email} • {t('Mật khẩu:', 'Password:')} <b>{lastInvite.password}</b>
               </div>
               <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={copyInvite} className="px-3 py-1.5 rounded-lg bg-white border border-[#D6BCA5] text-[#3B281A] font-semibold flex items-center gap-1 hover:bg-[#F8F4EC] cursor-pointer">
-                  <Copy className="w-3.5 h-3.5" /> {t('Sao chép tin nhắn mời (Zalo)', 'Copy Invite Message')}
+                  <Copy className="w-3.5 h-3.5" /> {lastInvite.isReset ? t('Sao chép mật khẩu mới (Zalo)', 'Copy New Password') : t('Sao chép tin nhắn mời (Zalo)', 'Copy Invite Message')}
                 </button>
                 <a
-                  href={`mailto:${encodeURIComponent(lastInvite.email)}?subject=${encodeURIComponent('[benom Operations Hub] Invitation')}&body=${encodeURIComponent(buildInviteText(lastInvite))}`}
+                  href={`mailto:${encodeURIComponent(lastInvite.email)}?subject=${encodeURIComponent(lastInvite.isReset ? '[benom Operations Hub] Mật khẩu đăng nhập mới' : '[benom Operations Hub] Invitation')}&body=${encodeURIComponent(buildInviteText(lastInvite))}`}
                   className="px-3 py-1.5 rounded-lg bg-[#3B281A] text-white font-semibold flex items-center gap-1 hover:bg-[#563C28]"
                 >
                   <Mail className="w-3.5 h-3.5" /> {t('Mở Gmail / Outlook gửi ngay', 'Open Email App')}
@@ -644,9 +686,19 @@ export default function ShareUsersModal({ currentUser, onSelfPermissionsUpdated,
                         </button>
                         <button
                           type="button"
+                          onClick={() => resendPassword(u)}
+                          disabled={resendingId === u.id}
+                          className="px-2.5 py-1.5 rounded-lg border border-[#224B85]/35 bg-blue-50 text-[#224B85] hover:bg-blue-100 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-55"
+                          title={t('Tạo mật khẩu mới & gửi lại qua Email / Zalo', 'Generate new password & resend via Email / Zalo')}
+                        >
+                          <Send className="w-3 h-3" />
+                          <span>{resendingId === u.id ? t('Đang gửi...', 'Sending...') : t('Gửi lại mật khẩu', 'Resend Password')}</span>
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => resetPassword(u)}
                           className="p-1.5 rounded-lg border border-[#D6BCA5] text-[#3B281A] hover:bg-[#F8F4EC] cursor-pointer"
-                          title={t('Đổi mật khẩu', 'Reset password')}
+                          title={t('Tự nhập mật khẩu mới', 'Set custom password')}
                         >
                           <KeyRound className="w-3.5 h-3.5" />
                         </button>

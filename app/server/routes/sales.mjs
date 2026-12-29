@@ -237,7 +237,7 @@ salesRouter.get('/api/sales/overview/export', requirePerm('sales', 'export'), wr
 }));
 
 // ─── UPLOAD POS TRANSACTION HEADER CSV (transaction_*.csv) ───
-salesRouter.post('/api/sales/import-transactions', requirePerm('sales', 'export'), upload.single('file'), wrap(async (req, res) => {
+salesRouter.post('/api/sales/import-transactions', upload.single('file'), wrap(async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'Chưa chọn file CSV transaction (POS Header).' });
   const rawText = req.file.buffer.toString('utf8').replace(/^\uFEFF/, '');
   const grid = parseFullCsvText(rawText);
