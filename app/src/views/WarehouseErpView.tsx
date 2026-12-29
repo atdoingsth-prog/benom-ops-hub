@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { apiDownload, apiGet, apiUpload, AuthUser, canDo, fmtMonth, fmtNum, fmtVnd, NavIntent, normalizeRole, PrintDoc } from '../api';
 import { useI18n } from '../i18n';
+import { readSavedTab, writeSavedTab } from '../utils/tabPersistence';
 import SubModuleLauncher, { SubModuleHeaderBar } from '../components/SubModuleLauncher';
 
 const SparePartsPanel = lazy(() => import('../components/SparePartsPanel'));
@@ -40,14 +41,21 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
       if (['store3001', 'store1001', 'aging', 'spare_parts'].includes(navIntent.subTab)) return navIntent.subTab as TopWhTab;
     }
     if (navIntent?.openSlipId || navIntent?.openSlipNo) return 'wh9005';
-    return null;
+    return readSavedTab<TopWhTab>('warehouse:subTab', ['wh9005', 'store3001', 'store1001', 'aging', 'spare_parts']);
   });
-  const [wh9005Sub, setWh9005SubState] = useState<Wh9005SubMode>('slips');
+  const [wh9005Sub, setWh9005SubState] = useState<Wh9005SubMode>(() => {
+    if (navIntent?.subTab && ['slips', 'max_stack', 'reconcile'].includes(navIntent.subTab)) {
+      return navIntent.subTab as Wh9005SubMode;
+    }
+    return readSavedTab<Wh9005SubMode>('warehouse:wh9005Sub', ['slips', 'max_stack', 'reconcile']) || 'slips';
+  });
   const setSubTab = (v: TopWhTab | null) => {
     setSubTabState(v);
+    writeSavedTab('warehouse:subTab', v);
   };
   const setWh9005Sub = (v: Wh9005SubMode) => {
     setWh9005SubState(v);
+    writeSavedTab('warehouse:wh9005Sub', v);
   };
 
   const [agingInitStore, setAgingInitStore] = useState<'ALL' | '3001' | '9005'>('ALL');

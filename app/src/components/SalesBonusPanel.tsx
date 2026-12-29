@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { apiDownload, apiGet, apiSend, AuthUser, canDo, fmtNum, fmtVnd } from '../api';
 import { useI18n } from '../i18n';
+import { readSavedTab, writeSavedTab } from '../utils/tabPersistence';
 import NumberInput from './NumberInput';
 import {
   BonusFormId as FormId,
@@ -37,7 +38,13 @@ export default function SalesBonusPanel({ user, onToast }: Props) {
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
   const [exporting, setExporting] = useState<boolean>(false);
-  const [innerTab, setInnerTab] = useState<InnerTab>('roster');
+  const [innerTab, setInnerTabState] = useState<InnerTab>(
+    () => readSavedTab<InnerTab>('sales:bonusInnerTab', ['roster', 'receipts', 'config', 'acc']) || 'roster'
+  );
+  const setInnerTab = (v: InnerTab) => {
+    setInnerTabState(v);
+    writeSavedTab('sales:bonusInnerTab', v);
+  };
 
   // Roster filters
   const [teamFilter, setTeamFilter] = useState<'ALL' | 'STORE' | 'BENOM_ALL' | 'EXCLUDED'>('ALL');

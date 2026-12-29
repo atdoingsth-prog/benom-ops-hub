@@ -4,6 +4,7 @@ import {
 } from 'lucide-react';
 import { AuthUser, canDo, NavIntent } from '../api';
 import { useI18n } from '../i18n';
+import { readSavedTab, writeSavedTab } from '../utils/tabPersistence';
 import SubModuleLauncher, { SubModuleHeaderBar, SubModuleTile } from '../components/SubModuleLauncher';
 
 type MktSubTab = 'campaigns' | 'briefs' | 'consignment' | 'ecom';
@@ -130,11 +131,15 @@ const PILLAR_SPECS: Record<MktSubTab, {
 
 export default function BrandingMarketingView({ user, onNavigate, navIntent, onConsumeIntent }: Props) {
   const { lang, t } = useI18n();
-  const [subTab, setSubTab] = useState<MktSubTab | null>(() => {
+  const [subTab, setSubTabState] = useState<MktSubTab | null>(() => {
     const s = navIntent?.subTab as MktSubTab | undefined;
     if (s && s in PILLAR_SPECS) return s;
-    return null;
+    return readSavedTab<MktSubTab>('marketing:subTab', ['campaigns', 'briefs', 'consignment', 'ecom']);
   });
+  const setSubTab = (v: MktSubTab | null) => {
+    setSubTabState(v);
+    writeSavedTab('marketing:subTab', v);
+  };
 
   useEffect(() => {
     if (!navIntent?.nonce) return;

@@ -7,6 +7,7 @@ import {
 import { apiDownload, apiGet, apiSend, AuthUser, canDo, fmtMonth, fmtVnd } from '../api';
 import NumberInput from '../components/NumberInput';
 import { useI18n } from '../i18n';
+import { readSavedTab, writeSavedTab } from '../utils/tabPersistence';
 import { buildPaymentRequestPrintHtml } from '../lib/opexPrint';
 
 interface Props {
@@ -51,7 +52,13 @@ export default function PaymentOpexView({ user, onToast }: Props) {
   const canExport = canDo(user, 'opex', 'export');
   const canApprove = canDo(user, 'opex', 'approve');
 
-  const [tab, setTab] = useState<'requests' | 'budgets'>('requests');
+  const [tab, setTabState] = useState<'requests' | 'budgets'>(
+    () => readSavedTab<'requests' | 'budgets'>('opex:tab', ['requests', 'budgets']) || 'requests'
+  );
+  const setTab = (v: 'requests' | 'budgets') => {
+    setTabState(v);
+    writeSavedTab('opex:tab', v);
+  };
   const [month, setMonth] = useState('');
   const [deptFilter, setDeptFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');

@@ -24,9 +24,10 @@ function computePoTotals(rawItems, rawVatRate, rawPayMode, rawDepPct) {
     const qty = Math.max(1, Number(it.qty) || 1);
     const unitPrice = Math.max(0, Number(it.unit_price) || 0);
     const discPct = Math.max(0, Math.min(100, Number(it.discount_pct) || 0));
-    const unitAfterDisc = it.unit_price_after_disc !== undefined && Number(it.unit_price_after_disc) > 0 && discPct === 0
+    const rebatePct = Math.max(0, Math.min(100, Number(it.additional_rebate_pct) || 0));
+    const unitAfterDisc = it.unit_price_after_disc !== undefined && Number(it.unit_price_after_disc) > 0 && discPct === 0 && rebatePct === 0
       ? Math.round(Number(it.unit_price_after_disc))
-      : Math.round(unitPrice * (1 - discPct / 100));
+      : Math.round(unitPrice * (1 - discPct / 100) * (1 - rebatePct / 100));
     const lineTotal = Math.round(qty * unitAfterDisc);
     const itemVatRate = it.vat_rate !== undefined && it.vat_rate !== '' ? Math.max(0, Number(it.vat_rate) || 0) : defaultVat;
     return {
@@ -39,6 +40,7 @@ function computePoTotals(rawItems, rawVatRate, rawPayMode, rawDepPct) {
       received_qty: Math.max(0, Number(it.received_qty) || 0),
       unit_price: unitPrice,
       discount_pct: discPct,
+      additional_rebate_pct: rebatePct,
       unit_price_after_disc: unitAfterDisc,
       vat_rate: itemVatRate,
       line_total: lineTotal,
@@ -216,7 +218,9 @@ merchandiseRouter.get('/api/purchase-orders/lookup-sku', requireAnyPerm(['mercha
 
   const [prodRows, receiptRows, snapRows] = await Promise.all([
     dbAll(
-      `SELECT barcode, sku, name_vn, name_en, unit, cost_price, retail_price, moq, product_type, supplier_code, supplier_name
+      `SELECT barcode, sku, name_vn, name_en, unit, cost_price, retail_price, moq, product_type, supplier_code, supplier_name,
+              COALESCE(discount_included_pct, 0) as discount_included_pct,
+              COALESCE(additional_rebate_pct, 0) as additional_rebate_pct
        FROM products
        WHERE barcode = ? OR barcode LIKE ? OR name_vn LIKE ? OR name_en LIKE ? OR sku LIKE ?
        ORDER BY CASE WHEN barcode = ? THEN 0 ELSE 1 END, name_vn ASC
@@ -252,6 +256,8 @@ merchandiseRouter.get('/api/purchase-orders/lookup-sku', requireAnyPerm(['mercha
       name_en: p.name_en || '',
       unit: p.unit || 'Cái',
       cost_price: Number(p.cost_price) || 0,
+      discount_included_pct: Number(p.discount_included_pct) || 0,
+      additional_rebate_pct: Number(p.additional_rebate_pct) || 0,
       retail_price: Number(p.retail_price) || 0,
       moq: Number(p.moq) || 0,
       product_type: p.product_type || '',
@@ -645,9 +651,9 @@ merchandiseRouter.post('/api/purchase-orders', requirePerm('merchandise', 'creat
   const poId = Number(ins.lastInsertRowid);
   await dbBatch(
     calc.items.map(it => ({
-      sql: `INSERT INTO purchase_order_items (po_id, product_code, barcode, product_name, image_url, unit, qty, received_qty, unit_price, discount_pct, unit_price_after_disc, vat_rate, line_total, remark)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      args: [poId, it.product_code, it.barcode, it.product_name, it.image_url, it.unit, it.qty, it.received_qty, it.unit_price, it.discount_pct, it.unit_price_after_disc, it.vat_rate, it.line_total, it.remark],
+      sql: `INSERT INTO purchase_order_items (po_id, product_code, barcode, product_name, image_url, unit, qty, received_qty, unit_price, discount_pct, additional_rebate_pct, unit_price_after_disc, vat_rate, line_total, remark)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      args: [poId, it.product_code, it.barcode, it.product_name, it.image_url, it.unit, it.qty, it.received_qty, it.unit_price, it.discount_pct, it.additional_rebate_pct, it.unit_price_after_disc, it.vat_rate, it.line_total, it.remark],
     }))
   );
   const createdPo = await fetchPoWithItems(poId);
@@ -717,9 +723,9 @@ merchandiseRouter.put('/api/purchase-orders/:id', requirePerm('merchandise', 'up
   await dbBatch([
     { sql: `DELETE FROM purchase_order_items WHERE po_id = ?`, args: [poId] },
     ...calc.items.map(it => ({
-      sql: `INSERT INTO purchase_order_items (po_id, product_code, barcode, product_name, image_url, unit, qty, received_qty, unit_price, discount_pct, unit_price_after_disc, vat_rate, line_total, remark)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      args: [poId, it.product_code, it.barcode, it.product_name, it.image_url, it.unit, it.qty, it.received_qty, it.unit_price, it.discount_pct, it.unit_price_after_disc, it.vat_rate, it.line_total, it.remark],
+      sql: `INSERT INTO purchase_order_items (po_id, product_code, barcode, product_name, image_url, unit, qty, received_qty, unit_price, discount_pct, additional_rebate_pct, unit_price_after_disc, vat_rate, line_total, remark)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      args: [poId, it.product_code, it.barcode, it.product_name, it.image_url, it.unit, it.qty, it.received_qty, it.unit_price, it.discount_pct, it.additional_rebate_pct, it.unit_price_after_disc, it.vat_rate, it.line_total, it.remark],
     })),
   ]);
   const updatedPo = await fetchPoWithItems(poId);

@@ -126,8 +126,8 @@ export function SubModuleHeaderBar({
   rightSlot,
 }: BackBarProps) {
   return (
-    <div className="bg-[#FFFDF9] border border-[#E6DDD1] rounded-2xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 shadow-[0_4px_14px_-10px_rgba(59,40,26,0.12)]">
-      <div className="flex items-center gap-2 min-w-0 flex-1 overflow-x-auto">
+    <div className="bg-[#FFFDF9] border border-[#E6DDD1] rounded-2xl px-3 py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 shadow-[0_4px_14px_-10px_rgba(59,40,26,0.12)]">
+      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
         <button
           type="button"
           onClick={onBack}
@@ -137,10 +137,10 @@ export function SubModuleHeaderBar({
           <span>{moduleLabel}</span>
         </button>
 
-        <div className="h-4 w-px bg-[#E6DDD1] shrink-0" aria-hidden="true" />
+        <div className="h-4 w-px bg-[#E6DDD1] shrink-0 hidden sm:block" aria-hidden="true" />
 
         {siblings && siblings.length > 1 && onSelectSibling ? (
-          <div className="flex items-center gap-1 min-w-0" role="tablist">
+          <div className="flex flex-wrap items-center gap-1" role="tablist">
             {siblings.map(s => {
               const isActive = s.id === activeId;
               return (
@@ -166,7 +166,7 @@ export function SubModuleHeaderBar({
         )}
       </div>
 
-      {rightSlot && <div className="flex flex-wrap items-center gap-2 shrink-0">{rightSlot}</div>}
+      {rightSlot && <div className="flex flex-wrap items-center gap-2 ml-auto shrink-0">{rightSlot}</div>}
     </div>
   );
 }

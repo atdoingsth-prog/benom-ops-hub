@@ -585,7 +585,13 @@ export default function PrintModal({ doc, onClose }: Props) {
                   </div>
                 </div>
 
-                {/* 12-Column Official Bilingual Table (display: table-row-group prevents repeating header on page 2 when only totals/terms remain) */}
+                {/* Official Bilingual PO Table (auto-hides Discount Included / Additional Rebate columns when unused) */}
+                {(() => {
+                  const hasAnyDiscount = items.some(it => Number(it.discount_pct || 0) > 0);
+                  const hasAnyRebate = items.some(it => Number(it.additional_rebate_pct || 0) > 0);
+                  const hasAnyPriceReduction = hasAnyDiscount || hasAnyRebate;
+                  const totalLabelColSpan = 8 + (hasAnyDiscount ? 1 : 0) + (hasAnyRebate ? 1 : 0) + (hasAnyPriceReduction ? 1 : 0);
+                  return (
                 <table className="w-full border-collapse border border-black text-[9.5px]">
                   <thead style={{ display: 'table-row-group' }}>
                     <tr className="bg-[#F8CB8B] text-[#7A3E00] text-center font-bold">
@@ -597,8 +603,9 @@ export default function PrintModal({ doc, onClose }: Props) {
                       <th className="border border-black px-1 py-1 w-9">Unit</th>
                       <th className="border border-black px-1 py-1 w-16">UNIT PRICE<br />(vnd)</th>
                       <th className="border border-black px-1 py-1 w-9">QTY</th>
-                      <th className="border border-black px-1 py-1 w-11">Discount (%)</th>
-                      <th className="border border-black px-1 py-1 w-16">UNIT PRICE AFTER<br />DISCOUNT (vnd)</th>
+                      {hasAnyDiscount && <th className="border border-black px-1 py-1 w-11">Discount<br />Included (%)</th>}
+                      {hasAnyRebate && <th className="border border-black px-1 py-1 w-11">Additional<br />Rebate (%)</th>}
+                      {hasAnyPriceReduction && <th className="border border-black px-1 py-1 w-16">UNIT PRICE AFTER<br />DISCOUNT (vnd)</th>}
                       <th className="border border-black px-1 py-1 w-20">TOTAL<br />(vnd)</th>
                       <th className="border border-black px-1 py-1 w-14">REMARK</th>
                     </tr>
@@ -611,8 +618,9 @@ export default function PrintModal({ doc, onClose }: Props) {
                       <th className="border border-black px-1 py-1">Đơn vị</th>
                       <th className="border border-black px-1 py-1">Đơn giá<br />(vnd)</th>
                       <th className="border border-black px-1 py-1">Số lượng</th>
-                      <th className="border border-black px-1 py-1">Chiết khấu (%)</th>
-                      <th className="border border-black px-1 py-1">Đơn giá sau chiết khấu<br />(vnd)</th>
+                      {hasAnyDiscount && <th className="border border-black px-1 py-1">Chiết khấu (%)</th>}
+                      {hasAnyRebate && <th className="border border-black px-1 py-1">Chiết khấu<br />bổ sung (%)</th>}
+                      {hasAnyPriceReduction && <th className="border border-black px-1 py-1">Đơn giá sau chiết khấu<br />(vnd)</th>}
                       <th className="border border-black px-1 py-1">Thành tiền<br />(vnd)</th>
                       <th className="border border-black px-1 py-1">Ghi chú</th>
                     </tr>
@@ -620,7 +628,8 @@ export default function PrintModal({ doc, onClose }: Props) {
                   <tbody>
                     {items.map((it, idx) => {
                       const discPct = Number(it.discount_pct || 0);
-                      const netPrice = Number(it.unit_price_after_disc || 0) || Math.round(Number(it.unit_price || 0) * (1 - discPct / 100));
+                      const rebatePct = Number(it.additional_rebate_pct || 0);
+                      const netPrice = Number(it.unit_price_after_disc || 0) || Math.round(Number(it.unit_price || 0) * (1 - discPct / 100) * (1 - rebatePct / 100));
                       const lineTotal = Number(it.line_total || 0) || Math.round(Number(it.qty || 0) * netPrice);
                       return (
                         <tr key={idx} style={{ breakInside: 'avoid' }}>
@@ -636,8 +645,9 @@ export default function PrintModal({ doc, onClose }: Props) {
                           <td className="border border-black px-1 py-1 text-center">{it.unit || ''}</td>
                           <td className="border border-black px-1.5 py-1 text-right font-mono">{fmtVnDot(it.unit_price)}</td>
                           <td className="border border-black px-1 py-1 text-center">{it.qty}</td>
-                          <td className="border border-black px-1 py-1 text-center">{discPct > 0 ? `${discPct}%` : ''}</td>
-                          <td className="border border-black px-1.5 py-1 text-right font-mono">{fmtVnDot(netPrice)}</td>
+                          {hasAnyDiscount && <td className="border border-black px-1 py-1 text-center">{discPct > 0 ? `${discPct}%` : ''}</td>}
+                          {hasAnyRebate && <td className="border border-black px-1 py-1 text-center">{rebatePct > 0 ? `${rebatePct}%` : ''}</td>}
+                          {hasAnyPriceReduction && <td className="border border-black px-1.5 py-1 text-right font-mono">{fmtVnDot(netPrice)}</td>}
                           <td className="border border-black px-1.5 py-1 text-right font-mono">{fmtVnDot(lineTotal)}</td>
                           <td className="border border-black px-1 py-1">{it.remark || ''}</td>
                         </tr>
@@ -646,7 +656,7 @@ export default function PrintModal({ doc, onClose }: Props) {
 
                     {/* Totals */}
                     <tr>
-                      <td colSpan={10} className="border border-black px-2 py-1 text-right font-bold">
+                      <td colSpan={totalLabelColSpan} className="border border-black px-2 py-1 text-right font-bold">
                         TỔNG TIỀN TRƯỚC THUẾ / TOTAL AMOUNT
                       </td>
                       <td className="border border-black px-1.5 py-1 text-right font-mono font-bold">
@@ -655,7 +665,7 @@ export default function PrintModal({ doc, onClose }: Props) {
                       <td className="border border-black"></td>
                     </tr>
                     <tr>
-                      <td colSpan={10} className="border border-black px-2 py-1 text-right font-bold">
+                      <td colSpan={totalLabelColSpan} className="border border-black px-2 py-1 text-right font-bold">
                         THUẾ / VAT {Number(po.vat_rate || 0) > 0 ? `(${po.vat_rate}%)` : ''}
                       </td>
                       <td className="border border-black px-1.5 py-1 text-right font-mono font-bold">
@@ -664,7 +674,7 @@ export default function PrintModal({ doc, onClose }: Props) {
                       <td className="border border-black"></td>
                     </tr>
                     <tr className="bg-[#FFF2CC]">
-                      <td colSpan={10} className="border border-black px-2 py-1 text-right font-bold">
+                      <td colSpan={totalLabelColSpan} className="border border-black px-2 py-1 text-right font-bold">
                         TỔNG TIỀN SAU THUẾ / TOTAL AFTER VAT
                       </td>
                       <td className="border border-black px-1.5 py-1 text-right font-mono font-bold">
@@ -676,7 +686,7 @@ export default function PrintModal({ doc, onClose }: Props) {
                     {/* Payment Schedule Rows (from Payment Terms master) */}
                     {Number(po.is_sample) === 1 ? (
                       <tr>
-                        <td colSpan={10} className="border border-black px-2 py-1.5 text-right italic">
+                        <td colSpan={totalLabelColSpan} className="border border-black px-2 py-1.5 text-right italic">
                           Đơn hàng mẫu trưng bày / mẫu thử (Sample Order — không phát sinh công nợ thanh toán)
                         </td>
                         <td className="border border-black px-1.5 py-1.5 text-right font-mono">-</td>
@@ -685,7 +695,7 @@ export default function PrintModal({ doc, onClose }: Props) {
                     ) : is2Tranche ? (
                       <>
                         <tr>
-                          <td colSpan={10} className="border border-black px-2 py-1.5 text-right">
+                          <td colSpan={totalLabelColSpan} className="border border-black px-2 py-1.5 text-right">
                             <div>{termObj?.p1_vn || `Thanh toán đợt 1 – ${p1Pct}% (trong vòng 10 ngày làm việc kể từ ngày ký PO)`}</div>
                             <div className="text-[9px]">{termObj?.p1_en || `1st Payment - ${p1Pct}% (within 10 working days from signing PO)`}</div>
                           </td>
@@ -693,7 +703,7 @@ export default function PrintModal({ doc, onClose }: Props) {
                           <td className="border border-black"></td>
                         </tr>
                         <tr>
-                          <td colSpan={10} className="border border-black px-2 py-1.5 text-right">
+                          <td colSpan={totalLabelColSpan} className="border border-black px-2 py-1.5 text-right">
                             <div>{termObj?.p2_vn || `Thanh toán đợt 2 – ${p2Pct}% (trong vòng 30 ngày kể từ ngày nhận đủ hàng và hóa đơn VAT)`}</div>
                             <div className="text-[9px]">{termObj?.p2_en || `2nd Payment - ${p2Pct}% (within 30 days after receiving goods & valid VAT invoice)`}</div>
                           </td>
@@ -703,7 +713,7 @@ export default function PrintModal({ doc, onClose }: Props) {
                       </>
                     ) : (
                       <tr>
-                        <td colSpan={10} className="border border-black px-2 py-1.5 text-right">
+                        <td colSpan={totalLabelColSpan} className="border border-black px-2 py-1.5 text-right">
                           <div>{termObj?.p1_vn || po.payment_terms_note || 'Thanh toán – 100% (trong vòng 30 ngày kể từ cuối tháng có ngày nhận hàng).'}</div>
                           <div className="text-[9px]">{termObj?.p1_en || 'Payment - 100% (within 30 days after the end of the month in which goods are received)'}</div>
                         </td>
@@ -713,6 +723,8 @@ export default function PrintModal({ doc, onClose }: Props) {
                     )}
                   </tbody>
                 </table>
+                  );
+                })()}
 
                 {po.notes && (
                   <div className="text-[10px] pt-1">

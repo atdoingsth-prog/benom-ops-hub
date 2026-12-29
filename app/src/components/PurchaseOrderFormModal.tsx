@@ -25,6 +25,7 @@ export interface PoPrefillPayload {
     qty: number;
     unit_price: number;
     discount_pct?: number;
+    additional_rebate_pct?: number;
     vat_rate?: number;
     remark?: string;
   }>;
@@ -64,11 +65,21 @@ function calcLine(it: any, defaultVat: number) {
   const qty = Math.max(1, Number(it.qty) || 1);
   const unitPrice = Math.max(0, Number(it.unit_price) || 0);
   const discPct = Math.max(0, Math.min(100, Number(it.discount_pct) || 0));
-  const afterDisc = Math.round(unitPrice * (1 - discPct / 100));
+  const rebatePct = Math.max(0, Math.min(100, Number(it.additional_rebate_pct) || 0));
+  const afterDisc = Math.round(unitPrice * (1 - discPct / 100) * (1 - rebatePct / 100));
   const vatRate = it.vat_rate !== undefined && it.vat_rate !== '' ? Math.max(0, Number(it.vat_rate) || 0) : defaultVat;
   const lineSub = Math.round(qty * afterDisc);
   const lineVat = Math.round((lineSub * vatRate) / 100);
   return { afterDisc, vatRate, lineSub, lineVat, lineTotal: lineSub + lineVat };
+}
+
+function resolveMasterPoPricing(p: any) {
+  const cost = Number(p.cost_price) || 0;
+  const disc = Math.max(0, Math.min(99, Number(p.discount_included_pct) || 0));
+  const reb = Math.max(0, Math.min(99, Number(p.additional_rebate_pct) || 0));
+  const factor = (1 - disc / 100) * (1 - reb / 100);
+  const unit_price = cost > 0 && (disc > 0 || reb > 0) && factor > 0 ? Math.round(cost / factor) : cost;
+  return { unit_price, discount_pct: disc, additional_rebate_pct: reb };
 }
 
 export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, onClose, onToast, onPrint }: Props) {
@@ -82,6 +93,7 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
   const [skuResults, setSkuResults] = useState<any[]>([]);
   const [bumpRevision, setBumpRevision] = useState(false);
   const [moqMap, setMoqMap] = useState<Record<string, number>>({});
+  const [showExtraDiscountCols, setShowExtraDiscountCols] = useState(false);
 
   const [form, setForm] = useState<any>({
     po_no: '',
@@ -263,6 +275,7 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
   };
 
   const addSkuLine = (p: any) => {
+    const pricing = resolveMasterPoPricing(p);
     setForm((prev: any) => ({
       ...prev,
       items: [
@@ -274,8 +287,9 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
           image_url: Array.isArray(p.guide_images) && p.guide_images[0] ? p.guide_images[0] : '',
           unit: p.unit || 'Cái',
           qty: Math.max(1, Number(p.moq) || 1),
-          unit_price: Number(p.cost_price) || 0,
-          discount_pct: 0,
+          unit_price: pricing.unit_price,
+          discount_pct: pricing.discount_pct,
+          additional_rebate_pct: pricing.additional_rebate_pct,
           vat_rate: Number(prev.vat_rate) || 8,
           remark: '',
         },
@@ -292,11 +306,14 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
       const res = await apiGet<any[]>(`/api/purchase-orders/lookup-sku?q=${encodeURIComponent(bc)}&limit=5`);
       const exact = res.find(p => String(p.barcode || '').trim() === bc) || res[0];
       if (exact) {
+        const pricing = resolveMasterPoPricing(exact);
         updateLine(idx, {
           product_code: exact.sku || '',
           product_name: exact.name_vn || '',
           unit: exact.unit || 'Cái',
-          unit_price: Number(exact.cost_price) || 0,
+          unit_price: pricing.unit_price,
+          discount_pct: pricing.discount_pct,
+          additional_rebate_pct: pricing.additional_rebate_pct,
         });
       }
     } catch { /* ignore */ }
@@ -316,6 +333,7 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
           qty: 1,
           unit_price: 0,
           discount_pct: 0,
+          additional_rebate_pct: 0,
           vat_rate: Number(prev.vat_rate) || 8,
           remark: '',
         },
@@ -741,13 +759,31 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
                   <div className="font-bold text-[#3B281A]">
                     {t('3. Chi tiết sản phẩm (PO Detail — liên kết Master Data, tự điền Tên SP & Giá vốn)', '3. PO Detail Line Items (Master Data linked)')}
                   </div>
-                  <button
-                    type="button"
-                    onClick={addEmptyLine}
-                    className="px-2.5 py-1 rounded-lg border border-[#D6BCA5] text-[11px] font-semibold hover:bg-[#FAF7F2] flex items-center gap-1 cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" /> {t('Thêm dòng nhập tay', 'Add manual row')}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(!(form.items || []).some((it: any) => Number(it.discount_pct || 0) > 0) ||
+                      !(form.items || []).some((it: any) => Number(it.additional_rebate_pct || 0) > 0)) && (
+                      <button
+                        type="button"
+                        onClick={() => setShowExtraDiscountCols(s => !s)}
+                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                          showExtraDiscountCols
+                            ? 'border-fuchsia-300 bg-fuchsia-50 text-fuchsia-900'
+                            : 'border-[#D6BCA5] bg-white text-[#6e5543] hover:bg-[#FAF7F2]'
+                        }`}
+                      >
+                        {showExtraDiscountCols
+                          ? t('Ẩn cột chiết khấu trống', 'Hide empty discount cols')
+                          : t('+ Hiện cột Chiết khấu / Additional Rebate', '+ Show Discount / Additional Rebate')}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={addEmptyLine}
+                      className="px-2.5 py-1 rounded-lg border border-[#D6BCA5] text-[11px] font-semibold hover:bg-[#FAF7F2] flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> {t('Thêm dòng nhập tay', 'Add manual row')}
+                    </button>
+                  </div>
                 </div>
 
                 <div className="relative">
@@ -773,7 +809,21 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
                               {p.barcode} • {p.product_type || '—'} • {t('NCC:', 'Sup:')} {p.supplier_name || '—'}
                             </div>
                           </div>
-                          <span className="font-bold text-[#224B85]">{fmtVnd(p.cost_price)}</span>
+                          <div className="text-right shrink-0">
+                            <span className="font-bold text-[#224B85]">{fmtVnd(p.cost_price)}</span>
+                            <div className="flex items-center justify-end gap-1 mt-0.5">
+                              {Number(p.discount_included_pct) > 0 && (
+                                <span className="px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-900 text-[9px] font-bold">
+                                  CK -{p.discount_included_pct}%
+                                </span>
+                              )}
+                              {Number(p.additional_rebate_pct) > 0 && (
+                                <span className="px-1.5 py-0.5 rounded bg-fuchsia-50 border border-fuchsia-200 text-fuchsia-900 text-[9px] font-bold">
+                                  Rebate -{p.additional_rebate_pct}%
+                                </span>
+                              )}
+                            </div>
+                          </div>
                         </button>
                       ))}
                     </div>
@@ -797,6 +847,13 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
                   );
                 })()}
 
+                {(() => {
+                  const hasAnyDisc = (form.items || []).some((it: any) => Number(it.discount_pct || 0) > 0);
+                  const hasAnyReb = (form.items || []).some((it: any) => Number(it.additional_rebate_pct || 0) > 0);
+                  const showDiscCol = showExtraDiscountCols || hasAnyDisc;
+                  const showRebCol = showExtraDiscountCols || hasAnyReb;
+                  const showNetCol = showDiscCol || showRebCol;
+                  return (
                 <div className="overflow-x-auto border border-[#E6DDD1] rounded-lg">
                   <table className="w-full text-left">
                     <thead className="bg-amber-100/70 text-[11px] text-[#3B281A]">
@@ -805,9 +862,10 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
                         <th className="p-2">{t('Tên sản phẩm', 'Product Name')}</th>
                         <th className="p-2 w-16 text-center">{t('Đơn vị tính', 'Unit')}</th>
                         <th className="p-2 w-24 text-center">{t('Số lượng / MOQ', 'Quantity / MOQ')}</th>
-                        <th className="p-2 w-24 text-right">{t('Đơn giá', 'Unit Price')}</th>
-                        <th className="p-2 w-20 text-center">{t('Chiết khấu (%)', 'Discount (%)')}</th>
-                        <th className="p-2 w-24 text-right">{t('Giá sau chiết khấu', 'Net Unit Price')}</th>
+                        <th className="p-2 w-24 text-right">{t('Đơn giá gốc', 'Unit Price')}</th>
+                        {showDiscCol && <th className="p-2 w-20 text-center text-sky-900">{t('Chiết khấu cơ bản (%)', 'Discount Included (%)')}</th>}
+                        {showRebCol && <th className="p-2 w-20 text-center text-fuchsia-900">{t('Chiết khấu bổ sung (%)', 'Additional Rebate (%)')}</th>}
+                        {showNetCol && <th className="p-2 w-24 text-right">{t('Giá nhập trước VAT', 'Purchase Price (Before VAT)')}</th>}
                         <th className="p-2 w-16 text-center">{t('Thuế VAT (%)', 'VAT (%)')}</th>
                         <th className="p-2 w-28 text-right">{t('Thành tiền', 'Line Total')}</th>
                         <th className="p-2 w-8"></th>
@@ -865,19 +923,37 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
                                 className="w-24 px-1.5 py-1 rounded border border-[#D6BCA5] text-right font-mono font-semibold"
                               />
                             </td>
-                            <td className="p-1.5">
-                              <NumberInput
-                                min={0}
-                                max={100}
-                                format={false}
-                                value={it.discount_pct || 0}
-                                onChange={v => updateLine(idx, { discount_pct: Math.max(0, Math.min(100, v)) })}
-                                className="w-12 px-1 py-1 rounded border border-[#D6BCA5] text-center font-mono"
-                              />
-                            </td>
-                            <td className="p-1.5 text-right font-mono text-[11px] text-[#6e5543]">
-                              {fmtVnd(c.afterDisc)}
-                            </td>
+                            {showDiscCol && (
+                              <td className="p-1.5 text-center">
+                                <NumberInput
+                                  allowDecimal
+                                  min={0}
+                                  max={100}
+                                  format={false}
+                                  value={it.discount_pct || 0}
+                                  onChange={v => updateLine(idx, { discount_pct: Math.max(0, Math.min(100, v)) })}
+                                  className="w-14 px-1 py-1 rounded border border-sky-300 bg-sky-50/40 text-center font-mono font-semibold text-sky-900"
+                                />
+                              </td>
+                            )}
+                            {showRebCol && (
+                              <td className="p-1.5 text-center">
+                                <NumberInput
+                                  allowDecimal
+                                  min={0}
+                                  max={100}
+                                  format={false}
+                                  value={it.additional_rebate_pct || 0}
+                                  onChange={v => updateLine(idx, { additional_rebate_pct: Math.max(0, Math.min(100, v)) })}
+                                  className="w-14 px-1 py-1 rounded border border-fuchsia-300 bg-fuchsia-50/40 text-center font-mono font-semibold text-fuchsia-900"
+                                />
+                              </td>
+                            )}
+                            {showNetCol && (
+                              <td className="p-1.5 text-right font-mono text-[11px] font-bold text-[#3B281A]">
+                                {fmtVnd(c.afterDisc)}
+                              </td>
+                            )}
                             <td className="p-1.5">
                               <NumberInput
                                 min={0}
@@ -902,6 +978,8 @@ export default function PurchaseOrderFormModal({ editingPoId, prefill, onSaved, 
                     </tbody>
                   </table>
                 </div>
+                  );
+                })()}
               </div>
 
               {/* Row 5: Payment Term & Totals */}

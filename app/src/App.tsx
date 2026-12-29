@@ -1085,7 +1085,7 @@ export default function App() {
                     activeId="quote"
                     onSelectSibling={(id) => navigateTo(id)}
                   />
-                  <ShippingQuotePanel user={user} onToast={showToast} />
+                  <ShippingQuotePanel user={user} onToast={showToast} onNavigate={navigateTo} />
                 </div>
               )}
               {tab === 'merchandise' && canDo(user, 'merchandise', 'view') && (

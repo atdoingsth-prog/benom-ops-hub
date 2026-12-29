@@ -7,6 +7,7 @@ import { apiGet, apiGetPage, apiSend, AuthUser, canDo, fmtVnd, NavIntent, normal
 import type { KtvEntry } from '../components/KtvListPicker';
 import SubModuleLauncher, { SubModuleHeaderBar } from '../components/SubModuleLauncher';
 import { useI18n } from '../i18n';
+import { readSavedTab, writeSavedTab } from '../utils/tabPersistence';
 
 const KtvFieldBoard = lazy(() => import('../components/KtvFieldBoard'));
 const HandoverModal = lazy(() => import('../components/HandoverModal'));
@@ -70,7 +71,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
     if (isKtvOnlyOrders && canDo(user, 'orders.ktv_today', 'view')) {
       return 'ktv_today';
     }
-    return null;
+    return readSavedTab<OrdersSubTab>('orders:subTab', ['ktv_today', 'schedule', 'orders', 'handovers', 'quote']);
   });
   const canView3pl = canDo(user, 'delivery3pl', 'view');
   const [unifiedMode, setUnifiedModeState] = useState<'both' | 'orders' | '3pl'>(() => {
@@ -85,6 +86,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
   const [embeddedOpenSlipNo, setEmbeddedOpenSlipNo] = useState<string | null>(null);
   const setSubTab = (v: OrdersSubTab | null) => {
     setSubTabState(v);
+    writeSavedTab('orders:subTab', v);
   };
   const [orders, setOrders] = useState<any[]>([]);
   const [otif, setOtif] = useState<any>(null);

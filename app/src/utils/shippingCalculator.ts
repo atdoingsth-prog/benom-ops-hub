@@ -635,16 +635,16 @@ export const DEFAULT_SHIPPING_CONFIG: ShippingConfig = {
     {
       id: 'aha_van_1000',
       carrier: 'Ahamove',
-      name: 'Ahamove Xe Van 1000kg [Chuẩn Excel • 24/7]',
+      name: 'Ahamove Xe Van 1000kg (Chạy 24/7)',
       category: 'VAN',
       maxWeightKg: 1000,
       maxCbm: 4.5,
       bayDimsCm: [230, 170, 150],
       rushHourBanned: false,
-      isExcelBaseline: true,
+      isExcelBaseline: false,
       allowMultiVehicle: true,
       loadingHelperFee: 100000,
-      note: 'Mốc chuẩn file Excel (162k / 2km đầu) — Chạy 24/7, chứa được bàn/sofa ≤ 230 cm.',
+      note: 'Xe Van 1000kg (162k / 2km đầu) — Chạy 24/7, chứa được bàn/sofa ≤ 230 cm.',
       kmTiers: [
         { upToKm: 2, flat: 162000 },
         { upToKm: 10, perKm: 15218 },
@@ -753,9 +753,13 @@ export function mergeShippingConfig(override?: Partial<ShippingConfig> | null): 
     vehicles: DEFAULT_SHIPPING_CONFIG.vehicles.map(base => {
       const ov = overrideMap.get(base.id);
       if (!ov) return base;
+      const cleanedName = typeof ov.name === 'string'
+        ? ov.name.replace(/\s*\[Chuẩn Excel\s*•\s*24\/7\]/gi, ' (Chạy 24/7)').replace(/\s*\[Chuẩn Excel\]/gi, '')
+        : base.name;
       return {
         ...base,
         ...ov,
+        name: cleanedName || base.name,
         bayDimsCm: Array.isArray(ov.bayDimsCm) && ov.bayDimsCm.length === 3 ? ov.bayDimsCm : base.bayDimsCm,
         kmTiers: Array.isArray(ov.kmTiers) && ov.kmTiers.length > 0 ? ov.kmTiers : base.kmTiers,
       };
@@ -1215,7 +1219,7 @@ export function evaluateShippingOptions(
         : 'Hiệu chuẩn theo đơn thực tế benom (VD: 3001020005047 Kệ Claro 13kg Hà Nội = 221k). Tối ưu cho hàng đi tỉnh < 1 m³.',
     });
 
-    // 3. Evaluate 247 Express weight-tier (Hàng nhỏ gọn ≤ 10 kg, cạnh ≤ 90 cm — Chuẩn Excel)
+    // 3. Evaluate 247 Express weight-tier (Chỉ nhận hàng nhỏ dưới cỡ 1 kệ Claro: ≤ 10 kg, 1 cạnh < 90 cm, tổng 3 chiều ≤ 140 cm)
     const expRate = config.expressRates[zone];
     let expCost = 0;
     if (w > 0) {
@@ -1223,36 +1227,40 @@ export function evaluateShippingOptions(
       else if (w <= 3) expCost = expRate.upTo3;
       else expCost = expRate.upTo3 + Math.ceil((w - 3) / 0.5) * expRate.step0_5;
     }
-    const expEligible = w > 0 && w <= 10 && summary.max1DimCm <= 90 && summary.max3DimsCm <= 180;
+    const claroWeightBlocked = w > 10;
+    const claroEdgeBlocked = summary.max1DimCm >= 90;
+    const claroSum3Blocked = summary.max3DimsCm > 140;
+    const expEligible = w > 0 && !claroWeightBlocked && !claroEdgeBlocked && !claroSum3Blocked;
     const expRejection = w <= 0
       ? (isEn ? 'Missing weight / dimension data.' : 'Chưa có thông tin cân nặng / kích thước.')
-      : w > 10
+      : claroWeightBlocked
         ? (isEn
-            ? `Chargeable weight ${w.toFixed(1)} kg exceeds 247 Express limit (≤ 10 kg) — choose Sagawa or Toàn Nhất.`
-            : `Trọng lượng tính cước ${w.toFixed(1)} kg vượt ngưỡng 247 Express (≤ 10 kg) — chọn Sagawa hoặc Toàn Nhất.`)
-        : summary.max1DimCm > 90
+            ? `Weight ${w.toFixed(1)} kg (from 1 Claro shelf size and up, > 10 kg) is not supported by 247 Express — use Sagawa (< 1 m³) or Toàn Nhất (≥ 1 m³).`
+            : `Trọng lượng ${w.toFixed(1)} kg (từ cỡ 1 kệ Claro trở đi, > 10 kg) không gửi được 247 Express — chọn Sagawa (< 1 m³) hoặc Toàn Nhất (≥ 1 m³).`)
+        : claroEdgeBlocked
           ? (isEn
-              ? `Edge ${summary.max1DimCm} cm exceeds 247 Express limit (≤ 90 cm).`
-              : `Kiện dài ${summary.max1DimCm} cm vượt giới hạn cạnh 247 Express (≤ 90 cm).`)
-          : summary.max3DimsCm > 180
+              ? `Longest edge ${summary.max1DimCm} cm (≥ 90 cm, Claro shelf size and up) is not supported by 247 Express — use Sagawa (< 1 m³) or Toàn Nhất (≥ 1 m³).`
+              : `Cạnh dài ${summary.max1DimCm} cm (≥ 90 cm, từ cỡ 1 kệ Claro trở đi) không gửi được 247 Express — chọn Sagawa (< 1 m³) hoặc Toàn Nhất (≥ 1 m³).`)
+          : claroSum3Blocked
             ? (isEn
-                ? `L+W+H (${summary.max3DimsCm} cm) exceeds 247 Express limit (≤ 180 cm).`
-                : `Tổng 3 chiều (${summary.max3DimsCm} cm) vượt giới hạn 247 Express (≤ 180 cm).`)
+                ? `L+W+H (${summary.max3DimsCm} cm > 140 cm, Claro shelf size and up) is not supported by 247 Express — use Sagawa (< 1 m³) or Toàn Nhất (≥ 1 m³).`
+                : `Tổng 3 chiều (${summary.max3DimsCm} cm > 140 cm, từ cỡ 1 kệ Claro trở đi) không gửi được 247 Express — chọn Sagawa (< 1 m³) hoặc Toàn Nhất (≥ 1 m³).`)
             : '';
 
     options.push({
       id: 'cpn_247_sagawa',
       carrier: '247 Express',
       serviceType: 'EXPRESS',
-      name: isEn ? '247 Express (Courier ≤ 10 kg)' : '247 Express (Chuyển phát nhanh ≤ 10 kg)',
+      name: isEn ? '247 Express (Small Parcels ≤ 10 kg, Edge < 90 cm)' : '247 Express (Hàng nhỏ ≤ 10 kg, cạnh < 90 cm)',
       dispatchCarrierValue: '247 Express',
       eligible: expEligible,
       rejectionReason: expRejection,
       warnings: [],
+      highlightBadge: zone !== 'HCM' && expEligible ? (isEn ? 'Small Parcel' : 'Hàng nhỏ gọn') : undefined,
       vehicleCount: 1,
       maxWeightKg: 10,
-      maxCbm: 0.25,
-      bayLabel: isEn ? 'Max edge ≤ 90 cm • L+W+H ≤ 180 cm' : '1 cạnh ≤ 90 cm • 3 chiều ≤ 180 cm',
+      maxCbm: 0.05,
+      bayLabel: isEn ? 'Under Claro shelf (< 90 cm • L+W+H ≤ 140 cm)' : 'Dưới cỡ kệ Claro (cạnh < 90 cm • 3 chiều ≤ 140 cm)',
       rushHourBanned: false,
       isExcelBaseline: false,
       baseFreightCost: expCost,
@@ -1265,45 +1273,47 @@ export function evaluateShippingOptions(
       savingsVsBaseline: 0,
       savingsPctVsBaseline: 0,
       note: isEn
-        ? 'Excel tariff (≤1.5kg, ≤3kg, +0.5kg step). Economical for accessories/light parcels ≤10kg.'
-        : 'Bảng cước chuẩn Excel (≤1.5kg, ≤3kg, bước +0.5kg). Rẻ cho phụ kiện/hàng nhẹ ≤10kg.',
+        ? 'Weight-tier courier (≤1.5kg, ≤3kg, +0.5kg step). Only for small items under 1 Claro shelf size.'
+        : 'Chuyển phát nhanh theo nấc cân nặng (≤1.5kg, ≤3kg, bước +0.5kg). Chỉ áp dụng hàng nhỏ dưới cỡ 1 kệ Claro.',
     });
 
-    // 4. Evaluate Toàn Nhất Logistics / Chành xe (Ưu tiên hàng đi tỉnh ≥ 1 m³)
+    // 4. Evaluate Toàn Nhất Logistics / Chành xe (Chỉ nhận hàng đi tỉnh ≥ 1 m³; hàng < 1 m³ chi phí cao nên không gửi)
     if (zone !== 'HCM') {
       const fr = config.freightRates[zone];
       const minCbm = Number(fr.minCbm) > 0 ? Number(fr.minCbm) : 1;
+      const meetsMinCbm = summary.totalCbm >= minCbm;
       const billableCbm = summary.totalCbm > 0 ? Math.max(minCbm, summary.totalCbm) : 0;
       const baseCbmCost = Math.round(billableCbm * fr.perCbm);
       const freightRaw = summary.totalCbm > 0 ? baseCbmCost + fr.pickupFlat : 0;
       const frWarnings: string[] = [];
-      if (summary.totalCbm < minCbm) {
-        frWarnings.push(
-          isEn
-            ? `Volume < ${minCbm} m³ (min ${minCbm} m³) — Sagawa is recommended for better rates.`
-            : `Hàng < ${minCbm} m³ (tối thiểu ${minCbm} m³) — nên ưu tiên Sagawa để tiết kiệm hơn.`
-        );
-      } else {
+      if (meetsMinCbm) {
         frWarnings.push(
           isEn
             ? 'Estimate includes feeder pickup & 8% VAT (hub/doorstep depending on route).'
             : 'Phí đã ước tính gồm trung chuyển & VAT 8% (giao chành/tận nơi tùy tuyến).'
         );
       }
+      const tnlRejection = summary.totalCbm <= 0
+        ? (isEn ? 'Missing carton dimensions to compute CBM.' : 'Chưa có kích thước thùng để tính CBM.')
+        : !meetsMinCbm
+          ? (isEn
+              ? `Volume ${summary.totalCbm.toFixed(3)} m³ (< ${minCbm} m³) — Toàn Nhất Logistics is not cost-effective below ${minCbm} m³; use Sagawa instead (Toàn Nhất is for ≥ ${minCbm} m³).`
+              : `Thể tích ${summary.totalCbm.toFixed(3)} m³ (< ${minCbm} m³) — không gửi Toàn Nhất Logistics vì chi phí cao dưới ${minCbm} m³; vui lòng chọn Sagawa (Toàn Nhất tối ưu từ ≥ ${minCbm} m³).`)
+          : '';
       options.push({
         id: 'toan_nhat_logistics',
         carrier: 'Toàn Nhất Logistics',
         serviceType: 'FREIGHT',
         name: isEn ? `Toàn Nhất Logistics / Freight (${zoneLabel})` : `Toàn Nhất Logistics / Chành xe (${zoneLabel})`,
         dispatchCarrierValue: 'Toàn Nhất Logistics',
-        eligible: summary.totalCbm > 0,
-        rejectionReason: summary.totalCbm <= 0 ? (isEn ? 'Missing carton dimensions to compute CBM.' : 'Chưa có kích thước thùng để tính CBM.') : '',
+        eligible: summary.totalCbm > 0 && meetsMinCbm,
+        rejectionReason: tnlRejection,
         warnings: frWarnings,
-        highlightBadge: summary.totalCbm >= 1 ? (isEn ? 'Best for ≥ 1 m³' : 'Tối ưu ≥ 1 m³') : undefined,
+        highlightBadge: meetsMinCbm ? (isEn ? 'Best for ≥ 1 m³' : 'Tối ưu ≥ 1 m³') : undefined,
         vehicleCount: 1,
         maxWeightKg: 5000,
         maxCbm: 20,
-        bayLabel: isEn ? 'CBM Freight (Optimal ≥ 1 m³)' : 'Hàng khối CBM (Tối ưu ≥ 1 m³)',
+        bayLabel: isEn ? `CBM Freight (Only ≥ ${minCbm} m³)` : `Hàng khối CBM (Chỉ gửi ≥ ${minCbm} m³)`,
         rushHourBanned: false,
         isExcelBaseline: false,
         baseFreightCost: baseCbmCost,
@@ -1311,13 +1321,13 @@ export function evaluateShippingOptions(
         loadingHelperFee: 0,
         shippingCost: applyRounding(freightRaw, input.rounding),
         breakdownText: isEn
-          ? `${billableCbm.toFixed(3)} m³${summary.totalCbm < minCbm ? ' (min)' : ''} × ${fr.perCbm.toLocaleString('en-US')} + ${fr.pickupFlat.toLocaleString('en-US')} transfer`
-          : `${billableCbm.toFixed(3)} m³${summary.totalCbm < minCbm ? ' (tối thiểu)' : ''} × ${fr.perCbm.toLocaleString('vi-VN')}đ + ${fr.pickupFlat.toLocaleString('vi-VN')}đ trung chuyển`,
+          ? `${billableCbm.toFixed(3)} m³ × ${fr.perCbm.toLocaleString('en-US')} + ${fr.pickupFlat.toLocaleString('en-US')} transfer`
+          : `${billableCbm.toFixed(3)} m³ × ${fr.perCbm.toLocaleString('vi-VN')}đ + ${fr.pickupFlat.toLocaleString('vi-VN')}đ trung chuyển`,
         savingsVsBaseline: 0,
         savingsPctVsBaseline: 0,
         note: isEn
           ? 'Calibrated against benom orders (3001020004889 Murest Sofa Quang Ngai 1.24m³ = 1.36M). Optimal for ≥ 1 m³.'
-          : 'Hiệu chuẩn theo đơn thực tế benom (3001020004889 Sofa Murest Quảng Ngãi 1.24m³ = 1.36tr). Tối ưu cho hàng ≥ 1 m³.',
+          : 'Hiệu chuẩn theo đơn thực tế benom (3001020004889 Sofa Murest Quảng Ngãi 1.24m³ = 1.36tr). Giá nhẹ hơn hẳn cho hàng ≥ 1 m³.',
       });
     }
   }
@@ -1332,7 +1342,7 @@ export function evaluateShippingOptions(
       : intercityHigherCost;
   const baselineLabel =
     van1000Cost > 0
-      ? (isEn ? 'Van 1000kg (Excel Baseline)' : 'Xe Van 1000kg (Chuẩn Excel)')
+      ? (isEn ? 'Van 1000kg' : 'Xe Van 1000kg')
       : summary.totalCbm >= 1
         ? (isEn ? 'Alternative option (Sagawa)' : 'Phương án còn lại (Sagawa)')
         : (isEn ? 'Alternative option (Freight)' : 'Phương án còn lại (Chành xe)');

@@ -230,7 +230,7 @@ export default function TariffSettingsModal({ config, onSaved, onClose, onToast 
 
           {/* 247 Express weight tiers */}
           <div>
-            <h4 className="font-bold text-[#3B281A] mb-2">{t('3. Bảng cước 247 Express (Chuyển phát nhanh ≤ 10 kg — Chuẩn Excel)', '3. 247 Express Tariff (Courier ≤ 10 kg — Excel Baseline)')}</h4>
+            <h4 className="font-bold text-[#3B281A] mb-2">{t('3. Bảng cước 247 Express (Hàng nhỏ ≤ 10 kg, cạnh < 90 cm — dưới cỡ kệ Claro)', '3. 247 Express Tariff (Small Parcels ≤ 10 kg, Edge < 90 cm — under Claro shelf)')}</h4>
             <div className="overflow-x-auto border border-[#E6DDD1] rounded-xl">
               <table className="w-full text-left">
                 <thead className="bg-[#EFE7DC] text-[11px] text-[#3B281A]">
@@ -264,7 +264,7 @@ export default function TariffSettingsModal({ config, onSaved, onClose, onToast 
 
           {/* Toàn Nhất Logistics (Chanh xe CBM >= 1 m3) */}
           <div>
-            <h4 className="font-bold text-[#3B281A] mb-2">{t('4. Bảng cước Toàn Nhất Logistics / Chành xe (Ưu tiên ≥ 1 m³)', '4. Toàn Nhất Logistics / Freight Tariff (Optimal ≥ 1 m³)')}</h4>
+            <h4 className="font-bold text-[#3B281A] mb-2">{t('4. Bảng cước Toàn Nhất Logistics / Chành xe (Chỉ áp dụng hàng khối ≥ 1 m³)', '4. Toàn Nhất Logistics / Freight Tariff (Only for Freight ≥ 1 m³)')}</h4>
             <div className="grid sm:grid-cols-3 gap-3">
               {(['INTRA_REGIONAL', 'SUB_REGIONAL', 'CROSS_REGIONAL'] as const).map(z => (
                 <div key={z} className="border border-[#E6DDD1] rounded-xl p-3 bg-[#FAF7F2] space-y-2">

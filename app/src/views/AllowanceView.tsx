@@ -2,6 +2,7 @@ import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Calculator, CheckCircle2, Download, Lock, RefreshCw, Search, ShieldCheck, SlidersHorizontal, Unlock, Users, X } from 'lucide-react';
 import { apiDownload, apiGet, apiSend, AuthUser, canDo, fmtMonth, fmtVnd, NavIntent, normalizeRole } from '../api';
 import { useI18n } from '../i18n';
+import { readSavedTab, writeSavedTab } from '../utils/tabPersistence';
 import SubModuleLauncher, { SubModuleHeaderBar } from '../components/SubModuleLauncher';
 
 const AllowanceRatesPanel = lazy(() => import('../components/AllowanceRatesPanel'));
@@ -32,10 +33,11 @@ export default function AllowanceView({ user, onToast, onNavigate, navIntent, on
     if (isKtvScoped) return 'calc';
     if (navIntent?.subTab === 'rates') return 'rates';
     if (navIntent?.subTab === 'calc') return 'calc';
-    return null;
+    return readSavedTab<'calc' | 'rates'>('allowance:subTab', ['calc', 'rates']);
   });
   const setSubTab = (v: 'calc' | 'rates' | null) => {
     setSubTabState(v);
+    writeSavedTab('allowance:subTab', v);
   };
   const [month, setMonthState] = useState(() => localStorage.getItem('benom_allow_month') || 'LATEST');
   const [scope, setScopeState] = useState<'completed' | 'bm01_only' | 'all'>(() => {

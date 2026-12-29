@@ -57,7 +57,7 @@ export default function PoCatalogMasterPanel({
     if (sortKey === key) setSortDir(d => (d === 'asc' ? 'desc' : 'asc'));
     else {
       setSortKey(key);
-      setSortDir(['cost_price', 'retail_price', 'moq', 'margin'].includes(key) ? 'desc' : 'asc');
+      setSortDir(['cost_price', 'retail_price', 'moq', 'margin', 'discount_included_pct', 'additional_rebate_pct'].includes(key) ? 'desc' : 'asc');
     }
   };
   const sortArrow = (key: string) => (sortKey === key ? (sortDir === 'asc' ? ' ▲' : ' ▼') : '');
@@ -165,15 +165,23 @@ export default function PoCatalogMasterPanel({
       vendor_contact: partner?.contact_info || partner?.receipt_of_order || '',
       contract_no: partner?.contract_no || '',
       payment_term_code: partner?.payment_term_code || '',
-      items: picked.map(p => ({
-        barcode: p.barcode,
-        product_name: p.name_vn || '',
-        unit: p.unit || 'Cái',
-        qty: Math.max(1, Number(p.moq) || 1),
-        unit_price: Number(p.cost_price) || 0,
-        discount_pct: 0,
-        vat_rate: 8,
-      })),
+      items: picked.map(p => {
+        const cost = Number(p.cost_price) || 0;
+        const disc = Math.max(0, Math.min(99, Number(p.discount_included_pct) || 0));
+        const reb = Math.max(0, Math.min(99, Number(p.additional_rebate_pct) || 0));
+        const factor = (1 - disc / 100) * (1 - reb / 100);
+        const grossUnit = cost > 0 && (disc > 0 || reb > 0) && factor > 0 ? Math.round(cost / factor) : cost;
+        return {
+          barcode: p.barcode,
+          product_name: p.name_vn || '',
+          unit: p.unit || 'Cái',
+          qty: Math.max(1, Number(p.moq) || 1),
+          unit_price: grossUnit,
+          discount_pct: disc,
+          additional_rebate_pct: reb,
+          vat_rate: 8,
+        };
+      }),
     });
     setSelectedBarcodes([]);
   };
@@ -187,7 +195,7 @@ export default function PoCatalogMasterPanel({
         const mb = Number(b.retail_price) > 0 ? ((Number(b.retail_price) - Number(b.cost_price)) / Number(b.retail_price)) * 100 : -999;
         return (ma - mb) * mul;
       }
-      if (['cost_price', 'retail_price', 'moq'].includes(sortKey)) {
+      if (['cost_price', 'retail_price', 'moq', 'discount_included_pct', 'additional_rebate_pct'].includes(sortKey)) {
         return ((Number(a[sortKey]) || 0) - (Number(b[sortKey]) || 0)) * mul;
       }
       return String(a[sortKey] || '').localeCompare(String(b[sortKey] || ''), 'vi') * mul;
@@ -334,7 +342,9 @@ export default function PoCatalogMasterPanel({
                 <th onClick={() => toggleSort('supplier_name')} className="py-2.5 px-3 cursor-pointer hover:text-[#3B281A] select-none">{t('Nhà cung cấp', 'Supplier')}{sortArrow('supplier_name')}</th>
                 <th onClick={() => toggleSort('unit')} className="py-2.5 px-2 text-center cursor-pointer hover:text-[#3B281A] select-none">{t('Đơn vị tính', 'Unit')}{sortArrow('unit')}</th>
                 <th onClick={() => toggleSort('moq')} className="py-2.5 px-2 text-center cursor-pointer hover:text-[#3B281A] select-none">{t('Đặt tối thiểu (MOQ)', 'Minimum Order Quantity (MOQ)')}{sortArrow('moq')}</th>
-                <th onClick={() => toggleSort('cost_price')} className="py-2.5 px-3 text-right cursor-pointer hover:text-[#3B281A] select-none">{t('Giá nhập (Cost)', 'Purchase Cost')}{sortArrow('cost_price')}</th>
+                <th onClick={() => toggleSort('cost_price')} className="py-2.5 px-3 text-right cursor-pointer hover:text-[#3B281A] select-none">{t('Giá nhập trước VAT', 'Purchase Price (Before VAT)')}{sortArrow('cost_price')}</th>
+                <th onClick={() => toggleSort('discount_included_pct')} className="py-2.5 px-2 text-center cursor-pointer hover:text-[#3B281A] select-none">{t('Chiết khấu cơ bản (%)', 'Discount Included (%)')}{sortArrow('discount_included_pct')}</th>
+                <th onClick={() => toggleSort('additional_rebate_pct')} className="py-2.5 px-2 text-center cursor-pointer hover:text-[#3B281A] select-none">{t('Chiết khấu bổ sung (%)', 'Additional Rebate (%)')}{sortArrow('additional_rebate_pct')}</th>
                 <th onClick={() => toggleSort('retail_price')} className="py-2.5 px-3 text-right cursor-pointer hover:text-[#3B281A] select-none">{t('Giá bán lẻ', 'Retail Price')}{sortArrow('retail_price')}</th>
                 <th onClick={() => toggleSort('margin')} className="py-2.5 px-2 text-right cursor-pointer hover:text-[#3B281A] select-none">{t('Biên lợi nhuận (%)', 'Gross Margin (%)')}{sortArrow('margin')}</th>
                 {canEditMaster && <th className="py-2.5 px-3 text-right">{t('Thao tác', 'Actions')}</th>}
@@ -342,10 +352,10 @@ export default function PoCatalogMasterPanel({
             </thead>
             <tbody className="divide-y divide-[#F0E9DF]">
               {loading ? (
-                <tr><td colSpan={canEditMaster ? 11 : 10} className="py-8 text-center text-[#6e5543]">{t('Đang tải dữ liệu Master...', 'Loading Master Data...')}</td></tr>
+                <tr><td colSpan={canEditMaster ? 13 : 12} className="py-8 text-center text-[#6e5543]">{t('Đang tải dữ liệu Master...', 'Loading Master Data...')}</td></tr>
               ) : visibleRows.length === 0 ? (
                 <tr>
-                  <td colSpan={canEditMaster ? 11 : 10} className="py-10 text-center text-[#6e5543]">
+                  <td colSpan={canEditMaster ? 13 : 12} className="py-10 text-center text-[#6e5543]">
                     <Package className="w-7 h-7 mx-auto text-[#D6BCA5] mb-1" />
                     {t('Không tìm thấy SKU nào khớp bộ lọc.', 'No SKUs match this filter.')}
                   </td>
@@ -397,6 +407,20 @@ export default function PoCatalogMasterPanel({
                       )}
                     </td>
                     <td className="py-2 px-3 text-right font-mono font-bold text-[#3B281A] whitespace-nowrap">{fmtVnd(cost)}</td>
+                    <td className="py-2 px-2 text-center font-mono whitespace-nowrap">
+                      {Number(p.discount_included_pct) > 0 ? (
+                        <span className="px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900 font-bold text-[11px]">
+                          {Number(p.discount_included_pct)}%
+                        </span>
+                      ) : <span className="text-[#A89A8D]">—</span>}
+                    </td>
+                    <td className="py-2 px-2 text-center font-mono whitespace-nowrap">
+                      {Number(p.additional_rebate_pct) > 0 ? (
+                        <span className="px-2 py-0.5 rounded-full bg-fuchsia-50 border border-fuchsia-200 text-fuchsia-900 font-bold text-[11px]">
+                          {Number(p.additional_rebate_pct)}%
+                        </span>
+                      ) : <span className="text-[#A89A8D]">—</span>}
+                    </td>
                     <td className="py-2 px-3 text-right font-mono text-[#6e5543] whitespace-nowrap">{fmtVnd(retail)}</td>
                     <td className="py-2 px-2 text-right font-mono font-bold whitespace-nowrap">
                       {margin !== null ? (

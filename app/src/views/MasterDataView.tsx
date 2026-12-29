@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { apiGet, apiGetPage, apiSend, apiUpload, AuthUser, canDo, fmtNum, fmtVnd, NavIntent, normalizeRole } from '../api';
 import { useI18n } from '../i18n';
+import { readSavedTab, writeSavedTab } from '../utils/tabPersistence';
 import SubModuleLauncher, { SubModuleHeaderBar } from '../components/SubModuleLauncher';
 import type { GuideLightboxData } from '../components/GuideLightboxModal';
 
@@ -101,10 +102,11 @@ export default function MasterDataView({ user, onToast, onNavigate, navIntent, o
     if (navIntent?.subTab === 'guides' || navIntent?.subTab === 'dict' || navIntent?.subTab === 'products') {
       return navIntent.subTab as MasterSubTab;
     }
-    return null;
+    return readSavedTab<MasterSubTab>('master:subTab', ['products', 'dict', 'guides']);
   });
   const setSubTab = (v: MasterSubTab | null) => {
     setSubTabState(v);
+    writeSavedTab('master:subTab', v);
   };
 
   const [q, setQ] = useState('');

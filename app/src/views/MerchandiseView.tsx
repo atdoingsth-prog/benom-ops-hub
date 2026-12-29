@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { AuthUser, canDo, NavIntent, PrintDoc } from '../api';
 import { useI18n } from '../i18n';
+import { readSavedTab, writeSavedTab } from '../utils/tabPersistence';
 import SubModuleLauncher, { SubModuleHeaderBar } from '../components/SubModuleLauncher';
 import type { PoPrefillPayload } from '../components/PurchaseOrderFormModal';
 import type { PurchaseSeason } from '../components/SupplierOrderModal';
@@ -72,9 +73,22 @@ export default function MerchandiseView({
   const canEdit = canDo(user, 'merchandise', 'create') || canDo(user, 'merchandise', 'update');
 
   const init = resolveInitialState(navIntent);
-  const [mode, setMode] = useState<TopMerchMode>(init.mode);
-  const [poTab, setPoTab] = useState<PoInnerTab>(init.poTab);
-  const [supTab, setSupTab] = useState<SupplierInnerTab>(init.supTab);
+  const hasExplicitIntent = Boolean(navIntent?.subTab || navIntent?.openPoId || navIntent?.prefillNewPo || navIntent?.prefillClearance || navIntent?.openSupplierModal);
+  const [mode, setModeState] = useState<TopMerchMode>(() => {
+    if (hasExplicitIntent) return init.mode;
+    return readSavedTab<TopMerchMode>('merch:mode', ['hub', 'po', 'suppliers', 'evaluation', 'portfolio', 'clearance', 'npd']) || init.mode;
+  });
+  const [poTab, setPoTabState] = useState<PoInnerTab>(() => {
+    if (hasExplicitIntent) return init.poTab;
+    return readSavedTab<PoInnerTab>('merch:poTab', ['list', 'calendar', 'ap', 'trading_master', 'factory_master', 'planning']) || init.poTab;
+  });
+  const [supTab, setSupTabState] = useState<SupplierInnerTab>(() => {
+    if (hasExplicitIntent) return init.supTab;
+    return readSavedTab<SupplierInnerTab>('merch:supTab', ['directory', 'contracts']) || init.supTab;
+  });
+  const setMode = (v: TopMerchMode) => { setModeState(v); writeSavedTab('merch:mode', v); };
+  const setPoTab = (v: PoInnerTab) => { setPoTabState(v); writeSavedTab('merch:poTab', v); };
+  const setSupTab = (v: SupplierInnerTab) => { setSupTabState(v); writeSavedTab('merch:supTab', v); };
 
   const [season, setSeason] = useState<PurchaseSeason>(getDefaultSeason);
   const [refreshKey, setRefreshKey] = useState(0);

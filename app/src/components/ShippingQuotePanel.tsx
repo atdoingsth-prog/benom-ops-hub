@@ -1,7 +1,7 @@
-import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Copy, ExternalLink,
-  MapPin, Package, Plus, RotateCcw, Search, Settings2, Sparkles, Trash2, Truck, Wrench
+  AlertTriangle, ArrowUp, CheckCircle2, ChevronDown, ChevronUp, Copy, ExternalLink,
+  MapPin, Package, Plus, RotateCcw, Search, Settings2, Sparkles, Trash2, Truck, Wrench, X
 } from 'lucide-react';
 import { apiGet, AuthUser, canDo, fmtVnd, NavIntent } from '../api';
 import { useI18n } from '../i18n';
@@ -186,6 +186,28 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
   const [carrierFilter, setCarrierFilter] = useState<CarrierFilterId>(initialDraft.carrierFilter);
   const [selectedOptionId, setSelectedOptionId] = useState<string | null>(initialDraft.selectedOptionId);
   const [showIneligible, setShowIneligible] = useState(initialDraft.showIneligible);
+  const [heroOutOfView, setHeroOutOfView] = useState(false);
+  const [showMiniCompare, setShowMiniCompare] = useState(false);
+  const [miniDismissed, setMiniDismissed] = useState(false);
+  const heroCardRef = useRef<HTMLDivElement | null>(null);
+
+  // Observe whether the main Hero Quote Card is visible; float Mini-Card in bottom-right only when scrolled past it
+  useEffect(() => {
+    const el = heroCardRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        const out = !entry.isIntersecting;
+        setHeroOutOfView(out);
+        if (!out) {
+          setShowMiniCompare(false);
+        }
+      },
+      { threshold: 0.15 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   // Auto-save every draft mutation to localStorage so switching tabs/modules or refreshing never loses progress
   useEffect(() => {
@@ -493,21 +515,101 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
 
   const zoneMeta = DELIVERY_ZONE_META[evaluation.zone];
 
+  // Determine which inter-province matrix tier matches current cart
+  const activeProvincialTier: '247' | 'SAGAWA' | 'TOAN_NHAT' | null = useMemo(() => {
+    if (evaluation.summary.items.length === 0) return null;
+    const { totalChargeableWeightKg: w, max1DimCm, max3DimsCm, totalCbm } = evaluation.summary;
+    if (totalCbm >= 1) return 'TOAN_NHAT';
+    if (w > 10 || max1DimCm >= 90 || max3DimsCm > 140) return 'SAGAWA';
+    return '247';
+  }, [evaluation.summary]);
+
+  const totalQuoteAmount = activeOption
+    ? activeOption.shippingCost + (includeInstallFee ? effectiveInstallFee : 0)
+    : 0;
+
+  // Reusable option card renderer (used both in inline section 3 and in the floating Compare Drawer)
+  const renderOptionCard = (opt: EvaluatedShippingOption, compact = false) => {
+    const selected = activeOption?.id === opt.id;
+    return (
+      <button
+        key={opt.id}
+        type="button"
+        onClick={() => setSelectedOptionId(opt.id)}
+        className={`w-full text-left ${compact ? 'p-2.5' : 'p-3'} rounded-xl border transition cursor-pointer ${
+          selected
+            ? 'border-[#3B281A] bg-[#FAF7F2] ring-2 ring-[#3B281A]/15'
+            : 'border-[#E6DDD1] bg-white hover:border-[#D6BCA5]'
+        }`}
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1">
+              <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${CARRIER_BADGE[opt.carrier] || 'bg-gray-100'}`}>
+                {opt.carrier}
+              </span>
+              {opt.isRecommended && (
+                <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">
+                  {t('Rẻ & Phù hợp nhất', 'Best Value')}
+                </span>
+              )}
+              {opt.highlightBadge && (
+                <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-900 border border-indigo-200 text-[10px] font-bold">
+                  {opt.highlightBadge}
+                </span>
+              )}
+              {!opt.rushHourBanned && (opt.serviceType === 'VAN' || opt.serviceType === 'BIKE') && (
+                <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-medium">
+                  24/7
+                </span>
+              )}
+            </div>
+            <div className="text-xs font-bold text-[#3B281A] mt-1 flex items-center gap-1">
+              {selected && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />}
+              <span className="truncate">{opt.name}</span>
+              {opt.vehicleCount > 1 && (
+                <span className="text-amber-800 shrink-0">× {opt.vehicleCount} {t('xe', 'veh')}</span>
+              )}
+            </div>
+            <div className="text-[10px] text-[#6e5543] mt-0.5">
+              {opt.bayLabel} • {t('Tải ≤', 'Max ≤')} {opt.maxWeightKg} kg
+            </div>
+          </div>
+
+          <div className="text-right shrink-0">
+            <div className="text-sm font-extrabold text-[#3B281A]">
+              {fmtVnd(applyRounding(opt.shippingCost, 'NONE'))}
+            </div>
+          </div>
+        </div>
+
+        <div className="text-[10px] text-[#6e5543] mt-1 pt-1 border-t border-[#F0E8DE]">
+          {opt.breakdownText}
+        </div>
+        {opt.warnings.map((w, idx) => (
+          <div key={idx} className="text-[10px] text-amber-800 mt-1 flex items-center gap-1 font-medium">
+            <AlertTriangle className="w-3 h-3 shrink-0" /> {w}
+          </div>
+        ))}
+      </button>
+    );
+  };
+
   return (
-    <div className="space-y-5">
-      {/* Top Info Banner & Tariff Settings Button */}
-      <div className="bg-white rounded-2xl border border-[#E6DDD1] p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div>
+    <div className="space-y-4 pb-6">
+      {/* Compact Top Bar */}
+      <div className="bg-white rounded-2xl border border-[#E6DDD1] px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+        <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-amber-600" />
-            <h2 className="text-base font-bold text-[#3B281A]">
-              {t('Tính Phí & Báo Giá Vận Chuyển Nhanh (v2.0 — Ahamove • Xanh SM • Sagawa • Toàn Nhất • 247)', 'Quick Shipping Calculator & Quote (v2.0 — Ahamove • Xanh SM • Sagawa • Toàn Nhất • 247)')}
+            <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
+            <h2 className="text-sm sm:text-base font-bold text-[#3B281A] truncate">
+              {t('Tính Phí & Báo Giá Vận Chuyển Nhanh — Ahamove • Xanh SM • Sagawa • Toàn Nhất • 247', 'Quick Shipping Calculator & Quote — Ahamove • Xanh SM • Sagawa • Toàn Nhất • 247')}
             </h2>
           </div>
-          <p className="text-xs text-[#6e5543] mt-0.5">
+          <p className="text-[11px] text-[#6e5543] mt-0.5">
             {t(
-              'Tự động tra cân nặng & kích thước thùng từ Barcode, tính Chargeable Weight MAX(Thực, D×R×C/5000), kiểm tra lọt thùng 3D từng xe và xếp hạng phương án tối ưu nhất so với chuẩn Excel (Van 1000kg).',
-              'Auto-fetches weight & carton dims from Barcode, computes Chargeable Weight MAX(Actual, L×W×H/5000), runs 3D cargo-bay fit checks, and ranks options vs the Excel Van 1000kg baseline.'
+              'Tự động tra cân nặng & kích thước thùng từ Barcode, tính Chargeable Weight, kiểm tra lọt thùng 3D và đối chiếu ma trận điều tuyến đi tỉnh.',
+              'Auto-fetches weight & carton dimensions from Barcode, computes Chargeable Weight, runs 3D cargo-bay checks, and applies the inter-province routing matrix.'
             )}
           </p>
         </div>
@@ -523,7 +625,7 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
               <button
                 type="button"
                 onClick={resetQuoteDraft}
-                className="px-2.5 py-2 rounded-lg border border-red-200 bg-red-50/70 text-xs font-semibold text-red-800 flex items-center gap-1.5 hover:bg-red-100 cursor-pointer"
+                className="px-2.5 py-1.5 rounded-lg border border-red-200 bg-red-50/70 text-xs font-semibold text-red-800 flex items-center gap-1.5 hover:bg-red-100 cursor-pointer"
                 title={t('Xóa toàn bộ bảng tính phí tạm để nhập đơn mới', 'Clear saved draft to start a fresh quote')}
               >
                 <RotateCcw className="w-3.5 h-3.5" /> {t('Xóa bảng tạm', 'Clear draft')}
@@ -531,14 +633,14 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
             </>
           )}
           {tariffMeta.updated_at && (
-            <span className="text-[11px] text-[#6e5543] hidden sm:inline">
-              {t('Bảng giá cập nhật:', 'Tariffs updated:')} {tariffMeta.updated_at}
+            <span className="text-[11px] text-[#6e5543] hidden lg:inline">
+              {t('Cập nhật:', 'Updated:')} {tariffMeta.updated_at}
             </span>
           )}
           {canEditTariffs && (
             <button
               onClick={() => setShowTariffsModal(true)}
-              className="px-3 py-2 rounded-lg border border-[#D6BCA5] bg-[#FAF7F2] text-xs font-semibold text-[#3B281A] flex items-center gap-1.5 hover:bg-[#EFE7DC] cursor-pointer"
+              className="px-3 py-1.5 rounded-lg border border-[#D6BCA5] bg-[#FAF7F2] text-xs font-semibold text-[#3B281A] flex items-center gap-1.5 hover:bg-[#EFE7DC] cursor-pointer"
             >
               <Settings2 className="w-3.5 h-3.5" /> {t('Chỉnh bảng giá cước', 'Edit tariff table')}
             </button>
@@ -546,25 +648,23 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
         </div>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        {/* LEFT COLUMN (7/12): Cart + Route Inputs */}
-        <div className="xl:col-span-7 space-y-5">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        {/* LEFT COLUMN (7/12): Card 1 (Products) + Card 2 (Route) + Provincial Routing Matrix */}
+        <div className="xl:col-span-7 space-y-4">
           {/* Card 1: Barcode Lookup & Items Table */}
-          <div className="bg-white rounded-2xl border border-[#E6DDD1] p-4 sm:p-5 space-y-4">
+          <div className="bg-white rounded-2xl border border-[#E6DDD1] p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Package className="w-4 h-4 text-[#3B281A]" />
-                <h3 className="text-sm font-bold text-[#3B281A]">{t('1. Sản phẩm cần báo giá (Barcode / Tên SP)', '1. Items to Quote (Barcode / Product Name)')}</h3>
+                <h3 className="text-sm font-bold text-[#3B281A]">{t('1. Sản phẩm cần báo giá (Barcode / Tên sản phẩm)', '1. Items to Quote (Barcode / Product Name)')}</h3>
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={addCustomLine}
-                  className="px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] text-[11px] font-semibold text-[#3B281A] hover:bg-[#F8F4EC] flex items-center gap-1 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" /> {t('Thêm dòng tự nhập', 'Add custom row')}
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={addCustomLine}
+                className="px-2.5 py-1 rounded-lg border border-[#D6BCA5] text-[11px] font-semibold text-[#3B281A] hover:bg-[#F8F4EC] flex items-center gap-1 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" /> {t('Thêm dòng tự nhập', 'Add custom row')}
+              </button>
             </div>
 
             {/* Search Input */}
@@ -795,50 +895,54 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
               </div>
             )}
 
-            {/* Summary KPI Strip */}
+            {/* Summary KPI Strip (Compact 1-row) */}
             {evaluation.summary.items.length > 0 && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
-                <div className="bg-[#FAF7F2] rounded-xl p-2.5 border border-[#E6DDD1]">
-                  <div className="text-[10px] text-[#6e5543]">{t('Cân nặng thực', 'Actual Weight')}</div>
-                  <div className="text-sm font-bold text-[#3B281A]">{evaluation.summary.totalActualWeightKg.toFixed(2)} kg</div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="bg-[#FAF7F2] rounded-xl px-2.5 py-1.5 border border-[#E6DDD1] flex items-center justify-between gap-1">
+                  <span className="text-[10px] text-[#6e5543]">{t('Cân nặng thực', 'Actual Weight')}</span>
+                  <span className="text-xs font-bold text-[#3B281A]">{evaluation.summary.totalActualWeightKg.toFixed(2)} kg</span>
                 </div>
-                <div className="bg-[#FAF7F2] rounded-xl p-2.5 border border-[#E6DDD1]">
-                  <div className="text-[10px] text-[#6e5543]">Chargeable Weight</div>
-                  <div className="text-sm font-bold text-[#224B85]">{evaluation.summary.totalChargeableWeightKg.toFixed(2)} kg</div>
+                <div className="bg-[#FAF7F2] rounded-xl px-2.5 py-1.5 border border-[#E6DDD1] flex items-center justify-between gap-1">
+                  <span className="text-[10px] text-[#6e5543]">{t('Tính cước', 'Chargeable')}</span>
+                  <span className="text-xs font-bold text-[#224B85]">{evaluation.summary.totalChargeableWeightKg.toFixed(2)} kg</span>
                 </div>
-                <div className="bg-[#FAF7F2] rounded-xl p-2.5 border border-[#E6DDD1]">
-                  <div className="text-[10px] text-[#6e5543]">{t('Thể tích (CBM)', 'Volume (CBM)')}</div>
-                  <div className="text-sm font-bold text-[#3B281A]">{evaluation.summary.totalCbm.toFixed(3)} m³</div>
+                <div className="bg-[#FAF7F2] rounded-xl px-2.5 py-1.5 border border-[#E6DDD1] flex items-center justify-between gap-1">
+                  <span className="text-[10px] text-[#6e5543]">{t('Thể tích', 'Volume')}</span>
+                  <span className="text-xs font-bold text-[#3B281A]">{evaluation.summary.totalCbm.toFixed(3)} m³</span>
                 </div>
-                <div className="bg-[#FAF7F2] rounded-xl p-2.5 border border-[#E6DDD1]">
-                  <div className="text-[10px] text-[#6e5543]">{t('Kiện lớn nhất', 'Largest Carton')}</div>
-                  <div className="text-sm font-bold text-[#3B281A]">{evaluation.summary.largestItemDimsCm.join('×')} cm</div>
+                <div className="bg-[#FAF7F2] rounded-xl px-2.5 py-1.5 border border-[#E6DDD1] flex items-center justify-between gap-1">
+                  <span className="text-[10px] text-[#6e5543]">{t('Kiện lớn nhất', 'Largest Box')}</span>
+                  <span className="text-xs font-bold text-[#3B281A]">{evaluation.summary.largestItemDimsCm.join('×')} cm</span>
                 </div>
               </div>
             )}
 
-            {/* SOP Badges & Inter-province CBM Rule */}
+            {/* SOP Badges & Inter-province Rule */}
             {(evaluation.zone !== 'HCM' || evaluation.summary.requiresTwoKtv || evaluation.summary.highValueSagawaNotice) && evaluation.summary.items.length > 0 && (
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-1.5">
                 {evaluation.zone !== 'HCM' && (
                   <span className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1 ${
-                    evaluation.summary.totalCbm < 1
-                      ? 'bg-indigo-50 border-indigo-300 text-indigo-900'
-                      : 'bg-amber-50 border-amber-300 text-amber-900'
+                    activeProvincialTier === '247'
+                      ? 'bg-sky-50 border-sky-300 text-sky-900'
+                      : activeProvincialTier === 'SAGAWA'
+                        ? 'bg-indigo-50 border-indigo-300 text-indigo-900'
+                        : 'bg-amber-50 border-amber-300 text-amber-900'
                   }`}>
-                    {evaluation.summary.totalCbm < 1
-                      ? t(`Tổng ${evaluation.summary.totalCbm.toFixed(3)} m³ (< 1 m³) → Ưu tiên Sagawa rẻ hơn chành xe`, `Total ${evaluation.summary.totalCbm.toFixed(3)} m³ (< 1 m³) → Sagawa is cheaper than freight`)
-                      : t(`Tổng ${evaluation.summary.totalCbm.toFixed(3)} m³ (≥ 1 m³) → Ưu tiên Toàn Nhất Logistics (Chành xe)`, `Total ${evaluation.summary.totalCbm.toFixed(3)} m³ (≥ 1 m³) → Toàn Nhất Logistics (Freight) preferred`)}
+                    {activeProvincialTier === '247'
+                      ? t(`Hàng nhỏ dưới cỡ kệ Claro (${evaluation.summary.totalChargeableWeightKg.toFixed(1)} kg • ${evaluation.summary.totalCbm.toFixed(3)} m³) → Gửi được 247 Express hoặc Sagawa`, `Small parcel under Claro shelf (${evaluation.summary.totalChargeableWeightKg.toFixed(1)} kg • ${evaluation.summary.totalCbm.toFixed(3)} m³) → 247 Express or Sagawa`)
+                      : activeProvincialTier === 'SAGAWA'
+                        ? t(`Từ cỡ 1 kệ Claro trở đi & < 1 m³ (${evaluation.summary.totalCbm.toFixed(3)} m³) → Không gửi 247 Express / Toàn Nhất • Chọn Sagawa`, `Claro shelf size & up, < 1 m³ (${evaluation.summary.totalCbm.toFixed(3)} m³) → Excluded from 247 & Toàn Nhất • Use Sagawa`)
+                        : t(`Hàng khối ≥ 1 m³ (${evaluation.summary.totalCbm.toFixed(3)} m³) → Ưu tiên Toàn Nhất Logistics (giá nhẹ hơn)`, `Freight ≥ 1 m³ (${evaluation.summary.totalCbm.toFixed(3)} m³) → Toàn Nhất Logistics preferred (lower rate)`)}
                   </span>
                 )}
                 {evaluation.summary.requiresTwoKtv && (
                   <span className="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-[11px] font-semibold flex items-center gap-1">
-                    <AlertTriangle className="w-3.5 h-3.5" /> {t('Hàng ≥ 25 kg: SOP yêu cầu bố trí ≥ 2 KTV nếu lắp đặt', 'Heavy ≥ 25 kg: SOP requires ≥ 2 Techs if installed')}
+                    <AlertTriangle className="w-3.5 h-3.5" /> {t('Hàng ≥ 25 kg: Yêu cầu bố trí ≥ 2 Kỹ thuật viên nếu lắp đặt', 'Heavy ≥ 25 kg: Requires ≥ 2 Technicians if installed')}
                   </span>
                 )}
                 {evaluation.summary.highValueSagawaNotice && (
                   <span className="px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-300 text-blue-900 text-[11px] font-semibold flex items-center gap-1">
-                    <AlertTriangle className="w-3.5 h-3.5" /> {t('Đơn > 20 triệu đ: SOP ưu tiên Sagawa / bảo hiểm hàng hóa', 'Order > 20M VND: SOP prefers Sagawa / cargo insurance')}
+                    <AlertTriangle className="w-3.5 h-3.5" /> {t('Đơn > 20 triệu đ: Ưu tiên Sagawa / bảo hiểm hàng hóa', 'Order > 20M VND: Prefer Sagawa / cargo insurance')}
                   </span>
                 )}
               </div>
@@ -846,44 +950,46 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
           </div>
 
           {/* Card 2: Pickup Warehouse, Province, Distance & Toggles */}
-          <div className="bg-white rounded-2xl border border-[#E6DDD1] p-4 sm:p-5 space-y-4">
-            <div className="flex items-center gap-2">
-              <MapPin className="w-4 h-4 text-[#3B281A]" />
-              <h3 className="text-sm font-bold text-[#3B281A]">{t('2. Điểm lấy hàng, Khu vực giao & Tuyến đường', '2. Pickup Origin, Delivery Zone & Route')}</h3>
+          <div className="bg-white rounded-2xl border border-[#E6DDD1] p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <MapPin className="w-4 h-4 text-[#3B281A]" />
+                <h3 className="text-sm font-bold text-[#3B281A]">{t('2. Điểm lấy hàng, Khu vực giao & Tuyến đường', '2. Pickup Origin, Delivery Zone & Route')}</h3>
+              </div>
+              <span className={`px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${zoneMeta.badgeClass}`}>
+                {getZoneLabel(evaluation.zone, lang)}
+              </span>
             </div>
 
             {/* Pickup Warehouse */}
-            <div>
-              <label className="text-[11px] font-semibold text-[#6e5543] block mb-1.5">{t('Kho xuất hàng (Pick Up)', 'Pickup Warehouse')}</label>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                {PICKUP_WAREHOUSES.map(w => {
-                  const active = pickupWarehouse === w.code;
-                  return (
-                    <button
-                      key={w.code}
-                      type="button"
-                      onClick={() => setPickupWarehouse(w.code)}
-                      className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
-                        active
-                          ? 'bg-[#3B281A] text-[#F8F4EC] border-[#3B281A] shadow-sm'
-                          : 'bg-[#FAF7F2] text-[#3B281A] border-[#D6BCA5] hover:bg-[#EFE7DC]'
-                      }`}
-                    >
-                      <div className="text-xs font-bold">{w.shortName}</div>
-                      <div className={`text-[10px] mt-0.5 line-clamp-1 ${active ? 'text-[#D6BCA5]' : 'text-[#6e5543]'}`}>
-                        {w.address}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {PICKUP_WAREHOUSES.map(w => {
+                const active = pickupWarehouse === w.code;
+                return (
+                  <button
+                    key={w.code}
+                    type="button"
+                    onClick={() => setPickupWarehouse(w.code)}
+                    className={`px-3 py-2 rounded-xl border text-left transition cursor-pointer ${
+                      active
+                        ? 'bg-[#3B281A] text-[#F8F4EC] border-[#3B281A] shadow-sm'
+                        : 'bg-[#FAF7F2] text-[#3B281A] border-[#D6BCA5] hover:bg-[#EFE7DC]'
+                    }`}
+                  >
+                    <div className="text-xs font-bold">{w.shortName}</div>
+                    <div className={`text-[10px] mt-0.5 line-clamp-1 ${active ? 'text-[#D6BCA5]' : 'text-[#6e5543]'}`}>
+                      {w.address}
+                    </div>
+                  </button>
+                );
+              })}
             </div>
 
-            {/* Province + Zone + Distance */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-              <div className="sm:col-span-5">
-                <label className="text-[11px] font-semibold text-[#6e5543] block mb-1">{t('Tỉnh / Thành phố nhận hàng (63 tỉnh thành)', 'Destination Province / City (63 provinces)')}</label>
-                <div className="space-y-1">
+            {/* Province + Distance */}
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+              <div className="sm:col-span-6">
+                <label className="text-[11px] font-semibold text-[#6e5543] block mb-1">{t('Tỉnh / Thành phố nhận hàng', 'Destination Province / City')}</label>
+                <div className="grid grid-cols-12 gap-1.5">
                   <input
                     value={provinceSearch}
                     onChange={e => {
@@ -892,13 +998,13 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                       const exact = PROVINCE_ZONES.find(p => p.province.toLowerCase() === val.trim().toLowerCase());
                       if (exact) setProvince(exact.province);
                     }}
-                    placeholder={t('Lọc nhanh tỉnh thành...', 'Quick-filter province...')}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] text-xs outline-none"
+                    placeholder={t('Lọc tỉnh...', 'Filter...')}
+                    className="col-span-5 px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] text-xs outline-none"
                   />
                   <select
                     value={province}
                     onChange={e => setProvince(e.target.value)}
-                    className="w-full px-2.5 py-2 rounded-lg border border-[#D6BCA5] bg-white text-xs font-bold text-[#3B281A]"
+                    className="col-span-7 px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs font-bold text-[#3B281A]"
                   >
                     {filteredProvinces.map(p => (
                       <option key={p.province} value={p.province}>
@@ -909,137 +1015,118 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                 </div>
               </div>
 
-              <div className="sm:col-span-4">
-                <label className="text-[11px] font-semibold text-[#6e5543] block mb-1">{t('Delivery Radius (Tự động)', 'Delivery Zone (Auto)')}</label>
-                <div className={`px-3 py-2.5 rounded-xl border text-xs font-bold ${zoneMeta.badgeClass}`}>
-                  {getZoneLabel(evaluation.zone, lang)}
+              <div className="sm:col-span-6">
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[11px] font-semibold text-[#6e5543]">{t('Khoảng cách (Km)', 'Distance (Km)')}</label>
+                  <div className="flex gap-1">
+                    {[3, 5, 8.5, 12, 20].map(preset => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setDistanceKm(preset)}
+                        className={`px-1.5 py-0.5 rounded text-[10px] cursor-pointer ${
+                          distanceKm === preset ? 'bg-[#3B281A] text-white font-bold' : 'bg-[#EFE7DC] text-[#3B281A]'
+                        }`}
+                      >
+                        {preset}km
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <div className="text-[10px] text-[#6e5543] mt-1">{zoneMeta.excelLabel}</div>
-              </div>
-
-              <div className="sm:col-span-3">
-                <label className="text-[11px] font-semibold text-[#6e5543] block mb-1">{t('Khoảng cách (Km)', 'Distance (Km)')}</label>
                 <NumberInput
                   allowDecimal
                   min={0}
                   value={distanceKm}
                   onChange={v => setDistanceKm(Math.max(0, v))}
-                  className="w-full px-3 py-2 rounded-lg border border-[#D6BCA5] text-sm font-bold text-[#3B281A]"
+                  className="w-full px-3 py-1.5 rounded-lg border border-[#D6BCA5] text-xs font-bold text-[#3B281A]"
                 />
-                <div className="flex flex-wrap gap-1 mt-1">
-                  {[3, 5, 8.5, 12, 20].map(preset => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setDistanceKm(preset)}
-                      className={`px-1.5 py-0.5 rounded text-[10px] cursor-pointer ${
-                        distanceKm === preset ? 'bg-[#3B281A] text-white font-bold' : 'bg-[#EFE7DC] text-[#3B281A]'
-                      }`}
-                    >
-                      {preset}km
-                    </button>
-                  ))}
-                </div>
               </div>
             </div>
 
             {/* Customer address + Google Maps helper */}
-            <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-end">
-              <div className="flex-1">
-                <label className="text-[11px] font-semibold text-[#6e5543] block mb-1">{t('Địa chỉ khách hàng (tùy chọn để đo km & xuất báo giá)', 'Customer Address (optional for distance & quote)')}</label>
-                <input
-                  value={address}
-                  onChange={e => setAddress(e.target.value)}
-                  placeholder="120 Nguyễn Thị Minh Khai, Quận 3"
-                  className="w-full px-3 py-2 rounded-lg border border-[#D6BCA5] text-xs"
-                />
-              </div>
+            <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
+              <input
+                value={address}
+                onChange={e => setAddress(e.target.value)}
+                placeholder={t('Địa chỉ khách hàng (tùy chọn để đo km & xuất báo giá)...', 'Customer address (optional for distance & quote)...')}
+                className="flex-1 px-3 py-1.5 rounded-lg border border-[#D6BCA5] text-xs"
+              />
               <a
                 href={buildGoogleMapsDirectionsUrl(pickupWarehouse, address, province)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="px-3.5 py-2 rounded-lg border border-blue-700 bg-blue-50 text-blue-900 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-blue-100 shrink-0"
+                className="px-3 py-1.5 rounded-lg border border-blue-700 bg-blue-50 text-blue-900 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-blue-100 shrink-0"
               >
-                <ExternalLink className="w-3.5 h-3.5" /> {t('Đo km Google Maps', 'Measure on Google Maps')}
+                <ExternalLink className="w-3.5 h-3.5" /> {t('Đo km Google Maps', 'Google Maps')}
               </a>
             </div>
 
             {/* Surcharge & Policy Toggles */}
-            <div className="pt-2 border-t border-[#EFE7DC] grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <label className="flex items-start gap-2 p-2.5 rounded-xl bg-[#FAF7F2] border border-[#E6DDD1] cursor-pointer">
+            <div className="pt-2 border-t border-[#EFE7DC] grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+              <label className="flex items-center gap-2 px-2.5 py-2 rounded-xl bg-[#FAF7F2] border border-[#E6DDD1] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={rushHourRestricted}
                   onChange={e => setRushHourRestricted(e.target.checked)}
-                  className="mt-0.5 accent-[#3B281A]"
+                  className="accent-[#3B281A]"
                 />
-                <div>
-                  <div className="font-semibold text-[#3B281A]">{t('Giao giờ cấm tải TP.HCM (06h–09h / 16h–20h)', 'HCMC Truck Curfew Hours (06:00–09:00 / 16:00–20:00)')}</div>
-                  <div className="text-[10px] text-[#6e5543]">{t('Tự động loại Xe Tải và ưu tiên Xe Van / Xanh SM Van', 'Auto-excludes Trucks & prioritizes Van / Xanh SM Van')}</div>
+                <div className="min-w-0">
+                  <div className="font-semibold text-[#3B281A] truncate">{t('Giờ cấm tải TP.HCM (06h–09h / 16h–20h)', 'HCMC Truck Curfew (06–09 / 16–20)')}</div>
+                  <div className="text-[10px] text-[#6e5543] truncate">{t('Loại Xe Tải, ưu tiên Xe Van / Xanh SM Van', 'Excludes Trucks, prioritizes Van')}</div>
                 </div>
               </label>
 
-              <label className="flex items-start gap-2 p-2.5 rounded-xl bg-[#FAF7F2] border border-[#E6DDD1] cursor-pointer">
+              <label className="flex items-center gap-2 px-2.5 py-2 rounded-xl bg-[#FAF7F2] border border-[#E6DDD1] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={includeLoadingHelper}
                   onChange={e => setIncludeLoadingHelper(e.target.checked)}
-                  className="mt-0.5 accent-[#3B281A]"
+                  className="accent-[#3B281A]"
                 />
-                <div>
-                  <div className="font-semibold text-[#3B281A]">{t('Cộng thêm dịch vụ bốc xếp tận nơi', 'Add door-to-door loading helper')}</div>
-                  <div className="text-[10px] text-[#6e5543]">{t('Tài xế hỗ trợ bốc dỡ hàng nặng lên/xuống xe', 'Driver assists loading/unloading heavy items')}</div>
+                <div className="min-w-0">
+                  <div className="font-semibold text-[#3B281A] truncate">{t('Thêm dịch vụ bốc xếp tận nơi', 'Add door-to-door loading helper')}</div>
+                  <div className="text-[10px] text-[#6e5543] truncate">{t('Tài xế hỗ trợ bốc dỡ hàng nặng', 'Driver assists loading/unloading')}</div>
                 </div>
               </label>
 
-              <div className="flex flex-col gap-1.5 p-2.5 rounded-xl bg-[#FAF7F2] border border-[#E6DDD1]">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={includeInstallFee}
-                      onChange={e => setIncludeInstallFee(e.target.checked)}
-                      className="accent-[#3B281A]"
-                    />
-                    <span className="font-semibold text-[#3B281A] flex items-center gap-1">
-                      <Wrench className="w-3.5 h-3.5 text-purple-700" /> {t('Kèm phí lắp đặt theo sản phẩm', 'Include Product Install Fee')}
-                    </span>
-                  </label>
-                  {includeInstallFee && (
-                    <NumberInput
-                      min={0}
-                      value={effectiveInstallFee}
-                      onChange={v => setInstallFeeManual(Math.max(0, v))}
-                      className="w-28 px-2 py-1 rounded border border-[#D6BCA5] bg-white text-right font-bold text-[#3B281A]"
-                    />
-                  )}
-                </div>
-                <div className={`text-[10px] ${evaluation.zone !== 'HCM' ? 'text-amber-800 font-semibold' : 'text-[#6e5543]'}`}>
-                  {evaluation.zone !== 'HCM'
-                    ? t('Lưu ý: Theo biểu phí, khu vực ngoài TP.HCM không hỗ trợ lắp đặt.', 'Note: Installation is not supported outside HCMC per tariff policy.')
-                    : t('Tính theo Biểu phí lắp đặt từng sản phẩm (50k / 100k — thay thế phụ cấp KTV).', 'Calculated from per-product customer installation tariff (replaces KTV allowance).')}
-                </div>
+              <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-[#FAF7F2] border border-[#E6DDD1]">
+                <label className="flex items-center gap-2 cursor-pointer min-w-0">
+                  <input
+                    type="checkbox"
+                    checked={includeInstallFee}
+                    onChange={e => setIncludeInstallFee(e.target.checked)}
+                    className="accent-[#3B281A]"
+                  />
+                  <span className="font-semibold text-[#3B281A] flex items-center gap-1 truncate">
+                    <Wrench className="w-3.5 h-3.5 text-purple-700 shrink-0" /> {t('Kèm phí lắp đặt', 'Include Install Fee')}
+                  </span>
+                </label>
+                {includeInstallFee && (
+                  <NumberInput
+                    min={0}
+                    value={effectiveInstallFee}
+                    onChange={v => setInstallFeeManual(Math.max(0, v))}
+                    className="w-24 px-2 py-0.5 rounded border border-[#D6BCA5] bg-white text-right font-bold text-[#3B281A]"
+                  />
+                )}
               </div>
 
-              <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#FAF7F2] border border-[#E6DDD1]">
-                <div>
-                  <div className="font-semibold text-[#3B281A]">{t('Giá trị đơn hàng (VNĐ):', 'Order Value (VND):')}</div>
-                  <div className="text-[10px] text-[#6e5543]">{t('Check mức 20tr / 30tr / ≥50tr tại HCM', 'Check 20M / 30M / ≥50M HCMC tiers')}</div>
-                </div>
+              <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-[#FAF7F2] border border-[#E6DDD1]">
+                <span className="font-semibold text-[#3B281A] shrink-0">{t('Giá trị đơn:', 'Order Value:')}</span>
                 <NumberInput
                   min={0}
                   value={effectiveOrderValue}
                   onChange={v => setOrderValueManual(Math.max(0, v))}
-                  className="w-32 px-2 py-1 rounded border border-[#D6BCA5] bg-white text-right font-bold text-[#3B281A]"
+                  className="w-28 px-2 py-0.5 rounded border border-[#D6BCA5] bg-white text-right font-bold text-[#3B281A]"
                 />
               </div>
 
-              <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#FAF7F2] border border-[#E6DDD1] sm:col-span-2">
+              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[#FAF7F2] border border-[#E6DDD1] sm:col-span-2">
                 <span className="font-semibold text-[#3B281A]">{t('Làm tròn báo giá:', 'Quote Rounding:')}</span>
                 <select
                   value={rounding}
                   onChange={e => setRounding(e.target.value as RoundingMode)}
-                  className="px-2 py-1 rounded border border-[#D6BCA5] bg-white font-semibold text-[#3B281A]"
+                  className="px-2 py-0.5 rounded border border-[#D6BCA5] bg-white font-semibold text-[#3B281A]"
                 >
                   <option value="ROUND_1000">{t('Làm tròn lên 1.000đ', 'Round up to 1,000 VND')}</option>
                   <option value="ROUND_10000">{t('Làm tròn lên 10.000đ', 'Round up to 10,000 VND')}</option>
@@ -1048,13 +1135,89 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
               </div>
             </div>
           </div>
+
+          {/* Inter-province Shipping Routing Matrix */}
+          <div className="bg-white rounded-2xl border border-[#E6DDD1] p-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Truck className="w-4 h-4 text-[#3B281A]" />
+                <h3 className="text-xs sm:text-sm font-bold text-[#3B281A]">
+                  {t('Ma trận Điều tuyến Gửi hàng Đi Tỉnh', 'Inter-Province Carrier Routing Matrix')}
+                </h3>
+              </div>
+              <span className="text-[10px] text-[#6e5543]">
+                {t('Tự động áp dụng ngoài TP.HCM', 'Auto-applied outside HCMC')}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
+              {/* Tier 1: 247 Express */}
+              <div className={`rounded-xl border p-2.5 transition ${
+                evaluation.zone !== 'HCM' && activeProvincialTier === '247'
+                  ? 'bg-sky-50 border-sky-400 ring-2 ring-sky-200'
+                  : 'bg-[#FAF7F2] border-[#E6DDD1]'
+              }`}>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-900 border border-sky-300 text-[10px] font-bold">247 Express</span>
+                  {evaluation.zone !== 'HCM' && activeProvincialTier === '247' && (
+                    <span className="px-1.5 py-0.5 rounded bg-sky-600 text-white text-[10px] font-bold">{t('Đang khớp', 'Matched')}</span>
+                  )}
+                </div>
+                <div className="font-bold text-[#3B281A] mt-1.5">
+                  {t('Hàng nhỏ dưới cỡ 1 kệ Claro', 'Under 1 Claro shelf')}
+                </div>
+                <div className="text-[10px] text-[#6e5543] mt-0.5 leading-relaxed">
+                  {t('≤ 10 kg • cạnh dài < 90 cm • tổng 3 chiều ≤ 140 cm. Từ cỡ 1 kệ Claro trở đi không gửi được.', '≤ 10 kg • max edge < 90 cm • L+W+H ≤ 140 cm. Claro shelf size & up not supported.')}
+                </div>
+              </div>
+
+              {/* Tier 2: Sagawa */}
+              <div className={`rounded-xl border p-2.5 transition ${
+                evaluation.zone !== 'HCM' && activeProvincialTier === 'SAGAWA'
+                  ? 'bg-indigo-50 border-indigo-400 ring-2 ring-indigo-200'
+                  : 'bg-[#FAF7F2] border-[#E6DDD1]'
+              }`}>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-900 border border-indigo-300 text-[10px] font-bold">Sagawa</span>
+                  {evaluation.zone !== 'HCM' && activeProvincialTier === 'SAGAWA' && (
+                    <span className="px-1.5 py-0.5 rounded bg-indigo-600 text-white text-[10px] font-bold">{t('Đang khớp', 'Matched')}</span>
+                  )}
+                </div>
+                <div className="font-bold text-[#3B281A] mt-1.5">
+                  {t('Từ cỡ 1 kệ Claro đến < 1 m³', 'From 1 Claro shelf to < 1 m³')}
+                </div>
+                <div className="text-[10px] text-[#6e5543] mt-0.5 leading-relaxed">
+                  {t('Nhận kiện dài ≤ 220 cm, tối ưu chi phí cho hàng đi tỉnh dưới 1 m³ (Toàn Nhất không gửi < 1 m³).', 'Accepts edge ≤ 220 cm; best rate for inter-province < 1 m³ (Toàn Nhất excluded < 1 m³).')}
+                </div>
+              </div>
+
+              {/* Tier 3: Toàn Nhất Logistics */}
+              <div className={`rounded-xl border p-2.5 transition ${
+                evaluation.zone !== 'HCM' && activeProvincialTier === 'TOAN_NHAT'
+                  ? 'bg-amber-50 border-amber-400 ring-2 ring-amber-200'
+                  : 'bg-[#FAF7F2] border-[#E6DDD1]'
+              }`}>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold">Toàn Nhất Logistics</span>
+                  {evaluation.zone !== 'HCM' && activeProvincialTier === 'TOAN_NHAT' && (
+                    <span className="px-1.5 py-0.5 rounded bg-amber-600 text-white text-[10px] font-bold">{t('Đang khớp', 'Matched')}</span>
+                  )}
+                </div>
+                <div className="font-bold text-[#3B281A] mt-1.5">
+                  {t('Hàng khối lớn từ ≥ 1 m³', 'Large freight ≥ 1 m³')}
+                </div>
+                <div className="text-[10px] text-[#6e5543] mt-0.5 leading-relaxed">
+                  {t('Từ 1 m³ trở lên giá nhẹ hơn hẳn. Hàng nhỏ < 1 m³ không gửi Toàn Nhất do chi phí cao.', 'More economical from 1 m³ upward. Parcels < 1 m³ are excluded due to high minimum cost.')}
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
 
-        {/* RIGHT COLUMN (5/12): Smart Recommendations & Customer Quote */}
+        {/* RIGHT COLUMN (5/12): Hero Quote + Section 3 Compare + Customer Tariff */}
         <div className="xl:col-span-5 space-y-4">
-          {/* Hero Quote Summary Card */}
-          <div className="bg-[#3B281A] text-[#F8F4EC] rounded-2xl p-5 shadow-lg space-y-4">
-            <div className="flex items-center justify-between">
+          {/* Main Hero Quote Card (Observed for Picture-in-Picture floating fallback) */}
+          <div ref={heroCardRef} className="bg-[#3B281A] text-[#F8F4EC] rounded-2xl p-4 sm:p-5 shadow-lg space-y-3">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] uppercase tracking-wider text-[#D6BCA5] font-semibold">
                 {t('Phương án báo giá đang chọn', 'Selected Quote Option')}
               </span>
@@ -1066,43 +1229,28 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
             </div>
 
             {!activeOption || evaluation.summary.items.length === 0 ? (
-              <div className="py-4 text-xs text-[#D6BCA5]">
-                {t('Thêm ít nhất 1 sản phẩm và nhập số km (với HCM / Nội vùng) để xem báo giá đề xuất.', 'Add at least 1 product and enter distance (km) to view recommended quotes.')}
+              <div className="py-3 text-xs text-[#D6BCA5]">
+                {t('Thêm ít nhất 1 sản phẩm và chọn khu vực / số km để xem báo giá đề xuất.', 'Add at least 1 product and select zone / distance to view recommended quotes.')}
               </div>
             ) : (
               <>
                 <div>
-                  <div className="text-lg font-bold leading-snug">
+                  <div className="text-base font-bold leading-snug">
                     {activeOption.name}
                     {activeOption.vehicleCount > 1 && ` (${activeOption.vehicleCount} ${t('xe', 'veh')})`}
                   </div>
                   <div className="text-3xl font-extrabold text-amber-300 mt-1">
-                    {fmtVnd(activeOption.shippingCost + (includeInstallFee ? effectiveInstallFee : 0))}
+                    {fmtVnd(totalQuoteAmount)}
                   </div>
                   <div className="text-[11px] text-[#D6BCA5] mt-1">
-                    {t('Phí ship 3PL:', '3PL Shipping:')} <strong>{fmtVnd(activeOption.shippingCost)}</strong>
+                    {t('Phí vận chuyển 3PL:', '3PL Shipping:')} <strong>{fmtVnd(activeOption.shippingCost)}</strong>
                     {includeInstallFee && effectiveInstallFee > 0 && (
-                      <> + {t('Lắp đặt theo SP:', 'Product Install:')} <strong>{fmtVnd(effectiveInstallFee)}</strong></>
+                      <> + {t('Lắp đặt:', 'Install:')} <strong>{fmtVnd(effectiveInstallFee)}</strong></>
                     )}
                     {' • '}
                     {activeOption.breakdownText}
                   </div>
                 </div>
-
-                {evaluation.baselineCost > 0 && activeOption.savingsVsBaseline !== 0 && (
-                  <div className={`rounded-xl px-3 py-2 text-xs font-semibold flex items-center justify-between ${
-                    activeOption.savingsVsBaseline > 0
-                      ? 'bg-emerald-900/60 border border-emerald-500/40 text-emerald-100'
-                      : 'bg-white/10 border border-white/20 text-[#F8F4EC]'
-                  }`}>
-                    <span>{t('So với', 'Vs.')} {evaluation.baselineLabel} ({fmtVnd(evaluation.baselineCost)}):</span>
-                    <span>
-                      {activeOption.savingsVsBaseline > 0
-                        ? t(`Tiết kiệm ${fmtVnd(activeOption.savingsVsBaseline)} (-${activeOption.savingsPctVsBaseline}%)`, `Save ${fmtVnd(activeOption.savingsVsBaseline)} (-${activeOption.savingsPctVsBaseline}%)`)
-                        : `+${fmtVnd(Math.abs(activeOption.savingsVsBaseline))}`}
-                    </span>
-                  </div>
-                )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                   <button
@@ -1110,7 +1258,7 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                     onClick={handleCopyQuote}
                     className="px-3.5 py-2.5 rounded-xl bg-amber-400 text-[#2A1E15] text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-amber-300 cursor-pointer"
                   >
-                    <Copy className="w-3.5 h-3.5" /> {t('Copy báo giá Zalo/FB', 'Copy Customer Quote')}
+                    <Copy className="w-3.5 h-3.5" /> {t('Copy báo giá', 'Copy Quote')}
                   </button>
                   {onNavigate && canDo(user, 'orders', 'create') && (
                     <button
@@ -1118,7 +1266,7 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                       onClick={handleCreateOrder}
                       className="px-3.5 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/25 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      <Truck className="w-3.5 h-3.5" /> {t('Tạo đơn Điều phối', 'Create Dispatch Order')}
+                      <Truck className="w-3.5 h-3.5" /> {t('Tạo đơn Điều phối', 'Create Order')}
                     </button>
                   )}
                 </div>
@@ -1126,66 +1274,11 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
             )}
           </div>
 
-          {/* Customer Tariff Summary Card (Biểu phí cơ bản & theo Giá trị ĐH) */}
-          {evaluation.summary.items.length > 0 && (
-            <div className="bg-white rounded-2xl border border-[#E6DDD1] p-4 space-y-2.5 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <h4 className="font-bold text-[#3B281A] flex items-center gap-1.5">
-                  <Wrench className="w-4 h-4 text-purple-700" />
-                  {t('Biểu phí Khách hàng theo SP & Giá trị ĐH', 'Customer Product & Order-Value Tariff')}
-                </h4>
-                <span className="px-2 py-0.5 rounded-full bg-[#F8F4EC] border border-[#D6BCA5] text-[10px] font-semibold text-[#6e5543]">
-                  {tariffConfig.orderValuePolicy?.updatedLabel || 'Update 5/8/2026'}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div className="p-2.5 rounded-xl bg-[#FAF7F2] border border-[#E6DDD1]">
-                  <div className="text-[10px] text-[#6e5543]">{t('Phí ship Biểu phí cơ bản', 'Basic Tariff Ship Fee')}</div>
-                  <div className="text-sm font-extrabold text-[#224B85] mt-0.5">
-                    {evaluation.summary.totalCustomerShipFee > 0 ? fmtVnd(evaluation.summary.totalCustomerShipFee) : t('Chưa định giá SP', 'Not mapped')}
-                  </div>
-                  {evaluation.summary.hasPerOrderShipRule && (
-                    <div className="text-[10px] text-[#6e5543]">{t('Đã gộp phụ kiện/gối tính theo đơn', 'Includes per-order accessories rate')}</div>
-                  )}
-                </div>
-
-                <div className="p-2.5 rounded-xl bg-[#FAF7F2] border border-[#E6DDD1]">
-                  <div className="text-[10px] text-[#6e5543]">{t('Phí lắp đặt theo SP', 'Product Install Fee')}</div>
-                  <div className={`text-sm font-extrabold mt-0.5 ${evaluation.zone !== 'HCM' ? 'text-amber-800' : 'text-purple-800'}`}>
-                    {evaluation.zone !== 'HCM'
-                      ? t('Không hỗ trợ', 'Not supported')
-                      : fmtVnd(effectiveInstallFee)}
-                  </div>
-                  <div className="text-[10px] text-[#6e5543]">
-                    {evaluation.zone === 'HCM'
-                      ? t('Thay thế mục phụ cấp KTV cũ', 'Replaces old KTV allowance')
-                      : t('Khu vực ngoài TP.HCM', 'Outside HCMC')}
-                  </div>
-                </div>
-              </div>
-
-              <div className="p-2.5 rounded-xl bg-blue-50/70 border border-blue-200 space-y-1">
-                <div className="font-bold text-[#224B85]">{orderValuePolicyEval.tierLabel}</div>
-                <div className="flex flex-wrap justify-between gap-1 text-[11px]">
-                  <span className="text-[#6e5543]">{t('Vận chuyển:', 'Shipping:')}</span>
-                  <strong className="text-[#3B281A] text-right">{orderValuePolicyEval.shipPolicyText}</strong>
-                </div>
-                <div className="flex flex-wrap justify-between gap-1 text-[11px]">
-                  <span className="text-[#6e5543]">{t('Lắp đặt:', 'Installation:')}</span>
-                  <strong className={`text-right ${orderValuePolicyEval.installSupported ? 'text-purple-800' : 'text-amber-800'}`}>
-                    {orderValuePolicyEval.installPolicyText}
-                  </strong>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* All Eligible Options Ranked */}
+          {/* Section 3: Compare Shipping Options */}
           <div className="bg-white rounded-2xl border border-[#E6DDD1] p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-[#3B281A]">
-                {t(`3. So sánh Ahamove • Xanh SM • Sagawa • Toàn Nhất (${filteredEligible.length} phương án phù hợp)`, `3. Compare Ahamove • Xanh SM • Sagawa • Toàn Nhất (${filteredEligible.length} options)`)}
+                {t(`3. So sánh giá vận chuyển (${filteredEligible.length} phương án phù hợp)`, `3. Compare Shipping Options (${filteredEligible.length} eligible)`)}
               </h3>
               <div className="flex flex-wrap gap-1">
                 {CARRIER_FILTER_TABS.map(tab => (
@@ -1193,7 +1286,7 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                     key={tab.id}
                     type="button"
                     onClick={() => setCarrierFilter(tab.id)}
-                    className={`px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
+                    className={`px-2 py-0.5 rounded-md text-[10px] font-semibold cursor-pointer ${
                       carrierFilter === tab.id
                         ? 'bg-[#3B281A] text-white'
                         : 'bg-[#FAF7F2] text-[#6e5543] hover:bg-[#EFE7DC]'
@@ -1206,86 +1299,12 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
             </div>
 
             {filteredEligible.length === 0 ? (
-              <div className="py-6 text-center text-xs text-[#6e5543]">
+              <div className="py-5 text-center text-xs text-[#6e5543]">
                 {t('Không có phương án phù hợp trong bộ lọc này. Hãy kiểm tra lại kích thước kiện hoặc bỏ lọc hãng.', 'No eligible options for this filter. Check item dimensions or clear carrier filter.')}
               </div>
             ) : (
-              <div className="space-y-2 max-h-[540px] overflow-y-auto pr-0.5">
-                {filteredEligible.map(opt => {
-                  const selected = activeOption?.id === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => setSelectedOptionId(opt.id)}
-                      className={`w-full text-left p-3 rounded-xl border transition cursor-pointer ${
-                        selected
-                          ? 'border-[#3B281A] bg-[#FAF7F2] ring-2 ring-[#3B281A]/15'
-                          : 'border-[#E6DDD1] bg-white hover:border-[#D6BCA5]'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${CARRIER_BADGE[opt.carrier] || 'bg-gray-100'}`}>
-                              {opt.carrier}
-                            </span>
-                            {opt.isRecommended && (
-                              <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">
-                                {t('Rẻ & Phù hợp nhất', 'Best Value')}
-                              </span>
-                            )}
-                            {opt.highlightBadge && (
-                              <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-900 border border-indigo-200 text-[10px] font-bold">
-                                {opt.highlightBadge}
-                              </span>
-                            )}
-                            {opt.isExcelBaseline && (
-                              <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-900 text-[10px] font-bold">
-                                {t('Mốc Excel cũ', 'Excel Baseline')}
-                              </span>
-                            )}
-                            {!opt.rushHourBanned && (opt.serviceType === 'VAN' || opt.serviceType === 'BIKE') && (
-                              <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-medium">
-                                24/7
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-xs font-bold text-[#3B281A] mt-1 flex items-center gap-1">
-                            {selected && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />}
-                            <span>{opt.name}</span>
-                            {opt.vehicleCount > 1 && (
-                              <span className="text-amber-800">× {opt.vehicleCount} {t('xe', 'veh')}</span>
-                            )}
-                          </div>
-                          <div className="text-[11px] text-[#6e5543] mt-0.5">
-                            {t('Thùng:', 'Bay:')} {opt.bayLabel} • {t('Tải ≤', 'Max ≤')} {opt.maxWeightKg} kg
-                          </div>
-                        </div>
-
-                        <div className="text-right shrink-0">
-                          <div className="text-sm font-extrabold text-[#3B281A]">
-                            {fmtVnd(applyRounding(opt.shippingCost, 'NONE'))}
-                          </div>
-                          {opt.savingsVsBaseline > 0 && !opt.isExcelBaseline && (
-                            <div className="text-[10px] font-bold text-emerald-700">
-                              -{fmtVnd(opt.savingsVsBaseline)} (-{opt.savingsPctVsBaseline}%)
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="text-[10px] text-[#6e5543] mt-1.5 pt-1.5 border-t border-[#F0E8DE] flex flex-wrap justify-between gap-1">
-                        <span>{opt.breakdownText}</span>
-                      </div>
-                      {opt.warnings.map((w, idx) => (
-                        <div key={idx} className="text-[10px] text-amber-800 mt-1 flex items-center gap-1 font-medium">
-                          <AlertTriangle className="w-3 h-3 shrink-0" /> {w}
-                        </div>
-                      ))}
-                    </button>
-                  );
-                })}
+              <div className="space-y-2 max-h-[460px] overflow-y-auto pr-0.5">
+                {filteredEligible.map(opt => renderOptionCard(opt, true))}
               </div>
             )}
 
@@ -1297,11 +1316,11 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
                   onClick={() => setShowIneligible(s => !s)}
                   className="w-full flex items-center justify-between text-[11px] font-semibold text-[#6e5543] hover:text-[#3B281A] cursor-pointer"
                 >
-                  <span>{t(`Loại trừ ${evaluation.ineligibleOptions.length} phương án không vừa thùng / sai tuyến (xem lý do)`, `Excluded ${evaluation.ineligibleOptions.length} ineligible options (view reasons)`)}</span>
+                  <span>{t(`Loại trừ ${evaluation.ineligibleOptions.length} phương án không phù hợp (xem lý do)`, `Excluded ${evaluation.ineligibleOptions.length} ineligible options (view reasons)`)}</span>
                   {showIneligible ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                 </button>
                 {showIneligible && (
-                  <div className="mt-2 space-y-1.5 max-h-56 overflow-y-auto">
+                  <div className="mt-2 space-y-1.5 max-h-52 overflow-y-auto">
                     {evaluation.ineligibleOptions.map(opt => (
                       <div key={opt.id} className="p-2 rounded-lg bg-gray-50 border border-gray-200 text-[11px]">
                         <div className="font-semibold text-gray-700">
@@ -1315,8 +1334,202 @@ export default function ShippingQuotePanel({ user, onToast, onNavigate }: Props)
               </div>
             )}
           </div>
+
+          {/* Compact Customer Tariff Reference */}
+          {evaluation.summary.items.length > 0 && (
+            <div className="bg-white rounded-2xl border border-[#E6DDD1] p-3.5 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-[#3B281A] flex items-center gap-1.5 text-[11px]">
+                  <Wrench className="w-3.5 h-3.5 text-purple-700" />
+                  {t('Biểu phí Khách hàng & Chính sách Giá trị đơn', 'Customer Product & Order-Value Policy')}
+                </span>
+                <span className="text-[10px] font-semibold text-[#224B85]">{orderValuePolicyEval.tierLabel}</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-[11px]">
+                <div className="px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] border border-[#E6DDD1]">
+                  <div className="text-[10px] text-[#6e5543]">{t('Ship theo Biểu phí cơ bản', 'Basic Tariff Ship')}</div>
+                  <div className="font-bold text-[#224B85]">
+                    {evaluation.summary.totalCustomerShipFee > 0 ? fmtVnd(evaluation.summary.totalCustomerShipFee) : t('Chưa định giá', 'Not mapped')}
+                  </div>
+                </div>
+                <div className="px-2.5 py-1.5 rounded-lg bg-[#FAF7F2] border border-[#E6DDD1]">
+                  <div className="text-[10px] text-[#6e5543]">{t('Phí lắp đặt theo sản phẩm', 'Product Install Fee')}</div>
+                  <div className={`font-bold ${evaluation.zone !== 'HCM' ? 'text-amber-800' : 'text-purple-800'}`}>
+                    {evaluation.zone !== 'HCM' ? t('Không hỗ trợ', 'Not supported') : fmtVnd(effectiveInstallFee)}
+                  </div>
+                </div>
+              </div>
+              <div className="text-[10px] text-[#6e5543] bg-blue-50/70 border border-blue-200 rounded-lg px-2.5 py-1.5">
+                <span>{t('Chính sách vận chuyển:', 'Shipping policy:')} <strong className="text-[#3B281A]">{orderValuePolicyEval.shipPolicyText}</strong></span>
+              </div>
+            </div>
+          )}
         </div>
       </div>
+
+      {/* OPTION 2: AUTO-FLOATING MINI-CARD (Bottom-Right Picture-in-Picture — only appears when main Hero Card scrolls out of view) */}
+      {heroOutOfView && activeOption && evaluation.summary.items.length > 0 && (
+        <div className="fixed bottom-4 right-4 z-40 flex flex-col items-end gap-2 max-w-[calc(100vw-2rem)]">
+          {miniDismissed ? (
+            <button
+              type="button"
+              onClick={() => setMiniDismissed(false)}
+              className="flex items-center gap-2 px-3.5 py-2 rounded-full bg-[#3B281A] text-[#F8F4EC] shadow-2xl border border-amber-400/40 hover:bg-[#4e3624] cursor-pointer text-xs font-bold"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+              <span>{t('Đề xuất:', 'Quote:')} <span className="text-amber-300">{fmtVnd(totalQuoteAmount)}</span></span>
+              <ChevronUp className="w-3.5 h-3.5 text-[#D6BCA5]" />
+            </button>
+          ) : (
+            <>
+              {/* Optional compact quick-switch popover above the mini-card */}
+              {showMiniCompare && (
+                <div className="w-[360px] max-w-[calc(100vw-2rem)] bg-white rounded-2xl border border-[#D6BCA5] shadow-2xl overflow-hidden">
+                  <div className="px-3 py-2 bg-[#FAF7F2] border-b border-[#E6DDD1] flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#3B281A]">
+                      {t(`Đổi nhanh phương án (${evaluation.eligibleOptions.length})`, `Quick Switch (${evaluation.eligibleOptions.length})`)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowMiniCompare(false)}
+                      className="p-1 rounded hover:bg-[#EFE7DC] text-[#6e5543] cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="p-2 max-h-64 overflow-y-auto space-y-1.5">
+                    {evaluation.eligibleOptions.map(opt => {
+                      const sel = activeOption.id === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedOptionId(opt.id);
+                            setShowMiniCompare(false);
+                          }}
+                          className={`w-full text-left px-2.5 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 cursor-pointer transition ${
+                            sel
+                              ? 'border-[#3B281A] bg-[#FAF7F2] font-bold'
+                              : 'border-[#E6DDD1] hover:border-[#D6BCA5] bg-white'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1">
+                              <span className={`px-1.5 py-0.5 rounded border text-[9px] font-bold ${CARRIER_BADGE[opt.carrier] || 'bg-gray-100'}`}>
+                                {opt.carrier}
+                              </span>
+                              {opt.isRecommended && (
+                                <span className="px-1 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-bold">
+                                  {t('Tối ưu', 'Best')}
+                                </span>
+                              )}
+                            </div>
+                            <div className="truncate text-[11px] text-[#3B281A] mt-0.5">{opt.name}</div>
+                          </div>
+                          <div className="font-extrabold text-[#3B281A] shrink-0">
+                            {fmtVnd(applyRounding(opt.shippingCost, 'NONE'))}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Compact Bottom-Right Floating Mini-Card */}
+              <div className="w-[350px] max-w-[calc(100vw-2rem)] bg-[#3B281A]/95 backdrop-blur-md text-[#F8F4EC] rounded-2xl p-3.5 shadow-2xl border border-amber-400/35 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/25 text-emerald-200 border border-emerald-400/40 text-[10px] font-bold">
+                      {activeOption.isRecommended ? t('Đề xuất tối ưu nhất', 'Best Recommended') : t('Phương án đang chọn', 'Selected Option')}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => heroCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                      className="p-1 rounded-lg hover:bg-white/15 text-[#D6BCA5] hover:text-white cursor-pointer"
+                      title={t('Cuộn lên xem đầy đủ', 'Scroll to full quote')}
+                    >
+                      <ArrowUp className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setShowMiniCompare(false); setMiniDismissed(true); }}
+                      className="p-1 rounded-lg hover:bg-white/15 text-[#D6BCA5] hover:text-white cursor-pointer"
+                      title={t('Thu gọn thẻ nổi', 'Minimize mini-card')}
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-baseline justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-white truncate">
+                      {activeOption.name}
+                      {activeOption.vehicleCount > 1 && ` (${activeOption.vehicleCount} ${t('xe', 'veh')})`}
+                    </div>
+                    <div className="text-[10px] text-[#D6BCA5] mt-0.5 truncate">
+                      {province} • {evaluation.summary.totalChargeableWeightKg.toFixed(1)} kg • {evaluation.summary.totalCbm.toFixed(3)} m³
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="text-xl font-extrabold text-amber-300 leading-none">
+                      {fmtVnd(totalQuoteAmount)}
+                    </div>
+                    {includeInstallFee && effectiveInstallFee > 0 && (
+                      <div className="text-[9px] text-[#D6BCA5] mt-0.5">
+                        {t('Gồm lắp đặt', 'Incl. install')} {fmtVnd(effectiveInstallFee)}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowMiniCompare(s => !s)}
+                    className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer border transition ${
+                      showMiniCompare
+                        ? 'bg-white text-[#3B281A] border-white'
+                        : 'bg-white/12 hover:bg-white/20 text-white border-white/20'
+                    }`}
+                  >
+                    <span>{t('Đổi', 'Switch')} ({evaluation.eligibleOptions.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopyQuote}
+                    className="px-2 py-1.5 rounded-lg bg-amber-400 text-[#2A1E15] text-[11px] font-bold flex items-center justify-center gap-1 hover:bg-amber-300 cursor-pointer"
+                  >
+                    <Copy className="w-3 h-3" /> {t('Copy', 'Copy')}
+                  </button>
+                  {onNavigate && canDo(user, 'orders', 'create') ? (
+                    <button
+                      type="button"
+                      onClick={handleCreateOrder}
+                      className="px-2 py-1.5 rounded-lg bg-emerald-500/90 hover:bg-emerald-500 text-white text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <Truck className="w-3 h-3" /> {t('Tạo đơn', 'Order')}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => heroCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                      className="px-2 py-1.5 rounded-lg bg-white/12 hover:bg-white/20 text-white text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <ArrowUp className="w-3 h-3" /> {t('Chi tiết', 'Top')}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       {/* Lazy Admin Tariff Editor Modal */}
       {showTariffsModal && (

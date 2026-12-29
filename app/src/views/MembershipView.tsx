@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { apiGet, apiSend, AuthUser, canDo, fmtNum, fmtVnd, NavIntent } from '../api';
 import { useI18n } from '../i18n';
+import { readSavedTab, writeSavedTab } from '../utils/tabPersistence';
 import SubModuleLauncher, { SubModuleHeaderBar, SubModuleTile } from '../components/SubModuleLauncher';
 import DateRangePicker from '../components/DateRangePicker';
 
@@ -56,11 +57,15 @@ export default function MembershipView({ user, onToast, onNavigate, navIntent, o
   const canUpdateVoucher = canDo(user, 'membership.vouchers', 'update');
   const canDeleteVoucher = canDo(user, 'membership.vouchers', 'delete');
 
-  const [subTab, setSubTab] = useState<SubTab | null>(() => {
+  const [subTab, setSubTabState] = useState<SubTab | null>(() => {
     const req = navIntent?.subTab;
     if (req && ['dashboard', 'customers', 'vouchers', 'policy'].includes(req)) return req as SubTab;
-    return null;
+    return readSavedTab<SubTab>('membership:subTab', ['dashboard', 'customers', 'vouchers', 'policy']);
   });
+  const setSubTab = (v: SubTab | null) => {
+    setSubTabState(v);
+    writeSavedTab('membership:subTab', v);
+  };
 
   useEffect(() => {
     if (!navIntent?.nonce) return;

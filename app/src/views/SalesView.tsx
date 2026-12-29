@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { apiDownload, apiGet, apiSend, apiUpload, AuthUser, canDo, fmtNum, fmtVnd, NavIntent } from '../api';
 import { useI18n } from '../i18n';
+import { readSavedTab, writeSavedTab } from '../utils/tabPersistence';
 import { ciLabel, FRICTION_TAG_MAP, OUTCOME_META } from '../constants/customerInsight';
 import SubModuleLauncher, { SubModuleHeaderBar } from '../components/SubModuleLauncher';
 import type { SalesPerfViewMode } from '../components/SalesPerformancePanel';
@@ -150,7 +151,17 @@ export default function SalesView({ user, onToast, onNavigate, navIntent, onCons
   const canEdit = canDo(user, 'sales', 'update');
   const canExport = canDo(user, 'sales', 'export');
 
-  const [subTab, setSubTab] = useState<'overview' | 'performance' | 'staff' | 'insight' | 'bonus' | null>(null);
+  const [subTab, setSubTabState] = useState<'overview' | 'performance' | 'staff' | 'insight' | 'bonus' | null>(() => {
+    const req = navIntent?.subTab;
+    if (req && ['overview', 'performance', 'staff', 'insight', 'bonus'].includes(req)) {
+      return req as 'overview' | 'performance' | 'staff' | 'insight' | 'bonus';
+    }
+    return readSavedTab<'overview' | 'performance' | 'staff' | 'insight' | 'bonus'>('sales:subTab', ['overview', 'performance', 'staff', 'insight', 'bonus']);
+  });
+  const setSubTab = (v: 'overview' | 'performance' | 'staff' | 'insight' | 'bonus' | null) => {
+    setSubTabState(v);
+    writeSavedTab('sales:subTab', v);
+  };
   const [sharedTf, setSharedTf] = useState<SharedSalesTimeframe | null>(null);
   const [showFramework, setShowFramework] = useState(false);
   const [perfInitialView, setPerfInitialView] = useState<SalesPerfViewMode | undefined>(undefined);

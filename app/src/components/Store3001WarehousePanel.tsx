@@ -4,6 +4,7 @@ import {
 } from 'lucide-react';
 import { apiGet, apiSend, AuthUser, canDo, fmtMonth, fmtNum, fmtVnd, NavIntent, PrintDoc } from '../api';
 import { useI18n } from '../i18n';
+import { readSavedTab, writeSavedTab } from '../utils/tabPersistence';
 
 const Store3001DrilldownPanel = lazy(() => import('./Store3001DrilldownPanel'));
 const WarehouseSlipsPanel = lazy(() => import('./WarehouseSlipsPanel'));
@@ -34,7 +35,13 @@ export default function Store3001WarehousePanel({
   const canEdit = canDo(user, 'warehouse', 'create');
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [subMode, setSubMode] = useState<'slips' | 'stock' | 'alerts' | 'cycle_count'>(initialSubMode || 'slips');
+  const [subMode, setSubModeState] = useState<'slips' | 'stock' | 'alerts' | 'cycle_count'>(
+    () => initialSubMode || readSavedTab<'slips' | 'stock' | 'alerts' | 'cycle_count'>('warehouse:store3001Sub', ['slips', 'stock', 'alerts', 'cycle_count']) || 'slips'
+  );
+  const setSubMode = (v: 'slips' | 'stock' | 'alerts' | 'cycle_count') => {
+    setSubModeState(v);
+    writeSavedTab('warehouse:store3001Sub', v);
+  };
   const [autoCreateNegCycle, setAutoCreateNegCycle] = useState(false);
   const [selectedSupplier, setSelectedSupplier] = useState(initialSupplier || 'ALL');
 

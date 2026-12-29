@@ -50,6 +50,8 @@ const BLANK_PRODUCT = {
   unit: 'Cai',
   retail_price: 0,
   cost_price: 0,
+  discount_included_pct: 0,
+  additional_rebate_pct: 0,
   material: '',
   color: '',
   volume_ml: 0,
@@ -276,7 +278,7 @@ export default function ProductMasterFormModal({ mode, initialProduct, dropdowns
                 <NumberInput min={0} value={form.retail_price || 0} onChange={v => setField('retail_price', v)} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg text-right font-bold" />
               </div>
               <div>
-                <label className="font-semibold text-[#6e5543]">{t('Giá vốn / COGS (VND)', 'Cost / COGS (VND)')}</label>
+                <label className="font-semibold text-[#6e5543]">{t('Giá nhập trước VAT (Purchase Price Before VAT)', 'Purchase Price (Before VAT)')}</label>
                 <NumberInput min={0} value={form.cost_price || 0} onChange={v => setField('cost_price', v)} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg text-right font-semibold" />
               </div>
               <div>
@@ -285,6 +287,36 @@ export default function ProductMasterFormModal({ mode, initialProduct, dropdowns
                   <option value="">—</option>
                   {dropdowns.pos_statuses.map(ps => <option key={ps} value={ps}>{ps}</option>)}
                 </select>
+              </div>
+
+              <div>
+                <label className="font-semibold text-sky-900">{t('Chiết khấu cơ bản — Discount Included (%)', 'Discount Included (%)')}</label>
+                <NumberInput allowDecimal min={0} max={99} format={false} value={form.discount_included_pct || 0} onChange={v => setField('discount_included_pct', Math.max(0, Math.min(99, v)))} className="w-full mt-1 px-2.5 py-2 border border-sky-300 bg-sky-50/40 rounded-lg text-right font-mono font-bold text-sky-900" />
+              </div>
+              <div>
+                <label className="font-semibold text-fuchsia-900">{t('Chiết khấu bổ sung — Additional Rebate (%)', 'Additional Rebate (%)')}</label>
+                <NumberInput allowDecimal min={0} max={99} format={false} value={form.additional_rebate_pct || 0} onChange={v => setField('additional_rebate_pct', Math.max(0, Math.min(99, v)))} className="w-full mt-1 px-2.5 py-2 border border-fuchsia-300 bg-fuchsia-50/40 rounded-lg text-right font-mono font-bold text-fuchsia-900" />
+              </div>
+              <div className="rounded-lg border border-[#E6DDD1] bg-[#FAF7F2] px-3 py-2 flex flex-col justify-center">
+                {(() => {
+                  const c = Number(form.cost_price) || 0;
+                  const d = Math.max(0, Math.min(99, Number(form.discount_included_pct) || 0));
+                  const r = Math.max(0, Math.min(99, Number(form.additional_rebate_pct) || 0));
+                  const f = (1 - d / 100) * (1 - r / 100);
+                  const gross = c > 0 && f > 0 ? Math.round(c / f) : c;
+                  const effPct = Math.round((1 - f) * 10000) / 100;
+                  return (
+                    <>
+                      <div className="text-[10px] text-[#6e5543]">
+                        {t('Đơn giá gốc NCC quy đổi (Unit Price):', 'Implied Gross Unit Price:')}
+                      </div>
+                      <div className="font-mono font-bold text-[#3B281A] text-xs mt-0.5">
+                        {gross.toLocaleString('vi-VN')} đ
+                        {effPct > 0 && <span className="ml-1.5 text-[10px] text-emerald-700">(-{effPct}%)</span>}
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
 
               <div>

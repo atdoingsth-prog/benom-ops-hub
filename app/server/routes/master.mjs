@@ -164,7 +164,8 @@ masterRouter.get('/api/master/products', wrap(async (req, res) => {
   const includeAllStock = req.query.include_all_stock === '1';
   const includeDims = req.query.include_dims === '1';
   const defaultLimit = (includeStock || includeStock3001 || includeAllStock) ? 20 : 50;
-  const limit = Math.max(1, Math.min(300, Number(req.query.limit) || defaultLimit));
+  const maxLimit = (includeStock || includeStock3001 || includeAllStock) ? 300 : 2000;
+  const limit = Math.max(1, Math.min(maxLimit, Number(req.query.limit) || defaultLimit));
   const offset = Math.max(0, Number(req.query.offset) || 0);
 
   let latestStockMonth = '';
@@ -219,7 +220,8 @@ masterRouter.get('/api/master/products', wrap(async (req, res) => {
                 p.name_vn, p.name_en, p.version_vn, p.version_en,
                 p.category, p.product_family, p.sub_family, p.product_type, p.pos_status, p.status,
                 p.launching_time, p.item_type, p.supplier_code, p.supplier_name, p.unit,
-                p.retail_price, p.cost_price, p.material, p.color, p.volume_ml, p.description,
+                p.retail_price, p.cost_price, COALESCE(p.discount_included_pct, 0) as discount_included_pct, COALESCE(p.additional_rebate_pct, 0) as additional_rebate_pct,
+                p.material, p.color, p.volume_ml, p.description,
                 p.length_mm, p.width_mm, p.height_mm, p.net_weight_g, p.gross_weight_g,
                 p.box_w_cm, p.box_d_cm, p.box_h_cm, p.box_type, p.cbm_m3,
                 p.moq, p.packing_qty, p.number_of_ctn, p.max_stack,
@@ -331,7 +333,7 @@ masterRouter.post('/api/master/products', requireAnyPerm(['master', 'create'], [
       name_vn, name_en, version_vn, version_en,
       category, product_family, sub_family, product_type, pos_status, status, launching_time,
       item_type, supplier_code, supplier_name, unit,
-      retail_price, cost_price, material, color, volume_ml, description,
+      retail_price, cost_price, discount_included_pct, additional_rebate_pct, material, color, volume_ml, description,
       length_mm, width_mm, height_mm, net_weight_g, gross_weight_g,
       box_w_cm, box_d_cm, box_h_cm, box_type, cbm_m3,
       moq, packing_qty, number_of_ctn, max_stack,
@@ -341,14 +343,14 @@ masterRouter.post('/api/master/products', requireAnyPerm(['master', 'create'], [
       carton_artwork, test_qc_report, compliance_notes,
       product_brief, product_photo_link, lifecycle_status, dev_progress_pct,
       min_stock_3001, is_top_50
-    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
   `, [
     barcode, String(b.sku || '').trim(), String(b.product_id || '').trim(), String(b.image_url || '').trim(), String(b.barcode_owner || 'Benom').trim(),
     nameVn, String(b.name_en || b.version_en || '').trim(), String(b.version_vn || '').trim(), String(b.version_en || '').trim(),
     String(b.category || '').trim(), String(b.product_family || '').trim(), String(b.sub_family || '').trim(),
     String(b.product_type || 'Hàng sản xuất').trim(), String(b.pos_status || 'Chưa kích hoạt').trim(), String(b.status || 'Active').trim(), String(b.launching_time || '').trim(),
     String(b.item_type || 'PRODUCT').trim(), String(b.supplier_code || '').trim(), String(b.supplier_name || '').trim(), String(b.unit || 'Cai').trim(),
-    num(b.retail_price), num(b.cost_price), String(b.material || '').trim(), String(b.color || '').trim(), num(b.volume_ml), String(b.description || '').trim(),
+    num(b.retail_price), num(b.cost_price), num(b.discount_included_pct), num(b.additional_rebate_pct), String(b.material || '').trim(), String(b.color || '').trim(), num(b.volume_ml), String(b.description || '').trim(),
     num(b.length_mm), num(b.width_mm), num(b.height_mm), num(b.net_weight_g), num(b.gross_weight_g),
     num(b.box_w_cm), num(b.box_d_cm), num(b.box_h_cm), String(b.box_type || '').trim(), num(b.cbm_m3),
     num(b.moq), num(b.packing_qty), num(b.number_of_ctn), maxStack,
@@ -387,7 +389,7 @@ masterRouter.put('/api/master/products/:barcode', requireAnyPerm(['master', 'upd
       name_vn=?, name_en=?, version_vn=?, version_en=?,
       category=?, product_family=?, sub_family=?, product_type=?, pos_status=?, status=?, launching_time=?,
       item_type=?, supplier_code=?, supplier_name=?, unit=?,
-      retail_price=?, cost_price=?, material=?, color=?, volume_ml=?, description=?,
+      retail_price=?, cost_price=?, discount_included_pct=?, additional_rebate_pct=?, material=?, color=?, volume_ml=?, description=?,
       length_mm=?, width_mm=?, height_mm=?, net_weight_g=?, gross_weight_g=?,
       box_w_cm=?, box_d_cm=?, box_h_cm=?, box_type=?, cbm_m3=?,
       moq=?, packing_qty=?, number_of_ctn=?, max_stack=?,
@@ -403,7 +405,7 @@ masterRouter.put('/api/master/products/:barcode', requireAnyPerm(['master', 'upd
     nextNameVn, pickStr('name_en'), pickStr('version_vn'), pickStr('version_en'),
     pickStr('category'), pickStr('product_family'), pickStr('sub_family'), pickStr('product_type'), pickStr('pos_status'), pickStr('status', 'Active'), pickStr('launching_time'),
     pickStr('item_type', 'PRODUCT'), pickStr('supplier_code'), pickStr('supplier_name'), pickStr('unit', 'Cai'),
-    pickNum('retail_price'), pickNum('cost_price'), pickStr('material'), pickStr('color'), pickNum('volume_ml'), pickStr('description'),
+    pickNum('retail_price'), pickNum('cost_price'), pickNum('discount_included_pct'), pickNum('additional_rebate_pct'), pickStr('material'), pickStr('color'), pickNum('volume_ml'), pickStr('description'),
     pickNum('length_mm'), pickNum('width_mm'), pickNum('height_mm'), pickNum('net_weight_g'), pickNum('gross_weight_g'),
     pickNum('box_w_cm'), pickNum('box_d_cm'), pickNum('box_h_cm'), pickStr('box_type'), pickNum('cbm_m3'),
     pickNum('moq'), pickNum('packing_qty'), pickNum('number_of_ctn'), nextMaxStack,

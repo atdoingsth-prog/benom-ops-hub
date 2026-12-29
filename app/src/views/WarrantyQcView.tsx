@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { apiGet, apiSend, AuthUser, canDo, fmtVnd, NavIntent, PrintDoc } from '../api';
 import { useI18n } from '../i18n';
+import { readSavedTab, writeSavedTab } from '../utils/tabPersistence';
 import NumberInput from '../components/NumberInput';
 import SubModuleLauncher, { SubModuleHeaderBar } from '../components/SubModuleLauncher';
 
@@ -45,10 +46,11 @@ export default function WarrantyQcView({ user, onToast, onPrint, onNavigate, nav
       return navIntent.subTab as SubTab;
     }
     if (navIntent?.openTicketNo) return 'warranty';
-    return null;
+    return readSavedTab<SubTab>('warranty:subTab', ['warranty', 'bm03', 'bm04', 'qc', 'qc_lot', 'support']);
   });
   const setSubTab = (v: SubTab | null) => {
     setSubTabState(v);
+    writeSavedTab('warranty:subTab', v);
   };
 
   const [tickets, setTickets] = useState<any[]>([]);
