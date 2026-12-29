@@ -348,6 +348,7 @@ dispatchRouter.post('/api/orders/merge', requirePerm('orders', 'update'), wrap(a
   const { master_order_id, child_order_ids, sync_3pl = true } = req.body || {};
   try {
     const out = await mergeOrdersInDb(req, master_order_id, child_order_ids, sync_3pl);
+    clearServerCache({ keepRawAnalytics: true });
     res.json(out);
   } catch (err) {
     res.status(err.statusCode || 400).json({ error: err.message });
@@ -692,6 +693,7 @@ dispatchRouter.post('/api/orders', requirePerm('orders', 'create'), wrap(async (
       WHERE slip_no = ?
     `, [b.carrier || '', b.carrier || '', num(b.shipping_fee_3pl), num(b.shipping_fee_3pl), invoiceNo]);
   }
+  clearServerCache({ keepRawAnalytics: true });
   res.json({ id: oid, ok: true });
 }));
 
@@ -855,6 +857,7 @@ dispatchRouter.put('/api/orders/:id', requirePerm('orders', 'update'), wrap(asyn
   }, {
     status: nextStatus, carrier: nextCarrier, shipping_fee_3pl: nextFee3pl, distance_km: b.distance_km !== undefined ? num(b.distance_km) : existing.distance_km, is_stairs: b.is_stairs !== undefined ? (b.is_stairs ? 1 : 0) : existing.is_stairs
   });
+  clearServerCache({ keepRawAnalytics: true });
   res.json({ ok: true });
 }));
 
@@ -870,6 +873,7 @@ dispatchRouter.delete('/api/orders/:id', requirePerm('orders', 'delete'), wrap(a
   await dbRun('DELETE FROM order_items WHERE order_id = ?', [id]);
   await dbRun('DELETE FROM orders WHERE id = ?', [id]);
   await logAudit(req, 'DELETE_ORDER', 'ORDER', existing.invoice_no || id, `Xóa đơn hàng ${existing.invoice_no} (${existing.customer_name})`, { invoice_no: existing.invoice_no, customer_name: existing.customer_name }, null);
+  clearServerCache({ keepRawAnalytics: true });
   res.json({ ok: true });
 }));
 
@@ -943,6 +947,7 @@ dispatchRouter.post('/api/orders/:id/unmerge', requirePerm('orders', 'update'), 
   );
 
   await logAudit(req, 'UNMERGE_ORDERS', 'ORDER', master.invoice_no, `Tách ${children.map(c => c.invoice_no).join(', ')} khỏi ĐH chính ${master.invoice_no}`);
+  clearServerCache({ keepRawAnalytics: true });
   res.json({ ok: true, unmerged: children.map(c => c.invoice_no) });
 }));
 
@@ -1131,23 +1136,28 @@ dispatchRouter.put('/api/handovers/:id', requirePerm('orders', 'update'), wrap(a
 
   if (targetOrderId) {
     const isBenomInstall = !isSelfInstall && (h.doc_type === 'BM-01' || /benom lắp/i.test(newInstallMode));
+    const shouldSyncKtv = isSelfInstall || ktvNorm.list.length > 0;
     await dbRun(`
       UPDATE orders SET
         customer_name = CASE WHEN ? != '' THEN ? ELSE customer_name END,
         customer_phone = CASE WHEN ? != '' THEN ? ELSE customer_phone END,
         address = CASE WHEN ? != '' THEN ? ELSE address END,
-        ktv1_name = ?,
-        ktv1_code = ?,
-        ktv2_name = ?,
-        ktv2_code = ?,
-        ktvs_json = ?,
+        ktv1_name = CASE WHEN ? = 1 THEN ? ELSE ktv1_name END,
+        ktv1_code = CASE WHEN ? = 1 THEN ? ELSE ktv1_code END,
+        ktv2_name = CASE WHEN ? = 1 THEN ? ELSE ktv2_name END,
+        ktv2_code = CASE WHEN ? = 1 THEN ? ELSE ktv2_code END,
+        ktvs_json = CASE WHEN ? = 1 THEN ? ELSE ktvs_json END,
         delivery_date = CASE WHEN ? != '' THEN ? ELSE delivery_date END,
         require_install = CASE WHEN ? = 1 THEN 0 WHEN ? = 1 THEN 1 ELSE require_install END,
         install_status = CASE WHEN ? = 1 THEN 'Không yêu cầu' ELSE install_status END
       WHERE id = ?
     `, [
       nextCustName, nextCustName, nextCustPhone, nextCustPhone, nextAddress, nextAddress,
-      ktvNorm.ktv1_name, ktvNorm.ktv1_code, ktvNorm.ktv2_name, ktvNorm.ktv2_code, ktvNorm.json,
+      shouldSyncKtv ? 1 : 0, ktvNorm.ktv1_name,
+      shouldSyncKtv ? 1 : 0, ktvNorm.ktv1_code,
+      shouldSyncKtv ? 1 : 0, ktvNorm.ktv2_name,
+      shouldSyncKtv ? 1 : 0, ktvNorm.ktv2_code,
+      shouldSyncKtv ? 1 : 0, ktvNorm.json,
       newDate, newDate, isSelfInstall ? 1 : 0, isBenomInstall ? 1 : 0, isSelfInstall ? 1 : 0, targetOrderId
     ]);
 

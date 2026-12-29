@@ -77,7 +77,7 @@ export default function AllowanceView({ user, onToast, onNavigate, navIntent, on
     const silent = Boolean(opts?.silent);
     if (!silent) setLoading(true);
     try {
-      const res = await apiGet(`/api/allowance?month=${encodeURIComponent(m)}&scope=${encodeURIComponent(s)}`, { cacheMs: 15000, force });
+      const res = await apiGet(`/api/allowance?month=${encodeURIComponent(m)}&scope=${encodeURIComponent(s)}`, { cacheMs: 0, force: true });
       setData(res);
     } catch (e: any) {
       onToast(e.message, 'err');
