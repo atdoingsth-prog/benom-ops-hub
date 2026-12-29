@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import {
-  Calculator, Calendar, CheckCircle2, ClipboardCheck, Edit3, FileOutput, GitMerge,
+  BarChart3, Calculator, Calendar, Check, CheckCircle2, ClipboardCheck, Edit3, FileOutput, GitMerge,
   Plus, Printer, Search, Smartphone, Star, Trash2, Truck, X
 } from 'lucide-react';
 import { apiGet, apiGetPage, apiSend, AuthUser, canDo, fmtVnd, NavIntent, normalizeRole, PrintDoc } from '../api';
@@ -15,8 +15,10 @@ const MergeModal = lazy(() => import('../components/MergeModal'));
 const OrderFormModals = lazy(() => import('../components/OrderFormModals'));
 const ShippingQuotePanel = lazy(() => import('../components/ShippingQuotePanel'));
 const DeliveryTrackingView = lazy(() => import('./DeliveryTrackingView'));
+const SlipDetailModal = lazy(() => import('../components/SlipDetailModal'));
 const ORDER_PAGE_SIZE = 60;
 const HANDOVER_PAGE_SIZE = 60;
+const INLINE_CARRIER_OPTIONS = ['Ahamove', 'Xanh SM', 'Sagawa', 'Toàn Nhất Logistics', '247 Express', 'Xe Nội Bộ benom', 'Khác'];
 
 function formatKtvList(row: any): string {
   const noInstallMode = row.install_mode === 'Sản phẩm không cần lắp đặt';
@@ -74,16 +76,38 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
     return readSavedTab<OrdersSubTab>('orders:subTab', ['ktv_today', 'schedule', 'orders', 'handovers', 'quote']);
   });
   const canView3pl = canDo(user, 'delivery3pl', 'view');
-  const [unifiedMode, setUnifiedModeState] = useState<'both' | 'orders' | '3pl'>(() => {
+  const [unifiedMode, setUnifiedModeState] = useState<'orders' | '3pl'>(() => {
     const saved = localStorage.getItem('benom_ops_unified_mode');
-    if (saved === 'both' || saved === 'orders' || saved === '3pl') return saved;
-    return 'both';
+    return saved === '3pl' ? '3pl' : 'orders';
   });
-  const setUnifiedMode = (m: 'both' | 'orders' | '3pl') => {
+  const setUnifiedMode = (m: 'orders' | '3pl') => {
     setUnifiedModeState(m);
     localStorage.setItem('benom_ops_unified_mode', m);
   };
   const [embeddedOpenSlipNo, setEmbeddedOpenSlipNo] = useState<string | null>(null);
+  const [inline3pl, setInline3pl] = useState<{ id: number; carrier: string; tracking_no: string; shipping_fee_3pl: string; customer_paid_fee: string; saving: boolean } | null>(null);
+
+  const saveInline3pl = async () => {
+    if (!inline3pl) return;
+    setInline3pl(prev => (prev ? { ...prev, saving: true } : null));
+    try {
+      const fee3pl = Math.max(0, Number(String(inline3pl.shipping_fee_3pl).replace(/[^\d]/g, '')) || 0);
+      const custFee = Math.max(0, Number(String(inline3pl.customer_paid_fee).replace(/[^\d]/g, '')) || 0);
+      const awb = String(inline3pl.tracking_no || '').trim();
+      await apiSend(`/api/orders/${inline3pl.id}`, 'PUT', {
+        carrier: inline3pl.carrier,
+        tracking_no: awb,
+        shipping_fee_3pl: fee3pl,
+        customer_paid_fee: custFee,
+      });
+      setOrders(prev => prev.map(row => row.id === inline3pl.id ? { ...row, carrier: inline3pl.carrier, tracking_no: awb, shipping_fee_3pl: fee3pl, customer_paid_fee: custFee } : row));
+      setInline3pl(null);
+      onToast(t('Đã cập nhật & đồng bộ thông tin 3PL!', 'Updated & synced 3PL info!'));
+    } catch (e: any) {
+      onToast(e.message, 'err');
+      setInline3pl(prev => (prev ? { ...prev, saving: false } : null));
+    }
+  };
   const setSubTab = (v: OrdersSubTab | null) => {
     setSubTabState(v);
     writeSavedTab('orders:subTab', v);
@@ -722,22 +746,26 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
 
             {canView3pl && (
               <div className="inline-flex rounded-lg border border-[#D6BCA5] bg-[#FAF7F2] p-0.5 text-xs">
-                {([
-                  ['both', t('Gộp chung (Đơn + 3PL)', 'Unified (Orders + 3PL)')],
-                  ['orders', t('Chỉ Đơn hàng', 'Orders Only')],
-                  ['3pl', t('Chỉ Báo cáo 3PL', '3PL Report Only')],
-                ] as const).map(([mode, lbl]) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    onClick={() => setUnifiedMode(mode)}
-                    className={`px-2.5 py-1.5 rounded-md font-bold cursor-pointer transition-colors ${
-                      unifiedMode === mode ? 'bg-[#3B281A] text-white' : 'text-[#3B281A] hover:bg-[#EFE7DC]'
-                    }`}
-                  >
-                    {lbl}
-                  </button>
-                ))}
+                <button
+                  type="button"
+                  onClick={() => setUnifiedMode('orders')}
+                  className={`px-3 py-1.5 rounded-md font-bold cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
+                    unifiedMode === 'orders' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A] hover:bg-[#EFE7DC]'
+                  }`}
+                >
+                  <Truck className="w-3.5 h-3.5" />
+                  {t('Danh sách Đơn & 3PL', 'Orders & 3PL List')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUnifiedMode('3pl')}
+                  className={`px-3 py-1.5 rounded-md font-bold cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
+                    unifiedMode === '3pl' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A] hover:bg-[#EFE7DC]'
+                  }`}
+                >
+                  <BarChart3 className="w-3.5 h-3.5" />
+                  {t('Tổng hợp 3PL & Đơn chưa đẩy', '3PL Summary & Unpushed')}
+                </button>
               </div>
             )}
           </div>
@@ -934,13 +962,106 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                           </span>
                         )}
                       </td>
-                      <td className="py-2.5 px-3 max-w-[230px]">
-                        <div className="font-medium text-[#224B85]">{o.carrier || '—'} {o.shipping_fee_3pl ? `(${fmtVnd(o.shipping_fee_3pl)})` : ''}</div>
-                        <div className="text-[11px] text-[#6e5543] leading-snug">
-                          {o.require_install || (o.ktvs?.length > 0)
-                            ? `KTV (${o.ktvs?.length || 0}): ${tr(formatKtvList(o))}`
-                            : t('Giao không lắp', 'Delivery only')}
-                        </div>
+                      <td className="py-2.5 px-3 max-w-[260px]">
+                        {inline3pl?.id === o.id ? (
+                          <div className="space-y-1.5 bg-[#FAF7F2] p-2 rounded-lg border border-[#D6BCA5]">
+                            <select
+                              value={inline3pl.carrier}
+                              onChange={e => setInline3pl({ ...inline3pl, carrier: e.target.value })}
+                              className="w-full px-1.5 py-1 rounded border border-[#D6BCA5] bg-white text-[11px] font-semibold"
+                            >
+                              <option value="">{t('— Hãng 3PL —', '— Carrier —')}</option>
+                              {INLINE_CARRIER_OPTIONS.map(c => <option key={c} value={c}>{c}</option>)}
+                            </select>
+                            <input
+                              type="text"
+                              value={inline3pl.tracking_no}
+                              onChange={e => setInline3pl({ ...inline3pl, tracking_no: e.target.value })}
+                              placeholder={t('Mã vận đơn (AWB)...', 'Tracking / AWB...')}
+                              className="w-full px-1.5 py-1 rounded border border-[#D6BCA5] bg-white text-[11px] font-mono placeholder:text-[#A89A8D] focus:placeholder:text-transparent"
+                            />
+                            <div className="grid grid-cols-2 gap-1">
+                              <input
+                                type="number"
+                                min={0}
+                                value={inline3pl.shipping_fee_3pl}
+                                onFocus={e => { if (e.target.value === '0') setInline3pl({ ...inline3pl, shipping_fee_3pl: '' }); }}
+                                onChange={e => setInline3pl({ ...inline3pl, shipping_fee_3pl: e.target.value })}
+                                placeholder={t('Phí 3PL (đ)', '3PL Fee')}
+                                className="w-full px-1.5 py-1 rounded border border-[#D6BCA5] bg-white text-[11px] font-mono text-right placeholder:text-[#A89A8D] focus:placeholder:text-transparent"
+                                title={t('Phí 3PL thực chi (đ)', 'Actual 3PL Fee (VND)')}
+                              />
+                              <input
+                                type="number"
+                                min={0}
+                                value={inline3pl.customer_paid_fee}
+                                onFocus={e => { if (e.target.value === '0') setInline3pl({ ...inline3pl, customer_paid_fee: '' }); }}
+                                onChange={e => setInline3pl({ ...inline3pl, customer_paid_fee: e.target.value })}
+                                placeholder={t('KH trả (đ)', 'Cust. Fee')}
+                                className="w-full px-1.5 py-1 rounded border border-[#D6BCA5] bg-white text-[11px] font-mono text-right placeholder:text-[#A89A8D] focus:placeholder:text-transparent"
+                                title={t('Phí khách hàng trả (đ)', 'Customer Paid Fee (VND)')}
+                              />
+                            </div>
+                            <div className="flex items-center justify-end gap-1">
+                              <button
+                                type="button"
+                                disabled={inline3pl.saving}
+                                onClick={saveInline3pl}
+                                className="px-2 py-0.5 rounded bg-[#234E36] text-white text-[10px] font-bold inline-flex items-center gap-0.5 hover:bg-emerald-900 cursor-pointer disabled:opacity-50"
+                              >
+                                <Check className="w-3 h-3" /> {t('Lưu', 'Save')}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setInline3pl(null)}
+                                className="px-2 py-0.5 rounded border border-[#D6BCA5] bg-white text-[#6e5543] text-[10px] font-semibold hover:bg-[#EFE7DC] cursor-pointer"
+                              >
+                                {t('Hủy', 'Cancel')}
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="font-medium text-[#224B85] flex items-center gap-1.5 flex-wrap">
+                              <span>{o.carrier || '—'}</span>
+                              {Number(o.shipping_fee_3pl) > 0 && (
+                                <span className="font-mono font-bold text-[#3B281A]">({fmtVnd(o.shipping_fee_3pl)})</span>
+                              )}
+                              {Number(o.customer_paid_fee) > 0 && (
+                                <span className="text-[10px] px-1.5 py-0 rounded bg-emerald-50 border border-emerald-200 text-[#234E36] font-mono" title={t('Phí vận chuyển khách trả', 'Customer paid shipping')}>
+                                  {t('KH:', 'Cust:')} {fmtVnd(o.customer_paid_fee)}
+                                </span>
+                              )}
+                              {(canManageOrders || canDo(user, 'delivery3pl', 'update')) && (
+                                <button
+                                  type="button"
+                                  onClick={() => setInline3pl({
+                                    id: o.id,
+                                    carrier: o.carrier || '',
+                                    tracking_no: o.tracking_no || '',
+                                    shipping_fee_3pl: Number(o.shipping_fee_3pl) > 0 ? String(Number(o.shipping_fee_3pl)) : '',
+                                    customer_paid_fee: Number(o.customer_paid_fee) > 0 ? String(Number(o.customer_paid_fee)) : '',
+                                    saving: false,
+                                  })}
+                                  className="px-1.5 py-0.5 rounded border border-blue-200 bg-blue-50/70 text-[#224B85] hover:bg-blue-100 text-[9px] font-bold cursor-pointer"
+                                  title={t('Sửa nhanh Hãng 3PL, AWB & Phí ship ngay trên dòng (đồng bộ cả Báo cáo 3PL)', 'Quick inline edit 3PL carrier, AWB & fee (auto-syncs 3PL report)')}
+                                >
+                                  3PL ✎
+                                </button>
+                              )}
+                            </div>
+                            {o.tracking_no && (
+                              <div className="text-[10px] font-mono text-[#224B85]/80 truncate" title={o.tracking_no}>
+                                AWB: {o.tracking_no}
+                              </div>
+                            )}
+                            <div className="text-[11px] text-[#6e5543] leading-snug">
+                              {o.require_install || (o.ktvs?.length > 0)
+                                ? `KTV (${o.ktvs?.length || 0}): ${tr(formatKtvList(o))}`
+                                : t('Giao không lắp', 'Delivery only')}
+                            </div>
+                          </>
+                        )}
                       </td>
                       <td className="py-2.5 px-2 text-center">
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
@@ -1039,6 +1160,29 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
           </div>
           )}
 
+          {/* Direct SlipDetailModal so clicking any invoice_no ALWAYS pops up even in "Chỉ Đơn hàng" mode */}
+          {embeddedOpenSlipNo && (
+            <Suspense fallback={null}>
+              <SlipDetailModal
+                slipNo={embeddedOpenSlipNo}
+                canEdit={canManageOrders || canDo(user, 'delivery3pl', 'update')}
+                onClose={() => setEmbeddedOpenSlipNo(null)}
+                onPushToDispatch={async (slipNo) => {
+                  try {
+                    const res = await apiSend(`/api/delivery-tracking/${encodeURIComponent(slipNo)}/push-to-dispatch`, 'POST', {});
+                    onToast(res?.already_existed ? t(`Đơn ${slipNo} đã có trong Điều phối.`, `Order ${slipNo} is already in Dispatch.`) : t(`Đã đẩy đơn ${slipNo} sang Điều phối!`, `Pushed ${slipNo} to Dispatch!`));
+                    loadOrders(0, false);
+                  } catch (e: any) {
+                    onToast(e.message, 'err');
+                  }
+                }}
+                onChanged={() => loadOrders(0, false)}
+                onNavigate={onNavigate}
+                onToast={onToast}
+              />
+            </Suspense>
+          )}
+
           {/* Embedded 3PL Delivery Tracking Report (synced live with unified search) */}
           {canView3pl && unifiedMode !== 'orders' && (
             <Suspense fallback={<div className="bg-white rounded-xl border border-[#E6DDD1] p-6 text-center text-xs text-[#6e5543]">{t('Đang tải Báo cáo 3PL...', 'Loading 3PL Report...')}</div>}>
@@ -1049,8 +1193,6 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                 embedded
                 externalSearchQ={q}
                 onOrderSynced={() => loadOrders(0, false)}
-                openSlipNo={embeddedOpenSlipNo}
-                onConsumeOpenSlip={() => setEmbeddedOpenSlipNo(null)}
               />
             </Suspense>
           )}
