@@ -582,6 +582,7 @@ const ERP_COLS = [
   'target_month', 'store_code', 'barcode', 'product_name', 'supplier_code',
   'open_qty', 'income_qty', 'sales_qty', 'sales_amt', 'cogs', 'movement_qty',
   'return_qty', 'adj_qty', 'close_qty', 'close_cst', 'loss_qty',
+  'discard_cst', 'theft_cst', 'loss_cst', 'gp_amt_net',
   'category_code', 'layer1', 'layer2', 'layer3', 'layer4',
 ];
 
@@ -625,7 +626,14 @@ warehouseRouter.post('/api/erp/upload', uploadDisk.single('file'), wrap(async (r
       if (r.length < minRequiredCols) continue;
       const oq = num(r[idx['Open Qty']]), iq = num(r[idx['Income Qty']]), sq = num(r[idx['Sales Qty']]),
             sa = num(r[idx['Sales Amt']]), cq = num(r[idx['Close Qty']]), mq = num(r[idx['Movement Qty']]);
-      if (oq === 0 && iq === 0 && sq === 0 && sa === 0 && cq === 0 && mq === 0) continue;
+      const discardCst = idx['Discard Cst'] !== undefined ? num(r[idx['Discard Cst']]) : 0;
+      const theftCst = idx['Theft Cst'] !== undefined ? num(r[idx['Theft Cst']]) : 0;
+      const lossCst = idx['Loss Cst'] !== undefined ? num(r[idx['Loss Cst']]) : 0;
+      const cogsVal = num(r[idx['COGS']]);
+      const gpAmtNet = idx['G.P.Amt(COGS/EXP/LOSS)'] !== undefined
+        ? num(r[idx['G.P.Amt(COGS/EXP/LOSS)']])
+        : (sa - cogsVal - lossCst);
+      if (oq === 0 && iq === 0 && sq === 0 && sa === 0 && cq === 0 && mq === 0 && discardCst === 0 && theftCst === 0 && lossCst === 0) continue;
 
       const rowMonth = (r[idx['Target Month']] || detectedMonth).trim();
       const rowStore = (r[idx['Store Code']] || detectedStore).trim();
@@ -648,8 +656,9 @@ warehouseRouter.post('/api/erp/upload', uploadDisk.single('file'), wrap(async (r
         (r[idx['Barcode']] || '').trim(),
         (r[idx['Product Name']] || '').trim(),
         (r[idx['Supplier Code']] || '').trim(),
-        oq, iq, sq, sa, num(r[idx['COGS']]), mq, num(r[idx['Return Qty']]),
+        oq, iq, sq, sa, cogsVal, mq, num(r[idx['Return Qty']]),
         num(r[idx['Adj Qty']]), cq, num(r[idx['Close Cst']]), num(r[idx['Loss Qty']]),
+        discardCst, theftCst, lossCst, gpAmtNet,
         catCode, l1, l2, l3, l4,
       ]);
     }

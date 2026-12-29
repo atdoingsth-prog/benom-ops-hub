@@ -412,6 +412,10 @@ const SCHEMA_STATEMENTS = [
     close_qty REAL DEFAULT 0,
     close_cst REAL DEFAULT 0,
     loss_qty REAL DEFAULT 0,
+    discard_cst REAL DEFAULT 0,
+    theft_cst REAL DEFAULT 0,
+    loss_cst REAL DEFAULT 0,
+    gp_amt_net REAL DEFAULT 0,
     category_code TEXT DEFAULT '',
     layer1 TEXT DEFAULT '',
     layer2 TEXT DEFAULT '',
@@ -864,6 +868,13 @@ const SCHEMA_STATEMENTS = [
     PRIMARY KEY (store_code, sales_month, layer1)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_layer1_month ON layer1_monthly_sales(store_code, sales_month)`,
+  `CREATE TABLE IF NOT EXISTS monthly_gp_adjustments (
+    month_ym TEXT PRIMARY KEY,
+    claimback_amt REAL DEFAULT 0,
+    note TEXT DEFAULT '',
+    updated_by TEXT DEFAULT '',
+    updated_at TEXT DEFAULT (datetime('now', '+7 hours'))
+  )`,
   `CREATE INDEX IF NOT EXISTS idx_pos_slips_month ON pos_slips(sales_month, sales_day DESC)`,
   // ─── benom hub 2.2: Product Develop (AP/Contracts, Clearance RACI #5, NPD RACI #1, QC Lot AQL) ───
   `CREATE TABLE IF NOT EXISTS payment_terms (
@@ -1427,7 +1438,7 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_mcare_member ON member_care_logs(member_id, benefit_year)`,
 ];
 
-const SCHEMA_VERSION = '2026-12-29-v40';
+const SCHEMA_VERSION = '2026-12-29-v41';
 
 // Shared Unicode-safe predicate for upholstered sofa line (Sofa + Ghế Bành) — max 2 stacking layers
 export function isSofaProduct(name) {
@@ -1571,6 +1582,10 @@ export async function initDb() {
     `ALTER TABLE erp_snapshots ADD COLUMN layer2 TEXT DEFAULT ''`,
     `ALTER TABLE erp_snapshots ADD COLUMN layer3 TEXT DEFAULT ''`,
     `ALTER TABLE erp_snapshots ADD COLUMN layer4 TEXT DEFAULT ''`,
+    `ALTER TABLE erp_snapshots ADD COLUMN discard_cst REAL DEFAULT 0`,
+    `ALTER TABLE erp_snapshots ADD COLUMN theft_cst REAL DEFAULT 0`,
+    `ALTER TABLE erp_snapshots ADD COLUMN loss_cst REAL DEFAULT 0`,
+    `ALTER TABLE erp_snapshots ADD COLUMN gp_amt_net REAL DEFAULT 0`,
     `ALTER TABLE stock_aging_snapshots ADD COLUMN qty_le3 REAL DEFAULT 0`,
     `ALTER TABLE stock_aging_snapshots ADD COLUMN qty_4_6 REAL DEFAULT 0`,
     `ALTER TABLE stock_aging_snapshots ADD COLUMN amt_le3 REAL DEFAULT 0`,

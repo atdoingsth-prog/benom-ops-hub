@@ -4,7 +4,7 @@ import {
   Building2, ChevronDown, ChevronRight, ChevronUp, CreditCard, Download, Flame,
   HelpCircle, Layers, Receipt, Search, ShoppingBag, SlidersHorizontal, TrendingUp, Users, Warehouse, X
 } from 'lucide-react';
-import { apiDownload, apiGet, AuthUser, canDo, fmtNum, fmtVnd, NavIntent } from '../api';
+import { apiDownload, apiGet, apiSend, AuthUser, canDo, fmtNum, fmtVnd, NavIntent } from '../api';
 import { useI18n } from '../i18n';
 import type { SharedSalesTimeframe } from './SalesCustomerOverviewPanel';
 import DateRangePicker from './DateRangePicker';
@@ -109,6 +109,11 @@ export default function SalesPerformancePanel({
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [exporting, setExporting] = useState<boolean>(false);
+  const [reloadTick, setReloadTick] = useState<number>(0);
+  const [claimEditOpen, setClaimEditOpen] = useState<boolean>(false);
+  const [claimAmtInput, setClaimAmtInput] = useState<string>('');
+  const [claimNoteInput, setClaimNoteInput] = useState<string>('');
+  const [claimSaving, setClaimSaving] = useState<boolean>(false);
 
   // Clear expanded drill-down whenever the query slice changes
   useEffect(() => {
@@ -179,7 +184,7 @@ export default function SalesPerformancePanel({
         if (active) setLoading(false);
       });
     return () => { active = false; };
-  }, [granularity, period, compare, groupBy, categoryFilter, supplierFilter, familyFilter, productTypeFilter, fromDate, toDate]);
+  }, [granularity, period, compare, groupBy, categoryFilter, supplierFilter, familyFilter, productTypeFilter, fromDate, toDate, reloadTick]);
 
   const handleGranularityChange = (g: Granularity) => {
     setGranularity(g);
@@ -348,6 +353,41 @@ export default function SalesPerformancePanel({
       avg: avgRow,
     };
   }, [filteredSortedRows]);
+
+  const isFullUnfilteredSlice = quickView === 'all' && bcgFilter === 'ALL' && !searchQ.trim();
+  const displayGpProfit = isFullUnfilteredSlice && data?.totals ? Number(data.totals.profit ?? sliceSummary.total.profit) : sliceSummary.total.profit;
+  const displayGpProfitDelta = isFullUnfilteredSlice && data?.totals ? Number(data.totals.profit_delta_pct ?? sliceSummary.total.profit_delta_pct) : sliceSummary.total.profit_delta_pct;
+  const displayGpMargin = isFullUnfilteredSlice && data?.totals ? Number(data.totals.margin_pct ?? sliceSummary.total.margin_pct) : sliceSummary.total.margin_pct;
+  const displayGpMarginDelta = isFullUnfilteredSlice && data?.totals ? Number(data.totals.margin_delta_pp ?? sliceSummary.total.margin_delta_pp) : sliceSummary.total.margin_delta_pp;
+  const periodLossCst = Number(data?.totals?.loss_cst || 0);
+  const periodClaimback = Number(data?.totals?.claimback_amt || 0);
+  const activeClaimYm = String(data?.totals?.claimback_ym || (/^\d{6}$/.test(period) ? `${period.slice(0, 4)}-${period.slice(4, 6)}` : ''));
+
+  const openClaimEditor = () => {
+    setClaimAmtInput(String(Math.round(Number(data?.totals?.claimback_amt || 0))));
+    setClaimNoteInput(String(data?.totals?.claimback_note || ''));
+    setClaimEditOpen(true);
+  };
+
+  const saveClaimback = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeClaimYm) return;
+    setClaimSaving(true);
+    try {
+      const amt = Math.round(Number(String(claimAmtInput).replace(/[^0-9-]/g, '')) || 0);
+      await apiSend(`/api/sales/gp-adjustments/${encodeURIComponent(activeClaimYm)}`, 'PUT', {
+        claimback_amt: amt,
+        note: claimNoteInput.trim(),
+      });
+      onToast(t(`Đã cập nhật Claimback tháng ${activeClaimYm}: ${fmtVnd(amt)}`, `Updated Claimback for ${activeClaimYm}: ${fmtVnd(amt)}`));
+      setClaimEditOpen(false);
+      setReloadTick(n => n + 1);
+    } catch (err: any) {
+      onToast(err.message, 'err');
+    } finally {
+      setClaimSaving(false);
+    }
+  };
 
   const handleExport = async () => {
     setExporting(true);
@@ -887,22 +927,81 @@ export default function SalesPerformancePanel({
           </div>
         </div>
 
-        <div className="bg-white rounded-xl border border-[#E6DDD1] p-3.5">
-          <div className="text-[11px] font-semibold text-[#6e5543]">{t('Lợi nhuận gộp (Profit)', 'Gross Profit')}</div>
-          <div className="text-base sm:text-lg font-extrabold text-[#234E36] font-mono mt-1">{fmtVnd(sliceSummary.total.profit)}</div>
+        <div
+          className="bg-white rounded-xl border border-[#E6DDD1] p-3.5"
+          title={t(
+            `GP = Sale - COGS - Discard/Theft + Claimback\n• Sale - COGS: ${fmtVnd(data?.totals?.gp_cogs ?? sliceSummary.total.profit)}\n• Discard/Theft (Loss): -${fmtVnd(periodLossCst)}\n• Claimback: +${fmtVnd(periodClaimback)}`,
+            `GP = Sale - COGS - Discard/Theft + Claimback\n• Sale - COGS: ${fmtVnd(data?.totals?.gp_cogs ?? sliceSummary.total.profit)}\n• Discard/Theft (Loss): -${fmtVnd(periodLossCst)}\n• Claimback: +${fmtVnd(periodClaimback)}`
+          )}
+        >
+          <div className="text-[11px] font-semibold text-[#6e5543]">{t('Lợi nhuận gộp (GP)', 'Gross Profit (GP)')}</div>
+          <div className="text-base sm:text-lg font-extrabold text-[#234E36] font-mono mt-1">{fmtVnd(displayGpProfit)}</div>
           <div className="flex items-center justify-between mt-1">
-            <DeltaBadge val={sliceSummary.total.profit_delta_pct} />
-            <span className="text-[10px] font-bold text-[#234E36]">{t('LN/DT:', 'Margin:')} {sliceSummary.total.margin_pct}%</span>
+            <DeltaBadge val={displayGpProfitDelta} />
+            <span className="text-[10px] font-bold text-[#234E36]">GP%: {displayGpMargin}%</span>
           </div>
+          {isFullUnfilteredSlice && (periodLossCst !== 0 || periodClaimback !== 0) && (
+            <div className="text-[9.5px] text-[#6e5543] mt-1 font-mono truncate">
+              {periodLossCst !== 0 && <span className="text-rose-700">Loss -{fmtNum(Math.round(periodLossCst / 1e5) / 10)}M</span>}
+              {periodLossCst !== 0 && periodClaimback !== 0 && ' • '}
+              {periodClaimback !== 0 && <span className="text-[#234E36]">CB +{fmtNum(Math.round(periodClaimback / 1e5) / 10)}M</span>}
+            </div>
+          )}
         </div>
 
-        <div className="bg-white rounded-xl border border-[#E6DDD1] p-3.5">
-          <div className="text-[11px] font-semibold text-[#6e5543]">{t('Lợi nhuận / Doanh thu', 'Profit / Revenue %')}</div>
-          <div className="text-base sm:text-lg font-extrabold text-[#234E36] font-mono mt-1">{sliceSummary.total.margin_pct}%</div>
-          <div className="flex items-center justify-between mt-1">
-            <DeltaBadge val={sliceSummary.total.margin_delta_pp} suffix="pp" />
-            <span className="text-[10px] text-[#6e5543]">{t('TB:', 'Avg:')} {sliceSummary.avg.margin_pct}%</span>
+        <div className="bg-white rounded-xl border border-[#E6DDD1] p-3.5 relative">
+          <div className="flex items-center justify-between gap-1">
+            <div className="text-[11px] font-semibold text-[#6e5543]">{t('Biên GP% (Chuẩn P&L)', 'Official GP% (P&L)')}</div>
+            {canDo(user, 'sales', 'update') && activeClaimYm && (
+              <button
+                type="button"
+                onClick={openClaimEditor}
+                className="text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-[#FAF7F2] hover:bg-[#EFE7DC] border border-[#D6BCA5] text-[#3B281A] cursor-pointer"
+                title={t('Nhập khoản Claimback / Rebate NCC của tháng này', 'Edit monthly Supplier Claimback / Rebate')}
+              >
+                {periodClaimback ? `CB: ${Math.round(periodClaimback / 1e5) / 10}M ✎` : '+ Claimback'}
+              </button>
+            )}
           </div>
+          <div className="text-base sm:text-lg font-extrabold text-[#234E36] font-mono mt-1">{displayGpMargin}%</div>
+          <div className="flex items-center justify-between mt-1">
+            <DeltaBadge val={displayGpMarginDelta} suffix="pp" />
+            <span className="text-[10px] text-[#6e5543]" title={t('(Sale - COGS - Discard/Theft + Claimback) / Sale', '(Sale - COGS - Discard/Theft + Claimback) / Sale')}>
+              {t('Thuần:', 'COGS:')} {data?.totals?.margin_cogs_pct ?? sliceSummary.total.margin_pct}%
+            </span>
+          </div>
+          {claimEditOpen && activeClaimYm && (
+            <form
+              onSubmit={saveClaimback}
+              className="mt-2 pt-2 border-t border-[#EFE7DC] space-y-1.5 text-[11px]"
+            >
+              <div className="font-bold text-[#3B281A]">
+                {t(`Claimback tháng ${activeClaimYm} (VND)`, `Claimback ${activeClaimYm} (VND)`)}
+              </div>
+              <input
+                type="number"
+                value={claimAmtInput}
+                onChange={e => setClaimAmtInput(e.target.value)}
+                placeholder="VD: 5000000"
+                className="w-full px-2 py-1 rounded border border-[#D6BCA5] font-mono text-xs bg-[#FAF7F2]"
+              />
+              <input
+                type="text"
+                value={claimNoteInput}
+                onChange={e => setClaimNoteInput(e.target.value)}
+                placeholder={t('Ghi chú (VD: Rebate NCC quý, Claim lỗi...)', 'Note (e.g. Supplier rebate, claim...)')}
+                className="w-full px-2 py-1 rounded border border-[#D6BCA5] text-[11px] bg-white"
+              />
+              <div className="flex items-center justify-end gap-1.5">
+                <button type="button" onClick={() => setClaimEditOpen(false)} className="px-2 py-0.5 rounded border border-[#D6BCA5] text-[#6e5543] cursor-pointer">
+                  {t('Hủy', 'Cancel')}
+                </button>
+                <button type="submit" disabled={claimSaving} className="px-2.5 py-0.5 rounded bg-[#234E36] text-white font-bold cursor-pointer disabled:opacity-50">
+                  {claimSaving ? '...' : t('Lưu', 'Save')}
+                </button>
+              </div>
+            </form>
+          )}
         </div>
 
         <div className="bg-white rounded-xl border border-[#E6DDD1] p-3.5">

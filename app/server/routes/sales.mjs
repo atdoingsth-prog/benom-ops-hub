@@ -738,6 +738,34 @@ salesRouter.put('/api/sales/staff-kpi', requirePerm('sales', 'update'), wrap(asy
 }));
 
 
+// Monthly GP% Claimback Adjustments: GP% = (SALE - COGS - DISCARD/THEFT + CLAIMBACK) / SALE
+salesRouter.get('/api/sales/gp-adjustments', requirePerm('sales', 'view'), wrap(async (_req, res) => {
+  const rows = await dbAll(`SELECT month_ym, claimback_amt, note, updated_by, updated_at FROM monthly_gp_adjustments ORDER BY month_ym DESC`);
+  res.json(rows);
+}));
+
+salesRouter.put('/api/sales/gp-adjustments/:ym', requirePerm('sales', 'update'), wrap(async (req, res) => {
+  const rawYm = String(req.params.ym || '').trim();
+  const ym = /^\d{6}$/.test(rawYm) ? `${rawYm.slice(0, 4)}-${rawYm.slice(4, 6)}` : rawYm;
+  if (!/^\d{4}-\d{2}$/.test(ym)) {
+    return res.status(400).json({ error: 'Tháng không hợp lệ (định dạng YYYY-MM).' });
+  }
+  const claimbackAmt = Math.round(Number(req.body?.claimback_amt) || 0);
+  const note = String(req.body?.note || '').trim();
+  await dbRun(`
+    INSERT INTO monthly_gp_adjustments (month_ym, claimback_amt, note, updated_by, updated_at)
+    VALUES (?, ?, ?, ?, datetime('now', '+7 hours'))
+    ON CONFLICT(month_ym) DO UPDATE SET
+      claimback_amt = excluded.claimback_amt,
+      note = excluded.note,
+      updated_by = excluded.updated_by,
+      updated_at = excluded.updated_at
+  `, [ym, claimbackAmt, note, req.user.full_name || req.user.email]);
+  clearServerCache();
+  await logAudit(req, 'UPSERT_GP_CLAIMBACK', 'GP_ADJUSTMENT', ym, `Cập nhật Claimback tháng ${ym}: ${claimbackAmt.toLocaleString('vi-VN')} đ${note ? ` (${note})` : ''}`);
+  res.json({ ok: true, month_ym: ym, claimback_amt: claimbackAmt, note });
+}));
+
 // Mount modular sub-routers (Customer Insights 5W+1H & Sales Bonus)
 salesRouter.use(salesInsightRouter);
 salesRouter.use(salesBonusRouter);

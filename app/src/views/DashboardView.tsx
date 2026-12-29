@@ -232,6 +232,10 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
         <button
           type="button"
           onClick={() => canDo(user, 'sales', 'view') && jump('sales', { subTab: 'performance' })}
+          title={t(
+            `GP% = (Sale - COGS - Discard/Theft + Claimback) / Sale\n• GP thuần (Sale - COGS): ${Number(s.gp_cogs_pct ?? s.gp_pct ?? 0).toFixed(1)}%\n• Discard/Theft (Loss): ${fmtVnd(s.gp_loss_cst || 0)}\n• Claimback: ${fmtVnd(s.gp_claimback_amt || 0)}`,
+            `GP% = (Sale - COGS - Discard/Theft + Claimback) / Sale\n• Gross Margin (COGS): ${Number(s.gp_cogs_pct ?? s.gp_pct ?? 0).toFixed(1)}%\n• Discard/Theft (Loss): ${fmtVnd(s.gp_loss_cst || 0)}\n• Claimback: ${fmtVnd(s.gp_claimback_amt || 0)}`
+          )}
           className="text-left bg-[#FFFDF9] hover:bg-[#FAF6EE] border border-[#E6DAC8] rounded-2xl p-3.5 shadow-xs transition cursor-pointer"
         >
           <div className="flex items-center justify-between gap-1">
@@ -243,8 +247,14 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
           <div className="text-xl sm:text-2xl font-extrabold text-[#224B85] mt-1 font-mono">
             {Number(s.gp_pct || 0).toFixed(1)}%
           </div>
-          <div className="text-[11px] text-[#7A6656] mt-0.5">
-            {t('Lãi gộp:', 'Gross Profit:')} <b className="text-[#3B281A]">{fmtShortVnd(s.gp_vnd || 0)}</b>
+          <div className="text-[11px] text-[#7A6656] mt-0.5 truncate">
+            {t('Lãi gộp:', 'GP:')} <b className="text-[#3B281A]">{fmtShortVnd(s.gp_vnd || 0)}</b>
+            {(Number(s.gp_loss_cst || 0) !== 0 || Number(s.gp_claimback_amt || 0) !== 0) && (
+              <span className="text-[10px] ml-1">
+                {Number(s.gp_loss_cst || 0) !== 0 && <>• Loss <b className="text-rose-700">-{fmtShortVnd(s.gp_loss_cst)}</b></>}
+                {Number(s.gp_claimback_amt || 0) !== 0 && <>• CB <b className="text-[#234E36]">+{fmtShortVnd(s.gp_claimback_amt)}</b></>}
+              </span>
+            )}
           </div>
         </button>
 
@@ -311,13 +321,19 @@ export default function DashboardView({ user, onToast, onNavigate }: Props) {
                 <div className="text-base font-extrabold text-[#234E36] mt-0.5 font-mono">{fmtShortVnd(s.net_sales_excl ?? 0)}</div>
                 <div className="text-[10px] text-[#7A6656]">{fmtNum(s.slips || 0)} {t('bill', 'slips')}</div>
               </div>
-              <div className="bg-[#FBF7F0] rounded-xl p-2.5 border border-[#EFE6D8]">
+              <div
+                className="bg-[#FBF7F0] rounded-xl p-2.5 border border-[#EFE6D8]"
+                title={t(
+                  `(Sale - COGS - Discard/Theft + Claimback) / Sale • Loss: ${fmtVnd(s.gp_loss_cst || 0)} • Claimback: ${fmtVnd(s.gp_claimback_amt || 0)}`,
+                  `(Sale - COGS - Discard/Theft + Claimback) / Sale • Loss: ${fmtVnd(s.gp_loss_cst || 0)} • Claimback: ${fmtVnd(s.gp_claimback_amt || 0)}`
+                )}
+              >
                 <div className="text-[10px] font-semibold text-[#7A6656] flex items-center justify-between gap-1">
                   <span>% GP</span>
                   <DeltaBadge value={s.gp_delta_pp} suffix="pp" />
                 </div>
                 <div className="text-base font-extrabold text-[#224B85] mt-0.5 font-mono">{Number(s.gp_pct || 0).toFixed(1)}%</div>
-                <div className="text-[10px] text-[#7A6656] font-mono">{fmtShortVnd(s.gp_vnd || 0)}</div>
+                <div className="text-[10px] text-[#7A6656] font-mono truncate">{fmtShortVnd(s.gp_vnd || 0)}</div>
               </div>
               <div className="bg-[#FBF7F0] rounded-xl p-2.5 border border-[#EFE6D8]">
                 <div className="text-[10px] font-semibold text-[#7A6656]">AOV • UPT</div>

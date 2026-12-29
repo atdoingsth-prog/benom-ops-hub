@@ -496,10 +496,15 @@ dashboardRouter.get('/api/dashboard/hub-summary', requirePerm('dashboard', 'view
         net_sales_excl: Math.round(b.net_sales_excl),
       }));
 
-    // Gross Profit % from Sales Performance engine (exact parity with Sales -> Price & Margin)
+    // Official Gross Profit % = (SALE - COGS - DISCARD/THEFT + CLAIMBACK) / SALE
     const gpPct = Number(perfReport?.totals?.margin_pct || 0);
+    const gpCogsPct = Number(perfReport?.totals?.margin_cogs_pct || gpPct);
     const prevGpPct = hasPrev ? Number(perfReport?.totals?.prev_margin_pct || 0) : 0;
     const gpVnd = Math.round(Number(perfReport?.totals?.profit || 0));
+    const gpLossCst = Math.round(Number(perfReport?.totals?.loss_cst || 0));
+    const gpDiscardCst = Math.round(Number(perfReport?.totals?.discard_cst || 0));
+    const gpTheftCst = Math.round(Number(perfReport?.totals?.theft_cst || 0));
+    const gpClaimback = Math.round(Number(perfReport?.totals?.claimback_amt || 0));
     const gpDeltaPp = hasPrev && perfReport?.totals && prevGpPct > 0 ? Number((gpPct - prevGpPct).toFixed(1)) : null;
 
     const lFee = num(logPeriodAgg?.fee_3pl);
@@ -553,7 +558,12 @@ dashboardRouter.get('/api/dashboard/hub-summary', requirePerm('dashboard', 'view
         prev_net_sales_excl: pRevExcl,
         rev_delta_pct: hasPrev ? pctDelta(sRevExcl, pRevExcl) : null,
         gp_pct: gpPct,
+        gp_cogs_pct: gpCogsPct,
         gp_vnd: gpVnd,
+        gp_loss_cst: gpLossCst,
+        gp_discard_cst: gpDiscardCst,
+        gp_theft_cst: gpTheftCst,
+        gp_claimback_amt: gpClaimback,
         prev_gp_pct: prevGpPct,
         gp_delta_pp: gpDeltaPp,
         aov: curAov,

@@ -27,6 +27,7 @@ const ENTITY_OPTIONS_VI = [
   ['STAFF_KPI', 'KPI Doanh thu Nhân viên'],
   ['ORDER_CHANNEL', 'Kênh bán & NV Sale (Đơn POS)'],
   ['SALES_BONUS', 'Thưởng Nhân viên (BEN-SAL-Bonus)'],
+  ['GP_ADJUSTMENT', 'Điều chỉnh GP% (Claimback tháng)'],
   ['ALLOWANCE', 'Chốt / Mở khóa Phụ cấp KTV'],
   ['DELIVERY_3PL', 'Phí 3PL (POS)'],
   ['shipping_tariffs', 'Bảng cước 3PL'],

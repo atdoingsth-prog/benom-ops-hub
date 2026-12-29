@@ -44,9 +44,9 @@ const SERVICE_BARCODES = new Set([
 
 async function loadRawCommercialBase() {
   return getOrComputeCache('sales:perf:raw_base', 15 * 60 * 1000, async () => {
-    const [products, erp3001, erp9005Latest, posWeekly, partnerRows] = await Promise.all([
+    const [products, erp3001, erp9005Latest, posWeekly, partnerRows, gpAdjRows] = await Promise.all([
     dbAll(`SELECT barcode, name_vn, name_en, category, product_family, product_type, supplier_code, supplier_name, retail_price, cost_price, item_type, min_stock_3001 FROM products`),
-    dbAll(`SELECT target_month, barcode, product_name, supplier_code, sales_qty, sales_amt, cogs, close_qty, close_cst FROM erp_snapshots WHERE store_code = '3001'`),
+    dbAll(`SELECT target_month, barcode, product_name, supplier_code, sales_qty, sales_amt, cogs, close_qty, close_cst, COALESCE(discard_cst, 0) as discard_cst, COALESCE(theft_cst, 0) as theft_cst, COALESCE(loss_cst, 0) as loss_cst FROM erp_snapshots WHERE store_code = '3001'`),
     dbAll(`
       SELECT barcode, close_qty, close_cst
       FROM erp_snapshots
@@ -54,7 +54,18 @@ async function loadRawCommercialBase() {
     `),
     dbAll(`SELECT week_key, week_start, sales_month, barcode, qty, sales_amt, sales_incl, discount_amt, cogs FROM pos_weekly_sales WHERE store_code = '3001'`),
     dbAll(`SELECT code, name FROM partners`),
+    dbAll(`SELECT month_ym, claimback_amt, note FROM monthly_gp_adjustments`).catch(() => []),
   ]);
+
+  // Month (YYYYMM) -> Claimback amount map
+  const claimbackByYm = new Map();
+  const claimbackNoteByYm = new Map();
+  for (const row of gpAdjRows || []) {
+    const compact = String(row.month_ym || '').replace('-', '').trim();
+    if (!compact) continue;
+    claimbackByYm.set(compact, Number(row.claimback_amt) || 0);
+    if (row.note) claimbackNoteByYm.set(compact, String(row.note));
+  }
 
   // Canonical supplier code -> name map sourced directly from Merchandise Supplier Directory (partners)
   const partnerNameByCode = new Map([
@@ -127,6 +138,8 @@ async function loadRawCommercialBase() {
     latestMonth3001,
     allQuarters,
     allYears,
+    claimbackByYm,
+    claimbackNoteByYm,
   };
   return base;
   });
@@ -153,6 +166,7 @@ export async function computeSalesPerformance(params = {}) {
     prodMap, partnerNameByCode, erpFallbackMeta, stock3001Map, stock9005Map,
     erp3001, posWeekly, allWeeks, weekStartMap, allMonths,
     defaultMonth, latestMonth3001, allQuarters, allYears,
+    claimbackByYm, claimbackNoteByYm,
   } = base;
 
   const isServiceSku = (bc) => {
@@ -329,16 +343,24 @@ export async function computeSalesPerformance(params = {}) {
     if (qty > 0) cur.sku_set.add(meta.barcode);
   };
 
-  const addTrend = (pKey, qty, rev, cost) => {
+  const addTrend = (pKey, qty, rev, cost, lossCst = 0) => {
     let t = trendAgg.get(pKey);
     if (!t) {
-      t = { period: pKey, label: formatPeriodLabel(granularity, pKey, weekStartMap), qty: 0, rev: 0, cost: 0 };
+      t = { period: pKey, label: formatPeriodLabel(granularity, pKey, weekStartMap), qty: 0, rev: 0, cost: 0, loss_cst: 0, claimback: 0 };
       trendAgg.set(pKey, t);
     }
     t.qty += qty;
     t.rev += rev;
     t.cost += cost;
+    t.loss_cst += lossCst;
   };
+
+  // Track Discard/Theft (Loss Cst from Kohnan Cloud) and Claimback for official GP% = (SALE - COGS - DISCARD/THEFT + CLAIMBACK) / SALE
+  const isUnfilteredStore = categoryFilter === 'ALL' && supplierFilter === 'ALL' && familyFilter === 'ALL' && productTypeFilter === 'ALL';
+  let totLossCst = 0, totDiscardCst = 0, totTheftCst = 0, prevLossCst = 0;
+  let totClaimback = 0, prevClaimback = 0;
+  let activeClaimbackYm = '';
+  let activeClaimbackNote = '';
 
   // Dimension breakdowns for charts (Category, Family Product, Traffic Builder vs Manufacture, Supplier)
   const bdCategory = new Map();
@@ -533,21 +555,45 @@ export async function computeSalesPerformance(params = {}) {
       const qty = Number(r.sales_qty) || 0;
       const rev = Number(r.sales_amt) || 0;
       const cost = Number(r.cogs) || 0;
+      const lossCst = Number(r.loss_cst) || 0;
+      const discardCst = Number(r.discard_cst) || 0;
+      const theftCst = Number(r.theft_cst) || 0;
 
       const tKey =
         granularity === 'quarter' ? ymToQuarter(r.target_month) :
         granularity === 'year' ? r.target_month.slice(0, 4) :
         r.target_month;
-      addTrend(tKey, qty, rev, cost);
+      addTrend(tKey, qty, rev, cost, lossCst);
 
       const gk = getGroupKey(meta);
       if (curMonthsSet.has(r.target_month)) {
         addRecord(curAgg, gk, meta, qty, rev, cost, 0);
         addAllBreakdowns(meta, false, qty, rev, cost);
+        totLossCst += lossCst;
+        totDiscardCst += discardCst;
+        totTheftCst += theftCst;
       }
       if (prevMonthsSet.has(r.target_month)) {
         addRecord(prevAgg, gk, meta, qty, rev, cost, 0);
         addAllBreakdowns(meta, true, qty, rev, cost);
+        prevLossCst += lossCst;
+      }
+    }
+
+    if (isUnfilteredStore && claimbackByYm) {
+      for (const m of curMonthsSet) totClaimback += Number(claimbackByYm.get(m) || 0);
+      for (const m of prevMonthsSet) prevClaimback += Number(claimbackByYm.get(m) || 0);
+      if (curMonthsSet.size === 1) {
+        const onlyM = Array.from(curMonthsSet)[0];
+        activeClaimbackYm = `${onlyM.slice(0, 4)}-${onlyM.slice(4, 6)}`;
+        activeClaimbackNote = claimbackNoteByYm?.get(onlyM) || '';
+      }
+      // Attach monthly claimback to trend buckets
+      for (const [m, amt] of claimbackByYm.entries()) {
+        if (!amt) continue;
+        const tk = granularity === 'quarter' ? ymToQuarter(m) : granularity === 'year' ? m.slice(0, 4) : m;
+        const tb = trendAgg.get(tk);
+        if (tb) tb.claimback += amt;
       }
     }
   }
@@ -774,11 +820,14 @@ export async function computeSalesPerformance(params = {}) {
     };
   });
 
-  // Totals & Averages
+  // Totals & Averages — Official GP% = (SALE - COGS - DISCARD/THEFT + CLAIMBACK) / SALE
   const totInvAll = totInv3001 + totInv9005;
   const weightedAvgPrice = totQty > 0 ? Math.round(totRev / totQty) : 0;
   const prevWeightedAvgPrice = prevTotQty > 0 ? Math.round(prevTotRev / prevTotQty) : 0;
-  const prevOverallMargin = prevTotRev > 0 ? round1((prevTotProfit / prevTotRev) * 100) : 0;
+  const totNetGp = totProfit - totLossCst + totClaimback;
+  const prevNetGp = prevTotProfit - prevLossCst + prevClaimback;
+  const overallNetMarginPct = totRev > 0 ? (totNetGp / totRev) * 100 : 0;
+  const prevOverallMargin = prevTotRev > 0 ? round1((prevNetGp / prevTotRev) * 100) : 0;
   const overallRevToCostPct = totCost > 0 ? round1((totRev / totCost) * 100) : 0;
   const prevRevToCostPct = prevTotCost > 0 ? round1((prevTotRev / prevTotCost) * 100) : 0;
 
@@ -799,13 +848,21 @@ export async function computeSalesPerformance(params = {}) {
     rev: Math.round(totRev),
     prev_rev: Math.round(prevTotRev),
     rev_delta_pct: pctDelta(totRev, prevTotRev),
-    profit: Math.round(totProfit),
-    prev_profit: Math.round(prevTotProfit),
-    profit_delta_pct: pctDelta(totProfit, prevTotProfit),
+    gp_cogs: Math.round(totProfit),
+    margin_cogs_pct: round1(overallMarginPct),
+    loss_cst: Math.round(totLossCst),
+    discard_cst: Math.round(totDiscardCst),
+    theft_cst: Math.round(totTheftCst),
+    claimback_amt: Math.round(totClaimback),
+    claimback_ym: activeClaimbackYm,
+    claimback_note: activeClaimbackNote,
+    profit: Math.round(totNetGp),
+    prev_profit: Math.round(prevNetGp),
+    profit_delta_pct: pctDelta(totNetGp, prevNetGp),
     discount: Math.round(totDisc),
-    margin_pct: round1(overallMarginPct),
+    margin_pct: round1(overallNetMarginPct),
     prev_margin_pct: prevOverallMargin,
-    margin_delta_pp: round1(overallMarginPct - prevOverallMargin),
+    margin_delta_pp: round1(overallNetMarginPct - prevOverallMargin),
     rev_to_cost_x: totCost > 0 ? round2(totRev / totCost) : 0,
     rev_to_cost_pct: overallRevToCostPct,
     prev_rev_to_cost_pct: prevRevToCostPct,
@@ -815,8 +872,8 @@ export async function computeSalesPerformance(params = {}) {
     inv_cost_3001: Math.round(totInv3001),
     inv_cost_9005: Math.round(totInv9005),
     total_inv_cost: Math.round(totInvAll),
-    gmroi_pct: totInvAll > 0 ? round1((totProfit / totInvAll) * 100) : 0,
-    annualized_gmroi_pct: totInvAll > 0 ? round1(((totProfit / totInvAll) * 100) * annualMultiplier) : 0,
+    gmroi_pct: totInvAll > 0 ? round1((totNetGp / totInvAll) * 100) : 0,
+    annualized_gmroi_pct: totInvAll > 0 ? round1(((totNetGp / totInvAll) * 100) * annualMultiplier) : 0,
     annual_multiplier: Number(annualMultiplier.toFixed(2)),
     period_weeks: round1(periodWeeks),
   };
@@ -848,13 +905,15 @@ export async function computeSalesPerformance(params = {}) {
   const trend = Array.from(trendAgg.values())
     .sort((a, b) => a.period.localeCompare(b.period))
     .map(t => {
-      const prof = t.rev - t.cost;
+      const prof = t.rev - t.cost - (t.loss_cst || 0) + (t.claimback || 0);
       return {
         period: t.period,
         label: t.label,
         qty: Math.round(t.qty),
         cost: Math.round(t.cost),
         rev: Math.round(t.rev),
+        loss_cst: Math.round(t.loss_cst || 0),
+        claimback_amt: Math.round(t.claimback || 0),
         profit: Math.round(prof),
         rev_m: round1(t.rev / 1e6),
         cost_m: round1(t.cost / 1e6),

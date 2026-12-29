@@ -43,6 +43,7 @@ const ERP_KEEP_HEADERS = [
   'Target Month', 'Store Code', 'Barcode', 'Product Name', 'Supplier Code',
   'Open Qty', 'Income Qty', 'Sales Qty', 'Sales Amt', 'COGS', 'Movement Qty',
   'Return Qty', 'Adj Qty', 'Close Qty', 'Close Cst', 'Loss Qty',
+  'Discard Cst', 'Theft Cst', 'Loss Cst', 'G.P.Amt(COGS/EXP/LOSS)',
   'Category Code', 'Layer1', 'Layer2', 'Layer3', 'Layer4',
 ];
 
@@ -72,6 +73,9 @@ export async function precompactErpCsv(file: File): Promise<{ file: File; rawLin
     const iSalesQ = idxByCol.get('Sales Qty') ?? -1;
     const iSalesA = idxByCol.get('Sales Amt') ?? -1;
     const iMove = idxByCol.get('Movement Qty') ?? -1;
+    const iLossC = idxByCol.get('Loss Cst') ?? -1;
+    const iDiscC = idxByCol.get('Discard Cst') ?? -1;
+    const iTheftC = idxByCol.get('Theft Cst') ?? -1;
     const colIndices = ERP_KEEP_HEADERS.map(h => idxByCol.get(h) ?? -1);
     const minCols = Math.max(iBarcode, iCloseQty) + 1;
 
@@ -90,7 +94,10 @@ export async function precompactErpCsv(file: File): Promise<{ file: File; rawLin
       const sa = iSalesA >= 0 ? fastNum(cols[iSalesA]) : 0;
       const cq = fastNum(cols[iCloseQty]);
       const mq = iMove >= 0 ? fastNum(cols[iMove]) : 0;
-      if (oq === 0 && iq === 0 && sq === 0 && sa === 0 && cq === 0 && mq === 0) continue;
+      const lc = iLossC >= 0 ? fastNum(cols[iLossC]) : 0;
+      const dc = iDiscC >= 0 ? fastNum(cols[iDiscC]) : 0;
+      const tc = iTheftC >= 0 ? fastNum(cols[iTheftC]) : 0;
+      if (oq === 0 && iq === 0 && sq === 0 && sa === 0 && cq === 0 && mq === 0 && lc === 0 && dc === 0 && tc === 0) continue;
 
       outLines.push(colIndices.map(ci => escapeCsvCell(ci >= 0 ? cols[ci] : '')).join(','));
     }
