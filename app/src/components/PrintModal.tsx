@@ -128,9 +128,29 @@ export default function PrintModal({ doc, onClose }: Props) {
           {doc.type === 'HANDOVER' && (
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-3 bg-[#F8F4EC] p-3.5 rounded-lg border border-[#E6DDD1]">
-                <div><strong>{t('Khách hàng:', 'Customer:')}</strong> {doc.data.customer_name}</div>
-                <div><strong>{t('Số điện thoại:', 'Phone:')}</strong> {doc.data.customer_phone}</div>
-                <div className="col-span-2"><strong>{t('Địa chỉ giao hàng:', 'Delivery Address:')}</strong> {doc.data.address}</div>
+                {Boolean(doc.data.is_different_recipient) ? (
+                  <>
+                    <div>
+                      <strong>{doc.data.recipient_type === 'GIFT' ? t('Người nhận quà:', 'Gift Recipient:') : t('Người nhận hàng:', 'Recipient:')}</strong>{' '}
+                      {doc.data.recipient_name || doc.data.customer_name}
+                    </div>
+                    <div><strong>{t('SĐT người nhận:', 'Recipient Phone:')}</strong> {doc.data.recipient_phone || doc.data.customer_phone}</div>
+                    <div className="col-span-2">
+                      <strong>{t('Địa chỉ giao hàng:', 'Delivery Address:')}</strong> {doc.data.recipient_address || doc.data.address}
+                    </div>
+                    <div className="col-span-2 text-[11px] text-[#6e5543]">
+                      <strong>{t('Người đặt mua (Buyer):', 'Purchased by (Buyer):')}</strong> {doc.data.customer_name}
+                      {doc.data.customer_phone ? ` • ${doc.data.customer_phone}` : ''}
+                      {Boolean(doc.data.hide_price_on_handover) ? ` • ${t('(Quà tặng — không hiển thị giá)', '(Gift — price hidden)')}` : ''}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div><strong>{t('Khách hàng:', 'Customer:')}</strong> {doc.data.customer_name}</div>
+                    <div><strong>{t('Số điện thoại:', 'Phone:')}</strong> {doc.data.customer_phone}</div>
+                    <div className="col-span-2"><strong>{t('Địa chỉ giao hàng:', 'Delivery Address:')}</strong> {doc.data.address}</div>
+                  </>
+                )}
                 <div>
                   <strong>{t('Mã hóa đơn (POS):', 'POS Invoice No.:')}</strong> {doc.data.invoice_no}
                   {doc.data.merged_invoices ? <span className="text-[11px] text-[#6e5543]"> (+ {doc.data.merged_invoices})</span> : null}
@@ -146,6 +166,15 @@ export default function PrintModal({ doc, onClose }: Props) {
                 </div>
                 <div><strong>{t('Đơn vị vận chuyển:', 'Carrier:')}</strong> {doc.data.carrier || 'benom'}</div>
               </div>
+
+              {Boolean(doc.data.is_different_recipient) && doc.data.gift_message && (
+                <div className="p-3 rounded-lg border border-dashed border-[#A67C52] bg-[#FFFBF5] text-xs">
+                  <div className="font-bold text-[#7A3E00] text-[11px] uppercase tracking-wide mb-1">
+                    {t('Lời thiệp tặng / Gift Card Message', 'Gift Card Message')}
+                  </div>
+                  <div className="italic text-[#3B281A] whitespace-pre-line">“{doc.data.gift_message}”</div>
+                </div>
+              )}
 
               <table className="w-full border-collapse border border-[#cbb7a2] text-xs">
                 <thead>

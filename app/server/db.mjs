@@ -1427,7 +1427,7 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_mcare_member ON member_care_logs(member_id, benefit_year)`,
 ];
 
-const SCHEMA_VERSION = '2026-12-29-v39';
+const SCHEMA_VERSION = '2026-12-29-v40';
 
 // Shared Unicode-safe predicate for upholstered sofa line (Sofa + Ghế Bành) — max 2 stacking layers
 export function isSofaProduct(name) {
@@ -1464,6 +1464,13 @@ export async function initDb() {
     `ALTER TABLE product_guides ADD COLUMN images_json TEXT DEFAULT '[]'`,
     `ALTER TABLE orders ADD COLUMN merged_into_order_id INTEGER DEFAULT NULL`,
     `ALTER TABLE orders ADD COLUMN merged_invoices TEXT DEFAULT ''`,
+    `ALTER TABLE orders ADD COLUMN is_different_recipient INTEGER DEFAULT 0`,
+    `ALTER TABLE orders ADD COLUMN recipient_name TEXT DEFAULT ''`,
+    `ALTER TABLE orders ADD COLUMN recipient_phone TEXT DEFAULT ''`,
+    `ALTER TABLE orders ADD COLUMN recipient_address TEXT DEFAULT ''`,
+    `ALTER TABLE orders ADD COLUMN recipient_type TEXT DEFAULT ''`,
+    `ALTER TABLE orders ADD COLUMN gift_message TEXT DEFAULT ''`,
+    `ALTER TABLE orders ADD COLUMN hide_price_on_handover INTEGER DEFAULT 0`,
     `ALTER TABLE order_items ADD COLUMN orig_order_id INTEGER DEFAULT NULL`,
     `ALTER TABLE order_items ADD COLUMN orig_invoice TEXT DEFAULT ''`,
     `ALTER TABLE pos_slips ADD COLUMN items_json TEXT DEFAULT ''`,

@@ -222,8 +222,97 @@ export function EditOrderModal({
               <input value={editingOrder.region || 'HCM'} onChange={e => setEditingOrder({ ...editingOrder, region: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
             </div>
             <div className="sm:col-span-3">
-              <label className="font-semibold text-[#6e5543]">{t('Địa chỉ giao hàng', 'Delivery Address')}</label>
+              <label className="font-semibold text-[#6e5543]">{t('Địa chỉ khách hàng / Giao hàng mặc định', 'Customer / Default Delivery Address')}</label>
               <input value={editingOrder.address || ''} onChange={e => setEditingOrder({ ...editingOrder, address: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
+            </div>
+
+            {/* Different Recipient / Gift Block */}
+            <div className="sm:col-span-3 rounded-xl border border-rose-200 bg-rose-50/40 p-3 space-y-2.5">
+              <label className="flex items-center gap-2 cursor-pointer font-bold text-[#3B281A]">
+                <input
+                  type="checkbox"
+                  checked={Boolean(editingOrder.is_different_recipient)}
+                  onChange={e => setEditingOrder({
+                    ...editingOrder,
+                    is_different_recipient: e.target.checked ? 1 : 0,
+                    recipient_type: e.target.checked ? (editingOrder.recipient_type || 'PROXY') : '',
+                  })}
+                  className="accent-rose-700"
+                />
+                <span>{t('Giao cho người nhận khác / Gửi quà tặng', 'Deliver to different recipient / Gift order')}</span>
+              </label>
+              {Boolean(editingOrder.is_different_recipient) && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+                  <div>
+                    <label className="font-semibold text-[#6e5543]">{t('Hình thức nhận', 'Recipient Type')}</label>
+                    <select
+                      value={editingOrder.recipient_type || 'PROXY'}
+                      onChange={e => {
+                        const val = e.target.value;
+                        setEditingOrder({
+                          ...editingOrder,
+                          recipient_type: val,
+                          hide_price_on_handover: val === 'GIFT' ? 1 : editingOrder.hide_price_on_handover,
+                        });
+                      }}
+                      className="w-full mt-1 px-2.5 py-2 border border-rose-300 rounded-lg bg-white font-semibold"
+                    >
+                      <option value="PROXY">{t('Nhận hộ (Proxy)', 'Proxy / Authorized Recipient')}</option>
+                      <option value="GIFT">{t('Quà tặng (Gift)', 'Gift Order')}</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="font-semibold text-[#6e5543]">{t('Tên người nhận thực tế *', 'Recipient Name *')}</label>
+                    <input
+                      value={editingOrder.recipient_name || ''}
+                      onChange={e => setEditingOrder({ ...editingOrder, recipient_name: e.target.value })}
+                      placeholder={t('VD: Anh Minh / Chị Lan', 'e.g. Recipient name')}
+                      className="w-full mt-1 px-2.5 py-2 border border-rose-300 rounded-lg bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-[#6e5543]">{t('SĐT người nhận', 'Recipient Phone')}</label>
+                    <input
+                      value={editingOrder.recipient_phone || ''}
+                      onChange={e => setEditingOrder({ ...editingOrder, recipient_phone: e.target.value })}
+                      placeholder="09..."
+                      className="w-full mt-1 px-2.5 py-2 border border-rose-300 rounded-lg bg-white"
+                    />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="font-semibold text-[#6e5543]">{t('Địa chỉ giao cho người nhận (nếu khác địa chỉ người mua)', 'Alternate Recipient Address (if different from buyer)')}</label>
+                    <input
+                      value={editingOrder.recipient_address || ''}
+                      onChange={e => setEditingOrder({ ...editingOrder, recipient_address: e.target.value })}
+                      placeholder={t('Nhập địa chỉ giao quà / nhận hộ...', 'Enter recipient delivery address...')}
+                      className="w-full mt-1 px-2.5 py-2 border border-rose-300 rounded-lg bg-white"
+                    />
+                  </div>
+                  {(editingOrder.recipient_type || 'PROXY') === 'GIFT' && (
+                    <>
+                      <div className="sm:col-span-3">
+                        <label className="font-semibold text-rose-900">{t('Lời thiệp tặng (Gift Card Message)', 'Gift Card Message')}</label>
+                        <textarea
+                          rows={2}
+                          value={editingOrder.gift_message || ''}
+                          onChange={e => setEditingOrder({ ...editingOrder, gift_message: e.target.value })}
+                          placeholder={t('VD: Chúc mừng tân gia! Chúc gia đình luôn ấm áp và hạnh phúc...', 'e.g. Congratulations on your new home!...')}
+                          className="w-full mt-1 px-2.5 py-2 border border-rose-300 rounded-lg bg-white"
+                        />
+                      </div>
+                      <label className="sm:col-span-3 flex items-center gap-2 text-xs font-semibold text-rose-900 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(editingOrder.hide_price_on_handover)}
+                          onChange={e => setEditingOrder({ ...editingOrder, hide_price_on_handover: e.target.checked ? 1 : 0 })}
+                          className="accent-rose-700"
+                        />
+                        <span>{t('Ẩn thông tin giá / phí trên phiếu giao quà (BM-01 / BM-05)', 'Hide price / fee info on gift delivery slip (BM-01 / BM-05)')}</span>
+                      </label>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
             <div>
               <label className="font-semibold text-[#6e5543]">{t('Đơn vị 3PL', '3PL Carrier')}</label>
@@ -411,8 +500,97 @@ export function NewOrderModal({
               <NumberInput allowDecimal min={0} value={newOrder.distance_km} onChange={v => setNewOrder({ ...newOrder, distance_km: v })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
             </div>
             <div className="sm:col-span-3">
-              <label className="font-semibold text-[#6e5543]">{t('Địa chỉ giao hàng', 'Delivery Address')}</label>
+              <label className="font-semibold text-[#6e5543]">{t('Địa chỉ khách hàng / Giao hàng mặc định', 'Customer / Default Delivery Address')}</label>
               <input value={newOrder.address} onChange={e => setNewOrder({ ...newOrder, address: e.target.value })} className="w-full mt-1 px-2.5 py-2 border border-[#D6BCA5] rounded-lg" />
+            </div>
+
+            {/* Different Recipient / Gift Block */}
+            <div className="sm:col-span-3 rounded-xl border border-rose-200 bg-rose-50/40 p-3 space-y-2.5">
+              <label className="flex items-center gap-2 cursor-pointer font-bold text-[#3B281A]">
+                <input
+                  type="checkbox"
+                  checked={Boolean(newOrder.is_different_recipient)}
+                  onChange={e => setNewOrder({
+                    ...newOrder,
+                    is_different_recipient: e.target.checked ? 1 : 0,
+                    recipient_type: e.target.checked ? (newOrder.recipient_type || 'PROXY') : '',
+                  })}
+                  className="accent-rose-700"
+                />
+                <span>{t('Giao cho người nhận khác / Gửi quà tặng', 'Deliver to different recipient / Gift order')}</span>
+              </label>
+              {Boolean(newOrder.is_different_recipient) && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+                  <div>
+                    <label className="font-semibold text-[#6e5543]">{t('Hình thức nhận', 'Recipient Type')}</label>
+                    <select
+                      value={newOrder.recipient_type || 'PROXY'}
+                      onChange={e => {
+                        const val = e.target.value;
+                        setNewOrder({
+                          ...newOrder,
+                          recipient_type: val,
+                          hide_price_on_handover: val === 'GIFT' ? 1 : (newOrder.hide_price_on_handover || 0),
+                        });
+                      }}
+                      className="w-full mt-1 px-2.5 py-2 border border-rose-300 rounded-lg bg-white font-semibold"
+                    >
+                      <option value="PROXY">{t('Nhận hộ (Proxy)', 'Proxy / Authorized Recipient')}</option>
+                      <option value="GIFT">{t('Quà tặng (Gift)', 'Gift Order')}</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="font-semibold text-[#6e5543]">{t('Tên người nhận thực tế *', 'Recipient Name *')}</label>
+                    <input
+                      value={newOrder.recipient_name || ''}
+                      onChange={e => setNewOrder({ ...newOrder, recipient_name: e.target.value })}
+                      placeholder={t('VD: Anh Minh / Chị Lan', 'e.g. Recipient name')}
+                      className="w-full mt-1 px-2.5 py-2 border border-rose-300 rounded-lg bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-[#6e5543]">{t('SĐT người nhận', 'Recipient Phone')}</label>
+                    <input
+                      value={newOrder.recipient_phone || ''}
+                      onChange={e => setNewOrder({ ...newOrder, recipient_phone: e.target.value })}
+                      placeholder="09..."
+                      className="w-full mt-1 px-2.5 py-2 border border-rose-300 rounded-lg bg-white"
+                    />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="font-semibold text-[#6e5543]">{t('Địa chỉ giao cho người nhận (nếu khác địa chỉ người mua)', 'Alternate Recipient Address (if different from buyer)')}</label>
+                    <input
+                      value={newOrder.recipient_address || ''}
+                      onChange={e => setNewOrder({ ...newOrder, recipient_address: e.target.value })}
+                      placeholder={t('Nhập địa chỉ giao quà / nhận hộ...', 'Enter recipient delivery address...')}
+                      className="w-full mt-1 px-2.5 py-2 border border-rose-300 rounded-lg bg-white"
+                    />
+                  </div>
+                  {(newOrder.recipient_type || 'PROXY') === 'GIFT' && (
+                    <>
+                      <div className="sm:col-span-3">
+                        <label className="font-semibold text-rose-900">{t('Lời thiệp tặng (Gift Card Message)', 'Gift Card Message')}</label>
+                        <textarea
+                          rows={2}
+                          value={newOrder.gift_message || ''}
+                          onChange={e => setNewOrder({ ...newOrder, gift_message: e.target.value })}
+                          placeholder={t('VD: Chúc mừng tân gia! Chúc gia đình luôn ấm áp và hạnh phúc...', 'e.g. Congratulations on your new home!...')}
+                          className="w-full mt-1 px-2.5 py-2 border border-rose-300 rounded-lg bg-white"
+                        />
+                      </div>
+                      <label className="sm:col-span-3 flex items-center gap-2 text-xs font-semibold text-rose-900 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(newOrder.hide_price_on_handover)}
+                          onChange={e => setNewOrder({ ...newOrder, hide_price_on_handover: e.target.checked ? 1 : 0 })}
+                          className="accent-rose-700"
+                        />
+                        <span>{t('Ẩn thông tin giá / phí trên phiếu giao quà (BM-01 / BM-05)', 'Hide price / fee info on gift delivery slip (BM-01 / BM-05)')}</span>
+                      </label>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 

@@ -473,7 +473,7 @@ async function computeMembershipDataset() {
       dbAll('SELECT invoice_no, customer_segment, journey_outcome, w_who, w_why, customer_gender, customer_age_group FROM customer_insights'),
       dbAll('SELECT id, member_id, voucher_id, voucher_code, serial_code, status, issued_at, expires_at, redeemed_at, redeemed_slip_no, discount_applied_vnd FROM member_vouchers'),
       dbAll('SELECT id, member_id, benefit_type, benefit_year, service_date, ktv_name, status, notes FROM member_care_logs'),
-      dbAll(`SELECT id, invoice_no, merged_invoices, status, delivery_date, require_install, carrier FROM orders WHERE status != 'Cancelled'`),
+      dbAll(`SELECT id, invoice_no, merged_invoices, status, delivery_date, require_install, carrier, is_different_recipient, recipient_name, recipient_type, gift_message FROM orders WHERE status != 'Cancelled'`),
     ]);
 
     const receiptBySlip = new Map();
@@ -554,6 +554,10 @@ async function computeMembershipDataset() {
         order_id: ord?.id || null,
         order_status: ord?.status || '',
         delivery_date: ord?.delivery_date || '',
+        is_different_recipient: ord?.is_different_recipient ? 1 : 0,
+        recipient_name: ord?.recipient_name || '',
+        recipient_type: ord?.recipient_type || '',
+        gift_message: ord?.gift_message || '',
         has_jcch: Boolean(ci),
         jcch_segment: ci?.customer_segment || '',
         jcch_outcome: ci?.journey_outcome || '',
@@ -1185,7 +1189,7 @@ membershipRouter.delete('/api/membership/customers/:id/slips/:slipNo', requirePe
 membershipRouter.post('/api/membership/sync-orders', requirePerm('membership.customers', 'update'), wrap(async (req, res) => {
   await ensureMembershipSeeded();
   const [orders, existingMembers, existingSlips] = await Promise.all([
-    dbAll(`SELECT customer_name, customer_phone, address, district, invoice_no, merged_invoices, order_date FROM orders WHERE status != 'Cancelled'`),
+    dbAll(`SELECT customer_name, customer_phone, address, region, channel, invoice_no, merged_invoices, order_date FROM orders WHERE status != 'Cancelled'`),
     dbAll('SELECT id, phone FROM members'),
     dbAll('SELECT slip_no FROM member_slips'),
   ]);
@@ -1204,8 +1208,8 @@ membershipRouter.post('/api/membership/sync-orders', requirePerm('membership.cus
       const code = `BM-${String(nextSeq++).padStart(4, '0')}`;
       const ins = await dbRun(
         `INSERT OR IGNORE INTO members (member_code, phone, full_name, address, area, source_channel, registered_date, created_by)
-         VALUES (?, ?, ?, ?, ?, 'Store', ?, 'sync_orders')`,
-        [code, phone, String(o.customer_name || `KH ${phone}`).trim(), String(o.address || '').trim(), String(o.district || 'HCM').trim(), String(o.order_date || getVnIsoDate()).slice(0, 10)]
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'sync_orders')`,
+        [code, phone, String(o.customer_name || `KH ${phone}`).trim(), String(o.address || '').trim(), String(o.region || 'HCM').trim(), String(o.channel || 'Store').trim(), String(o.order_date || getVnIsoDate()).slice(0, 10)]
       );
       if (ins.lastInsertRowid) {
         memberId = Number(ins.lastInsertRowid);

@@ -891,11 +891,27 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                           </div>
                         )}
                       </td>
-                      <td className="py-2.5 px-3 max-w-[200px]">
-                        <div className="font-semibold text-[#3B281A] truncate">{o.customer_name}</div>
+                      <td className="py-2.5 px-3 max-w-[220px]">
+                        <div className="font-semibold text-[#3B281A] truncate flex items-center gap-1">
+                          <span className="truncate">{o.customer_name}</span>
+                          {Boolean(o.is_different_recipient) && (
+                            <span className={`shrink-0 px-1.5 py-0 rounded text-[9px] font-bold ${
+                              o.recipient_type === 'GIFT'
+                                ? 'bg-rose-100 text-rose-900 border border-rose-200'
+                                : 'bg-indigo-100 text-indigo-900 border border-indigo-200'
+                            }`}>
+                              {o.recipient_type === 'GIFT' ? t('Quà tặng', 'Gift') : t('Nhận hộ', 'Proxy')}
+                            </span>
+                          )}
+                        </div>
                         <div className="text-[11px] text-[#6e5543]">
                           {o.customer_phone} • {o.region} {o.is_stairs ? t('• Thang bộ (1.2x)', '• Stairs (1.2x)') : ''}
                         </div>
+                        {Boolean(o.is_different_recipient) && (o.recipient_name || o.recipient_phone) && (
+                          <div className="text-[10px] text-rose-800 font-medium truncate mt-0.5" title={o.recipient_address || o.gift_message || ''}>
+                            → {t('Nhận:', 'To:')} {o.recipient_name || '—'}{o.recipient_phone ? ` (${o.recipient_phone})` : ''}
+                          </div>
+                        )}
                       </td>
                       <td className="py-2.5 px-3 max-w-[270px]">
                         {o.items?.slice(0, 3).map((it: any, i: number) => {

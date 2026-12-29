@@ -147,8 +147,35 @@ export default function KtvFieldBoard({
                     </div>
 
                     <div>
-                      <div className="font-bold text-base text-[#3B281A]">{o.customer_name}</div>
-                      <div className="text-xs text-[#6e5543]">{o.address || t('Chưa cập nhật địa chỉ', 'No address yet')}</div>
+                      {Boolean(o.is_different_recipient) ? (
+                        <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-2.5 space-y-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-[10px] font-bold uppercase tracking-wide text-rose-800">
+                              {o.recipient_type === 'GIFT' ? t('Quà tặng — Người nhận thực tế', 'Gift — Actual Recipient') : t('Nhận hộ — Người nhận thực tế', 'Proxy — Actual Recipient')}
+                            </span>
+                          </div>
+                          <div className="font-bold text-base text-[#3B281A]">
+                            {o.recipient_name || o.customer_name}
+                            {o.recipient_phone && <span className="text-xs font-mono text-rose-900 ml-1.5">{o.recipient_phone}</span>}
+                          </div>
+                          <div className="text-xs text-[#6e5543]">
+                            {o.recipient_address || o.address || t('Chưa cập nhật địa chỉ', 'No address yet')}
+                          </div>
+                          <div className="text-[11px] text-[#6e5543] pt-0.5 border-t border-rose-200/70">
+                            {t('Người đặt mua:', 'Buyer:')} <strong>{o.customer_name}</strong>{o.customer_phone ? ` (${o.customer_phone})` : ''}
+                          </div>
+                          {o.gift_message && (
+                            <div className="text-[11px] text-rose-900 italic bg-white/80 rounded-lg px-2 py-1 border border-rose-200">
+                              {t('Lời thiệp tặng:', 'Gift card:')} “{o.gift_message}”
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <>
+                          <div className="font-bold text-base text-[#3B281A]">{o.customer_name}</div>
+                          <div className="text-xs text-[#6e5543]">{o.address || t('Chưa cập nhật địa chỉ', 'No address yet')}</div>
+                        </>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
@@ -170,22 +197,22 @@ export default function KtvFieldBoard({
                     </div>
                   </div>
 
-                  {/* Mobile 1-tap Action Bar */}
+                  {/* Mobile 1-tap Action Bar (prioritizes Recipient phone & address when delivering to someone else) */}
                   <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#EFE7DC]">
-                    {o.customer_phone ? (
+                    {(Boolean(o.is_different_recipient) && o.recipient_phone ? o.recipient_phone : o.customer_phone) ? (
                       <a
-                        href={`tel:${String(o.customer_phone).replace(/[^\d+]/g, '')}`}
+                        href={`tel:${String(Boolean(o.is_different_recipient) && o.recipient_phone ? o.recipient_phone : o.customer_phone).replace(/[^\d+]/g, '')}`}
                         className="py-2.5 rounded-xl bg-[#F8F4EC] border border-[#D6BCA5] text-[#3B281A] text-xs font-bold flex items-center justify-center gap-1 hover:bg-[#EFE7DC]"
                       >
-                        <Phone className="w-3.5 h-3.5 text-[#234E36]" /> {t('Gọi', 'Call')}
+                        <Phone className="w-3.5 h-3.5 text-[#234E36]" /> {Boolean(o.is_different_recipient) && o.recipient_phone ? t('Gọi người nhận', 'Call Recipient') : t('Gọi', 'Call')}
                       </a>
                     ) : (
-                      <span className="py-2.5 rounded-xl bg-gray-50 text-gray-400 text-xs text-center">{t('No SĐT', 'No Phone')}</span>
+                      <span className="py-2.5 rounded-xl bg-gray-50 text-gray-400 text-xs text-center">{t('Không có SĐT', 'No Phone')}</span>
                     )}
 
-                    {o.address ? (
+                    {(Boolean(o.is_different_recipient) && o.recipient_address ? o.recipient_address : o.address) ? (
                       <a
-                        href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(o.address)}`}
+                        href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(Boolean(o.is_different_recipient) && o.recipient_address ? o.recipient_address : o.address)}`}
                         target="_blank"
                         rel="noreferrer"
                         className="py-2.5 rounded-xl bg-blue-50 border border-blue-200 text-[#224B85] text-xs font-bold flex items-center justify-center gap-1 hover:bg-blue-100"

@@ -408,8 +408,20 @@ export default function MembershipCustomerModal({
                               )}
                             </td>
                             <td className="px-3 py-2 whitespace-nowrap">{o.channel}</td>
-                            <td className="px-3 py-2 max-w-[240px] truncate text-[#563C28]" title={o.items_summary}>
-                              {o.items_summary || (o.items_count ? `${o.items_count} SP` : '—')}
+                            <td className="px-3 py-2 max-w-[240px] text-[#563C28]" title={o.items_summary}>
+                              <div className="truncate">{o.items_summary || (o.items_count ? `${o.items_count} SP` : '—')}</div>
+                              {Boolean(o.is_different_recipient) && o.recipient_name && (
+                                <span
+                                  className={`inline-block mt-0.5 px-1.5 py-0 rounded text-[10px] font-semibold ${
+                                    o.recipient_type === 'GIFT'
+                                      ? 'bg-rose-50 text-rose-800 border border-rose-200'
+                                      : 'bg-indigo-50 text-indigo-800 border border-indigo-200'
+                                  }`}
+                                  title={o.gift_message || ''}
+                                >
+                                  {o.recipient_type === 'GIFT' ? t('Quà tặng:', 'Gift:') : t('Nhận hộ:', 'Proxy:')} {o.recipient_name}
+                                </span>
+                              )}
                             </td>
                             <td className="px-3 py-2 text-right font-mono font-semibold text-[#234E36]">{fmtVnd(o.net_sales_excl)}</td>
                             <td className="px-3 py-2 text-right font-mono text-[#563C28]">

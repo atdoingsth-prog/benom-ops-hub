@@ -638,13 +638,15 @@ dispatchRouter.post('/api/orders', requirePerm('orders', 'create'), wrap(async (
   const nextStatusCreate = b.status || 'New';
   const promisedDateCreate = String(b.promised_date || b.delivery_date || '').trim();
   const completedAtCreate = String(b.completed_at || (nextStatusCreate === 'Done' ? getVnIsoDate() : '')).trim();
+  const isDiffRec = b.is_different_recipient ? 1 : 0;
   const r = await dbRun(`
     INSERT INTO orders (
       invoice_no, order_date, delivery_date, promised_date, completed_at, customer_name, customer_phone, address, region,
       distance_km, carrier, tracking_no, source_warehouse, moving_no, pic_sales, channel,
       shipping_fee_3pl, customer_paid_fee, is_promo_free_ship, require_install, is_stairs,
-      ktv1_name, ktv1_code, ktv2_name, ktv2_code, ktvs_json, status, install_status, notes
-    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      ktv1_name, ktv1_code, ktv2_name, ktv2_code, ktvs_json, status, install_status, notes,
+      is_different_recipient, recipient_name, recipient_phone, recipient_address, recipient_type, gift_message, hide_price_on_handover
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
   `, [
     invoiceNo, b.order_date || getVnIsoDate(), b.delivery_date || '', promisedDateCreate, completedAtCreate,
     b.customer_name || '', String(b.customer_phone || '').trim(), b.address || '', b.region || 'HCM',
@@ -653,7 +655,14 @@ dispatchRouter.post('/api/orders', requirePerm('orders', 'create'), wrap(async (
     num(b.shipping_fee_3pl), num(b.customer_paid_fee), b.is_promo_free_ship ? 1 : 0,
     reqInstall, b.is_stairs ? 1 : 0,
     ktvNorm.ktv1_name, ktvNorm.ktv1_code, ktvNorm.ktv2_name, ktvNorm.ktv2_code, ktvNorm.json,
-    nextStatusCreate, reqInstall ? 'Chờ lắp đặt' : 'Không yêu cầu', b.notes || ''
+    nextStatusCreate, reqInstall ? 'Chờ lắp đặt' : 'Không yêu cầu', b.notes || '',
+    isDiffRec,
+    isDiffRec ? String(b.recipient_name || '').trim() : '',
+    isDiffRec ? String(b.recipient_phone || '').trim() : '',
+    isDiffRec ? String(b.recipient_address || '').trim() : '',
+    isDiffRec ? String(b.recipient_type || 'PROXY').trim() : '',
+    isDiffRec ? String(b.gift_message || '').trim() : '',
+    isDiffRec && b.hide_price_on_handover ? 1 : 0
   ]);
   const oid = r.lastInsertRowid;
 
@@ -756,13 +765,15 @@ dispatchRouter.put('/api/orders/:id', requirePerm('orders', 'update'), wrap(asyn
     ? String(b.completed_at || '').trim()
     : (nextStatus === 'Done' && !existing.completed_at ? getVnIsoDate() : (existing.completed_at || ''));
 
+  const nextIsDiffRec = b.is_different_recipient !== undefined ? (b.is_different_recipient ? 1 : 0) : (existing.is_different_recipient ? 1 : 0);
   await dbRun(`
     UPDATE orders SET
       invoice_no=?, customer_name=?, customer_phone=?, address=?, region=?, source_warehouse=?,
       status=?, carrier=?, tracking_no=?, distance_km=?, shipping_fee_3pl=?,
       customer_paid_fee=?, is_promo_free_ship=?, is_stairs=?, require_install=?,
       ktv1_name=?, ktv1_code=?, ktv2_name=?, ktv2_code=?, ktvs_json=?,
-      install_status=?, delivery_date=?, promised_date=?, completed_at=?, notes=?
+      install_status=?, delivery_date=?, promised_date=?, completed_at=?, notes=?,
+      is_different_recipient=?, recipient_name=?, recipient_phone=?, recipient_address=?, recipient_type=?, gift_message=?, hide_price_on_handover=?
     WHERE id=?
   `, [
     b.invoice_no !== undefined ? String(b.invoice_no).trim() : existing.invoice_no,
@@ -786,6 +797,13 @@ dispatchRouter.put('/api/orders/:id', requirePerm('orders', 'update'), wrap(asyn
     nextPromisedDate,
     nextCompletedAt,
     b.notes ?? existing.notes,
+    nextIsDiffRec,
+    nextIsDiffRec ? (b.recipient_name !== undefined ? String(b.recipient_name).trim() : (existing.recipient_name || '')) : '',
+    nextIsDiffRec ? (b.recipient_phone !== undefined ? String(b.recipient_phone).trim() : (existing.recipient_phone || '')) : '',
+    nextIsDiffRec ? (b.recipient_address !== undefined ? String(b.recipient_address).trim() : (existing.recipient_address || '')) : '',
+    nextIsDiffRec ? (b.recipient_type !== undefined ? String(b.recipient_type).trim() : (existing.recipient_type || 'PROXY')) : '',
+    nextIsDiffRec ? (b.gift_message !== undefined ? String(b.gift_message).trim() : (existing.gift_message || '')) : '',
+    nextIsDiffRec ? (b.hide_price_on_handover !== undefined ? (b.hide_price_on_handover ? 1 : 0) : (existing.hide_price_on_handover ? 1 : 0)) : 0,
     id
   ]);
 
@@ -1015,19 +1033,27 @@ dispatchRouter.get('/api/handovers', requirePerm('orders', 'view'), wrap(async (
     })();
     const [sumRows, ordRows] = await Promise.all([
       summaryPromise,
-      batchQueryByIds(`SELECT id, merged_invoices FROM orders WHERE id IN`, orderIds),
+      batchQueryByIds(`SELECT id, merged_invoices, is_different_recipient, recipient_name, recipient_phone, recipient_address, recipient_type, gift_message, hide_price_on_handover FROM orders WHERE id IN`, orderIds),
     ]);
     for (const r of sumRows) itemSummaryMap.set(r.order_id, r);
     linkedOrders = ordRows;
   }
 
-  const mergedMap = new Map(linkedOrders.map(o => [o.id, o.merged_invoices || '']));
+  const ordMetaMap = new Map(linkedOrders.map(o => [o.id, o]));
   res.json(list.map(h => {
     const sum = h.order_id ? itemSummaryMap.get(h.order_id) : null;
+    const om = h.order_id ? ordMetaMap.get(h.order_id) : null;
     return {
       ...h,
       ktvs: parseKtvs(h),
-      merged_invoices: h.order_id ? (mergedMap.get(h.order_id) || '') : '',
+      merged_invoices: om?.merged_invoices || '',
+      is_different_recipient: om?.is_different_recipient ? 1 : 0,
+      recipient_name: om?.recipient_name || '',
+      recipient_phone: om?.recipient_phone || '',
+      recipient_address: om?.recipient_address || '',
+      recipient_type: om?.recipient_type || '',
+      gift_message: om?.gift_message || '',
+      hide_price_on_handover: om?.hide_price_on_handover ? 1 : 0,
       items_count: Number(sum?.cnt || 0),
       items_summary: sum?.summary || '',
     };
@@ -1040,10 +1066,22 @@ dispatchRouter.get('/api/handovers/:id', requirePerm('orders', 'view'), wrap(asy
   const [items, linkedOrder] = h.order_id
     ? await Promise.all([
         dbAll('SELECT * FROM order_items WHERE order_id = ? ORDER BY id ASC', [h.order_id]),
-        dbGet('SELECT merged_invoices FROM orders WHERE id = ?', [h.order_id]),
+        dbGet('SELECT merged_invoices, is_different_recipient, recipient_name, recipient_phone, recipient_address, recipient_type, gift_message, hide_price_on_handover FROM orders WHERE id = ?', [h.order_id]),
       ])
     : [[], null];
-  res.json({ ...h, ktvs: parseKtvs(h), merged_invoices: linkedOrder?.merged_invoices || '', items });
+  res.json({
+    ...h,
+    ktvs: parseKtvs(h),
+    merged_invoices: linkedOrder?.merged_invoices || '',
+    is_different_recipient: linkedOrder?.is_different_recipient ? 1 : 0,
+    recipient_name: linkedOrder?.recipient_name || '',
+    recipient_phone: linkedOrder?.recipient_phone || '',
+    recipient_address: linkedOrder?.recipient_address || '',
+    recipient_type: linkedOrder?.recipient_type || '',
+    gift_message: linkedOrder?.gift_message || '',
+    hide_price_on_handover: linkedOrder?.hide_price_on_handover ? 1 : 0,
+    items,
+  });
 }));
 
 dispatchRouter.put('/api/handovers/:id', requirePerm('orders', 'update'), wrap(async (req, res) => {
