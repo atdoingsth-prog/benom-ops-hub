@@ -904,9 +904,13 @@ delivery3plRouter.post('/api/delivery-tracking/:slipNo/push-to-order', requireAn
       existing_handover_id: existingHandover?.id || null,
     });
   }
-  const dt = await dbGet(`SELECT * FROM delivery_tracking WHERE slip_no = ?`, [slipNo]);
-  const pos = await dbGet(`SELECT * FROM pos_slips WHERE slip_no = ?`, [slipNo]);
-  const src = dt || pos;
+  const [dt, pos, rcpt, linkedMember] = await Promise.all([
+    dbGet(`SELECT * FROM delivery_tracking WHERE slip_no = ?`, [slipNo]),
+    dbGet(`SELECT * FROM pos_slips WHERE slip_no = ?`, [slipNo]),
+    dbGet(`SELECT slip_no, sales_date, net_sales_incl FROM pos_receipts WHERE slip_no = ?`, [slipNo]),
+    dbGet(`SELECT m.full_name, m.phone, m.address, m.area FROM member_slips ms JOIN members m ON m.id = ms.member_id WHERE ms.slip_no = ? LIMIT 1`, [slipNo]).catch(() => null),
+  ]);
+  const src = dt || pos || (rcpt ? { sales_day: rcpt.sales_date, delivery_cust_pay: 0, install_cust_pay: 0, items_summary: '' } : null);
   if (!src) return res.status(404).json({ error: `Không tìm thấy hóa đơn POS ${slipNo}` });
 
   const custPayTotal = num(src.delivery_cust_pay) + num(src.install_cust_pay);
@@ -922,10 +926,10 @@ delivery3plRouter.post('/api/delivery-tracking/:slipNo/push-to-order', requireAn
     slipNo,
     src.sales_day || getVnIsoDate(),
     '',
-    req.body?.customer_name || `Khách POS ${slipNo}`,
-    req.body?.customer_phone || '',
-    req.body?.address || '',
-    dt?.area || 'HCM',
+    req.body?.customer_name || linkedMember?.full_name || `Khách POS ${slipNo}`,
+    req.body?.customer_phone || linkedMember?.phone || '',
+    req.body?.address || linkedMember?.address || '',
+    dt?.area || linkedMember?.area || 'HCM',
     0,
     dt?.carrier_3pl || 'Ahamove',
     '',

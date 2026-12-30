@@ -89,11 +89,29 @@ export default function AllTransactionsOrdersPanel({ user, onToast, onNavigate }
       .finally(() => setLoadingDetail(false));
   };
 
-  const jumpToOperations = (row: any) => {
+  const jumpToOperations = async (row: any) => {
+    let targetOrderId = row.order_id;
+    // Auto-create order in Operations if this Delivery Order has not been pushed yet
+    if (!targetOrderId && row.slip_no) {
+      try {
+        const res = await apiSend(`/api/delivery-tracking/${encodeURIComponent(row.slip_no)}/push-to-order`, 'POST', {
+          customer_name: selectedRow?.slip_no === row.slip_no ? (custDraft.full_name.trim() || undefined) : undefined,
+          customer_phone: selectedRow?.slip_no === row.slip_no ? (custDraft.phone.trim() || undefined) : undefined,
+          address: selectedRow?.slip_no === row.slip_no ? (custDraft.address.trim() || undefined) : undefined,
+        });
+        if (res?.order_id) {
+          targetOrderId = res.order_id;
+          setData((prev: any) => prev ? ({
+            ...prev,
+            rows: (prev.rows || []).map((r: any) => r.slip_no === row.slip_no ? { ...r, order_id: res.order_id } : r),
+          }) : prev);
+        }
+      } catch { /* fallback to open Operations directly */ }
+    }
     const params = new URLSearchParams();
     params.set('sub', 'orders');
     params.set('invoice', String(row.slip_no || ''));
-    if (row.order_id) params.set('orderId', String(row.order_id));
+    if (targetOrderId) params.set('orderId', String(targetOrderId));
     const url = `${window.location.origin}${window.location.pathname}#orders?${params.toString()}`;
     window.open(url, '_blank', 'noopener');
   };
