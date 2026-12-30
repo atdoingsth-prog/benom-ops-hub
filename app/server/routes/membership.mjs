@@ -663,6 +663,7 @@ async function computeMembershipDataset() {
         home_care_remaining: Math.max(0, tierInfo.home_care_quota - careUsedThisYear),
         tet_gift_sent: tetGiftThisYear,
         gift_count_year: giftCountThisYear,
+        slip_nos: mSlips.map(s => s.slip_no).join(' '),
       };
     });
 
@@ -976,7 +977,8 @@ membershipRouter.get('/api/membership/customers', requirePerm('membership.custom
       String(m.phone || '').toLowerCase().includes(q) ||
       String(m.member_code || '').toLowerCase().includes(q) ||
       String(m.address || '').toLowerCase().includes(q) ||
-      String(m.tags || '').toLowerCase().includes(q)
+      String(m.tags || '').toLowerCase().includes(q) ||
+      String(m.slip_nos || '').toLowerCase().includes(q)
     );
   }
 
@@ -1465,9 +1467,14 @@ membershipRouter.post('/api/membership/assign-slip-customer', wrap(async (req, r
     [member.id, slipNo, salesDate, channel, fallbackAmt]
   );
 
-  // Also sync customer info to Operations order if one exists for this slip
+  // Also sync customer info to Operations order (update if exists; auto-create if Delivery Order!)
   let syncedOrder = false;
-  const ord = await dbGet(`SELECT id, customer_name, customer_phone, address FROM orders WHERE invoice_no = ? ORDER BY id DESC LIMIT 1`, [slipNo]);
+  let createdOrder = false;
+  const ord = await dbGet(`SELECT id, customer_name, customer_phone, address FROM orders WHERE invoice_no = ? AND status NOT IN ('Cancelled','Merged') ORDER BY id DESC LIMIT 1`, [slipNo]);
+  const dt = await dbGet(`SELECT * FROM delivery_tracking WHERE slip_no = ?`, [slipNo]);
+  const posSlip = await dbGet(`SELECT * FROM pos_slips WHERE slip_no = ?`, [slipNo]);
+  const isDeliveryReq = Boolean(req.body?.is_delivery) || Boolean(dt);
+
   if (ord) {
     await dbRun(
       `UPDATE orders SET
@@ -1476,9 +1483,60 @@ membershipRouter.post('/api/membership/assign-slip-customer', wrap(async (req, r
         address = CASE WHEN ? != '' THEN ? ELSE address END,
         updated_at = datetime('now', '+7 hours')
        WHERE id = ?`,
-      [fullName || member.full_name, phone || member.phone, address, address, ord.id]
+      [fullName || member.full_name, phone || member.phone, address || member.address || '', address || member.address || '', ord.id]
     );
     syncedOrder = true;
+  } else if (isDeliveryReq && !isReturn) {
+    const src = dt || posSlip || {};
+    const custPayTotal = num(src.delivery_cust_pay) + num(src.install_cust_pay);
+    const reqInstall = num(src.install_cust_pay) > 0 ? 1 : 0;
+    const isFree = num(src.delivery_cust_pay) === 0 ? 1 : 0;
+    const insOrd = await dbRun(`
+      INSERT INTO orders (
+        invoice_no, order_date, delivery_date, customer_name, customer_phone, address, region,
+        distance_km, carrier, tracking_no, source_warehouse, shipping_fee_3pl, customer_paid_fee,
+        is_promo_free_ship, require_install, is_stairs, ktvs_json, status, install_status, notes
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    `, [
+      slipNo,
+      src.sales_day || salesDate || getVnIsoDate(),
+      '',
+      fullName || member.full_name,
+      phone || member.phone,
+      address || member.address || '',
+      dt?.area || area || member.area || 'HCM',
+      0,
+      dt?.carrier_3pl || 'Ahamove',
+      '',
+      '9005',
+      num(dt?.fee_3pl),
+      custPayTotal,
+      isFree,
+      reqInstall,
+      0,
+      '[]',
+      'New',
+      reqInstall ? 'Chờ lắp đặt' : '',
+      [dt?.note, src.items_summary ? `POS: ${src.items_summary}` : ''].filter(Boolean).join(' | '),
+    ]);
+    const newOid = Number(insOrd.lastInsertRowid);
+    if (newOid > 0 && posSlip?.items_json) {
+      try {
+        const parsedItems = JSON.parse(posSlip.items_json);
+        if (Array.isArray(parsedItems)) {
+          for (const it of parsedItems) {
+            const qty = Math.abs(num(it.qty));
+            if (qty <= 0) continue;
+            await dbRun(
+              `INSERT INTO order_items (order_id, barcode, product_name, qty, source_warehouse) VALUES (?,?,?,?,?)`,
+              [newOid, String(it.barcode || '').trim(), String(it.name || it.product_name || '').trim(), qty, '3001']
+            );
+          }
+        }
+      } catch { /* non-blocking */ }
+    }
+    syncedOrder = true;
+    createdOrder = true;
   }
 
   const syncRes = await syncMemberTierAndVouchers(
@@ -1511,6 +1569,7 @@ membershipRouter.post('/api/membership/assign-slip-customer', wrap(async (req, r
     vouchers_issued: syncRes.issued,
     vouchers_revoked: syncRes.revoked,
     synced_order: syncedOrder,
+    created_order: createdOrder,
   });
 }));
 

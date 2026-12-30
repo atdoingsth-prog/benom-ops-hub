@@ -197,7 +197,7 @@ export default function MembershipView({ user, onToast, onNavigate, navIntent, o
       if (nearOnly && !m.near_upgrade) return false;
       if (jcchOnly && !m.is_jcch) return false;
       if (q) {
-        const hay = `${m.full_name} ${m.phone} ${m.member_code} ${m.address} ${m.area} ${m.tags} ${m.jcch_company || ''}`.toLowerCase();
+        const hay = `${m.full_name} ${m.phone} ${m.member_code} ${m.address} ${m.area} ${m.tags} ${m.jcch_company || ''} ${m.slip_nos || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -747,7 +747,7 @@ export default function MembershipView({ user, onToast, onNavigate, navIntent, o
                 <input
                   value={searchQ}
                   onChange={e => setSearchQ(e.target.value)}
-                  placeholder={t('Tìm tên, SĐT, mã BM-..., địa chỉ, tag...', 'Search name, phone, code, address, tag...')}
+                  placeholder={t('Tìm tên, SĐT, mã BM-..., mã hóa đơn (Slip No.), địa chỉ...', 'Search name, phone, code, Slip No., address...')}
                   className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-[#E6DDD1] bg-[#FAF7F2] text-xs"
                 />
               </div>

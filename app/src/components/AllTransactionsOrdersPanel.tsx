@@ -202,6 +202,7 @@ export default function AllTransactionsOrdersPanel({ user, onToast, onNavigate }
           address: custDraft.address.trim(),
           area: custDraft.area.trim() || 'HCM',
           channel: modalDraft.channel === 'Online' ? (modalDraft.online_platform || 'Website') : 'Store',
+          is_delivery: Boolean(modalDraft.is_delivery),
         });
         const vNote = res.vouchers_issued > 0
           ? ` (+${res.vouchers_issued} E-Voucher)`
@@ -210,8 +211,8 @@ export default function AllTransactionsOrdersPanel({ user, onToast, onNavigate }
             : '';
         onToast(
           t(
-            `Đã đồng bộ khách ${res.member_code} (${res.full_name}) • Hạng ${res.tier}${vNote}${res.synced_order ? ' • Đã cập nhật Operations' : ''}`,
-            `Synced member ${res.member_code} (${res.full_name}) • Tier ${res.tier}${vNote}${res.synced_order ? ' • Synced Ops' : ''}`
+            `Đã đồng bộ khách ${res.member_code} (${res.full_name}) • Hạng ${res.tier}${vNote}${res.created_order ? ' • Đã tạo đơn bên Operations' : res.synced_order ? ' • Đã cập nhật Operations' : ''}`,
+            `Synced member ${res.member_code} (${res.full_name}) • Tier ${res.tier}${vNote}${res.created_order ? ' • Created Ops order' : res.synced_order ? ' • Synced Ops' : ''}`
           )
         );
       }
