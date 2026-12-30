@@ -589,9 +589,13 @@ async function computeMembershipDataset() {
       const mSlips = (slipsByMember.get(m.id) || []).sort((a, b) => (b.sales_date || '').localeCompare(a.sales_date || ''));
       let spend12mIncl = 0;
       let spend12mExcl = 0;
+      let eligible12mIncl = 0;
+      let serviceFee12mIncl = 0;
       let points12m = 0;
       let spendLifetimeIncl = 0;
       let spendLifetimeExcl = 0;
+      let eligibleLifetimeIncl = 0;
+      let serviceFeeLifetimeIncl = 0;
       let pointsLifetime = 0;
       let ordersCount = 0;
       let orders12mCount = 0;
@@ -606,10 +610,14 @@ async function computeMembershipDataset() {
         }
         spendLifetimeIncl += s.net_sales_incl;
         spendLifetimeExcl += s.net_sales_excl;
+        eligibleLifetimeIncl += s.eligible_spend_incl;
+        serviceFeeLifetimeIncl += s.service_fee_incl;
         pointsLifetime += s.points;
         if (s.in_12m) {
           spend12mIncl += s.net_sales_incl;
           spend12mExcl += s.net_sales_excl;
+          eligible12mIncl += s.eligible_spend_incl;
+          serviceFee12mIncl += s.service_fee_incl;
           points12m += s.points;
         }
         if (s.sales_date) {
@@ -626,7 +634,8 @@ async function computeMembershipDataset() {
 
       const mCare = careByMember.get(m.id) || [];
       const careUsedThisYear = mCare.filter(c => c.benefit_type === 'HOME_CARE' && c.benefit_year === currentYear && c.status !== 'Cancelled').length;
-      const tetGiftThisYear = mCare.some(c => c.benefit_type === 'TET_GIFT' && c.benefit_year === currentYear && c.status !== 'Cancelled');
+      const tetGiftThisYear = mCare.some(c => (c.benefit_type === 'TET_GIFT' || c.benefit_type === 'GIFT') && c.benefit_year === currentYear && c.status !== 'Cancelled');
+      const giftCountThisYear = mCare.filter(c => (c.benefit_type === 'TET_GIFT' || c.benefit_type === 'GIFT') && c.benefit_year === currentYear && c.status !== 'Cancelled').length;
 
       return {
         ...m,
@@ -635,11 +644,16 @@ async function computeMembershipDataset() {
         orders_12m_count: orders12mCount,
         spend_12m_incl: Math.round(spend12mIncl),
         spend_12m_excl: Math.round(spend12mExcl),
+        eligible_12m_incl: Math.round(eligible12mIncl),
+        service_fee_12m_incl: Math.round(serviceFee12mIncl),
         points_12m: Math.max(0, points12m),
         spend_lifetime_incl: Math.round(spendLifetimeIncl),
         spend_lifetime_excl: Math.round(spendLifetimeExcl),
+        eligible_lifetime_incl: Math.round(eligibleLifetimeIncl),
+        service_fee_lifetime_incl: Math.round(serviceFeeLifetimeIncl),
         points_lifetime: Math.max(0, pointsLifetime),
         aov_excl: ordersCount > 0 ? Math.round(spendLifetimeExcl / ordersCount) : 0,
+        aov_incl: ordersCount > 0 ? Math.round(spendLifetimeIncl / ordersCount) : 0,
         first_order_date: firstOrderDate || m.registered_date || '',
         last_order_date: lastOrderDate || '',
         jcch_count: jcchCount,
@@ -648,6 +662,7 @@ async function computeMembershipDataset() {
         home_care_used: careUsedThisYear,
         home_care_remaining: Math.max(0, tierInfo.home_care_quota - careUsedThisYear),
         tet_gift_sent: tetGiftThisYear,
+        gift_count_year: giftCountThisYear,
       };
     });
 
@@ -974,12 +989,170 @@ membershipRouter.get('/api/membership/customers', requirePerm('membership.custom
   });
 }));
 
-// ─── 3. CUSTOMER DETAIL (PROFILE + ORDERS + VOUCHERS + JCCH + CARE LOGS) ───
+const TIER_RANK = { Excluded: -1, Bronze: 0, Silver: 1, Gold: 2, Diamond: 3 };
+const TIER_WELCOME_MAP = {
+  Bronze: { code: 'BN-WELCOME-20K', qty: 1 },
+  Silver: { code: 'BN-SILVER-50K', qty: 1 },
+  Gold: { code: 'BN-GOLD-100K', qty: 1 },
+  Diamond: { code: 'BN-DIAMOND-250K', qty: 2 },
+};
+const TIER_BDAY_MAP = {
+  Silver: 'BN-BDAY-SILVER',
+  Gold: 'BN-BDAY-GOLD',
+  Diamond: 'BN-BDAY-DIAMOND',
+};
+
+function computeBirthdayExpiry(birthday, year) {
+  const m = String(birthday || '').match(/(\d{4})-(\d{2})-(\d{2})|(\d{2})\/(\d{2})/);
+  let month = 0;
+  if (m) {
+    month = m[2] ? Number(m[2]) : Number(m[5]);
+  }
+  if (month >= 1 && month <= 12) {
+    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    return `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+  }
+  return `${year}-12-31`;
+}
+
+// Auto-sync a member's tier, auto-issue eligible E-Vouchers (Tier + Birthday) per 2027 Policy,
+// and auto-revoke unused higher-tier E-Vouchers when points/tier drop (e.g. Return slips).
+export async function syncMemberTierAndVouchers(memberId, reasonNote = '') {
+  await ensureMembershipSeeded();
+  const id = Number(memberId);
+  if (!id) return { tier: 'Bronze', points_12m: 0, issued: 0, revoked: 0 };
+
+  const member = await dbGet('SELECT * FROM members WHERE id = ?', [id]);
+  if (!member) return { tier: 'Bronze', points_12m: 0, issued: 0, revoked: 0 };
+
+  const [policy, memberSlips, posReceipts, deliveryRows, posSlipsRows, voucherDefs, existingMvs] = await Promise.all([
+    loadMembershipPolicy(),
+    dbAll('SELECT * FROM member_slips WHERE member_id = ?', [id]),
+    loadPosReceiptsLean(),
+    dbAll('SELECT slip_no, delivery_cust_pay, install_cust_pay FROM delivery_tracking'),
+    dbAll('SELECT slip_no, delivery_cust_pay, install_cust_pay FROM pos_slips'),
+    dbAll('SELECT * FROM vouchers'),
+    dbAll('SELECT * FROM member_vouchers WHERE member_id = ?', [id]),
+  ]);
+
+  const today = getVnIsoDate();
+  const currentYear = Number(today.slice(0, 4)) || 2026;
+  const rollingDays = Math.max(30, (Number(policy?.rolling_months) || 12) * 30 + 5);
+  const rolling12mFrom = addDaysIso(today, -rollingDays);
+  const vndPerPt = Math.max(1000, Number(policy?.vnd_per_point) || 10000);
+
+  const rcptBySlip = new Map(posReceipts.map(r => [r.slip_no, r]));
+  const dtBySlip = new Map(deliveryRows.map(r => [r.slip_no, r]));
+  const psBySlip = new Map(posSlipsRows.map(r => [r.slip_no, r]));
+
+  let points12m = 0;
+  for (const ms of memberSlips) {
+    const rcpt = rcptBySlip.get(ms.slip_no);
+    const dt = dtBySlip.get(ms.slip_no);
+    const ps = psBySlip.get(ms.slip_no);
+    const salesDate = rcpt?.sales_date || ms.sales_date || '';
+    if (!salesDate || salesDate < rolling12mFrom) continue;
+    const isB2b = rcpt && num(rcpt.receivable) > 0 && num(rcpt.cash) === 0 && num(rcpt.credit) === 0 && num(rcpt.bank) === 0;
+    if (ms.is_excluded || isB2b) continue;
+    const grossIncl = rcpt ? num(rcpt.net_sales_incl) : num(ms.amount_incl_fallback);
+    const svcFee = num(dt?.delivery_cust_pay ?? ps?.delivery_cust_pay) + num(dt?.install_cust_pay ?? ps?.install_cust_pay);
+    if (grossIncl > 0) {
+      points12m += Math.floor(Math.max(0, grossIncl - svcFee) / vndPerPt);
+    } else if (grossIncl < 0) {
+      points12m -= Math.floor(Math.max(0, Math.abs(grossIncl) - svcFee) / vndPerPt);
+    }
+  }
+  points12m = Math.max(0, points12m);
+
+  const tierInfo = classifyTier(points12m, Boolean(member.is_excluded), policy);
+  const newTier = tierInfo.tier;
+  const newRank = TIER_RANK[newTier] ?? 0;
+  const vByCode = new Map(voucherDefs.map(v => [v.code, v]));
+  const vById = new Map(voucherDefs.map(v => [v.id, v]));
+  const existingSerials = new Set(existingMvs.map(mv => mv.serial_code));
+
+  let issued = 0;
+  let revoked = 0;
+
+  // 1) Auto-revoke unused higher-tier vouchers when downgraded (e.g. Return) or Excluded
+  for (const mv of existingMvs) {
+    if (mv.status !== 'Available') continue;
+    if (!String(mv.issued_by || '').startsWith('AUTO_')) continue;
+    const def = vById.get(mv.voucher_id);
+    const vTier = def?.target_tier || '';
+    const vRank = TIER_RANK[vTier];
+    if (vRank === undefined) continue;
+    const shouldRevoke = newTier === 'Excluded' || vRank > newRank || (def?.voucher_type === 'BIRTHDAY' && vTier !== newTier);
+    if (shouldRevoke) {
+      const note = reasonNote || `Thu hồi tự động do điều chỉnh hạng (${vTier} → ${newTier})`;
+      await dbRun(`UPDATE member_vouchers SET status = 'Revoked', notes = ? WHERE id = ?`, [note, mv.id]);
+      revoked += 1;
+    }
+  }
+
+  // 2) Auto-issue eligible Tier Welcome/Upgrade E-Voucher + Birthday E-Voucher (idempotent)
+  if (newTier !== 'Excluded') {
+    const tierCfg = TIER_WELCOME_MAP[newTier];
+    if (tierCfg) {
+      const def = vByCode.get(tierCfg.code);
+      if (def && def.active !== 0) {
+        const exp = def.valid_to || addDaysIso(today, def.validity_days || 60);
+        for (let i = 1; i <= tierCfg.qty; i++) {
+          const serial = `AUTO-${def.code}-${member.member_code}-${currentYear}-${i}`;
+          if (existingSerials.has(serial)) continue;
+          await dbRun(
+            `INSERT OR IGNORE INTO member_vouchers (member_id, voucher_id, voucher_code, serial_code, status, issued_at, expires_at, issued_by, notes)
+             VALUES (?, ?, ?, ?, 'Available', ?, ?, 'AUTO_TIER_2027', ?)`,
+            [id, def.id, def.code, serial, today, exp, `Tự động cấp theo hạng ${newTier} (Thể lệ 2027)`]
+          );
+          existingSerials.add(serial);
+          issued += 1;
+        }
+      }
+    }
+
+    const bdayCode = TIER_BDAY_MAP[newTier];
+    if (bdayCode) {
+      const bDef = vByCode.get(bdayCode);
+      if (bDef && bDef.active !== 0) {
+        const bSerial = `AUTO-${bDef.code}-${member.member_code}-${currentYear}`;
+        if (!existingSerials.has(bSerial)) {
+          const bExp = computeBirthdayExpiry(member.birthday, currentYear);
+          const bNote = member.birthday
+            ? `Ưu đãi tháng sinh nhật (${member.birthday}) — hạng ${newTier}`
+            : `Ưu đãi tháng sinh nhật — hạng ${newTier} (cập nhật ngày sinh để chốt hạn tháng)`;
+          await dbRun(
+            `INSERT OR IGNORE INTO member_vouchers (member_id, voucher_id, voucher_code, serial_code, status, issued_at, expires_at, issued_by, notes)
+             VALUES (?, ?, ?, ?, 'Available', ?, ?, 'AUTO_BDAY_2027', ?)`,
+            [id, bDef.id, bDef.code, bSerial, today, bExp, bNote]
+          );
+          existingSerials.add(bSerial);
+          issued += 1;
+        }
+      }
+    }
+  }
+
+  return { tier: newTier, points_12m: points12m, issued, revoked };
+}
+
+// ─── 3. CUSTOMER DETAIL (PROFILE + ORDERS + VOUCHERS + JCCH + CARE LOGS + WARRANTY) ───
 membershipRouter.get('/api/membership/customers/:id', requirePerm('membership.customers', 'view'), wrap(async (req, res) => {
   const id = Number(req.params.id);
-  const ds = await computeMembershipDataset();
-  const profile = ds.profiles.find(p => p.id === id);
+  let ds = await computeMembershipDataset();
+  let profile = ds.profiles.find(p => p.id === id);
   if (!profile) return res.status(404).json({ error: 'Không tìm thấy khách hàng.' });
+
+  // Lazy auto-sync entitled E-Vouchers (Tier + Birthday) if member has none auto-issued yet
+  const curVouchers = ds.vouchersByMember.get(id) || [];
+  if (!profile.is_excluded && !curVouchers.some(v => String(v.issued_by || '').startsWith('AUTO_'))) {
+    const syncRes = await syncMemberTierAndVouchers(id);
+    if (syncRes.issued > 0 || syncRes.revoked > 0) {
+      clearServerCache({ keepRawAnalytics: true });
+      ds = await computeMembershipDataset();
+      profile = ds.profiles.find(p => p.id === id) || profile;
+    }
+  }
 
   const slips = ds.slipsByMember.get(id) || [];
   const slipNos = slips.map(s => s.slip_no);
@@ -987,17 +1160,33 @@ membershipRouter.get('/api/membership/customers/:id', requirePerm('membership.cu
   const careLogs = ds.careByMember.get(id) || [];
 
   let jcchRecords = [];
-  let warrantyRecords = [];
   if (slipNos.length > 0) {
     const ph = slipNos.map(() => '?').join(',');
-    [jcchRecords, warrantyRecords] = await Promise.all([
-      dbAll(`SELECT * FROM customer_insights WHERE invoice_no IN (${ph}) ORDER BY id DESC`, slipNos),
-      dbAll(`SELECT id, ticket_no, invoice_no, product_name, issue_desc, service_level, status, created_at FROM warranty_tickets WHERE invoice_no IN (${ph}) ORDER BY id DESC`, slipNos),
-    ]);
+    jcchRecords = await dbAll(`SELECT * FROM customer_insights WHERE invoice_no IN (${ph}) ORDER BY id DESC`, slipNos);
   }
 
-  // Also enrich voucher metadata
-  const voucherDefs = await dbAll('SELECT id, code, name, name_en, voucher_type, discount_type, discount_value, max_discount_vnd, min_order_vnd, stackable_with_tier, stackable_with_voucher, exclude_discount_30pct FROM vouchers');
+  // Link Warranty & QC tickets by EITHER invoice_no OR customer_phone
+  const cleanPhone = normalizePhone(profile.phone);
+  const wConds = [];
+  const wArgs = [];
+  if (slipNos.length > 0) {
+    wConds.push(`invoice_no IN (${slipNos.map(() => '?').join(',')})`);
+    wArgs.push(...slipNos);
+  }
+  if (cleanPhone && cleanPhone.length >= 8) {
+    wConds.push(`REPLACE(REPLACE(REPLACE(COALESCE(customer_phone,''),' ',''),'-',''),'.','') LIKE ?`);
+    wArgs.push(`%${cleanPhone.slice(-9)}%`);
+  }
+  const warrantyRecords = wConds.length > 0
+    ? await dbAll(
+        `SELECT id, ticket_no, invoice_no, customer_name, customer_phone, product_name, issue_desc, service_level, status, sla_resolve_at, created_at
+         FROM warranty_tickets WHERE ${wConds.join(' OR ')} ORDER BY id DESC`,
+        wArgs
+      )
+    : [];
+
+  // Enrich full voucher metadata (validity, conditions, stackability, description)
+  const voucherDefs = await dbAll('SELECT id, code, name, name_en, voucher_type, discount_type, discount_value, max_discount_vnd, min_order_vnd, stackable_with_tier, stackable_with_voucher, exclude_discount_30pct, max_total_discount_pct, description FROM vouchers');
   const vDefMap = new Map(voucherDefs.map(v => [v.id, v]));
   const enrichedVouchers = vouchers.map(mv => {
     const def = vDefMap.get(mv.voucher_id);
@@ -1013,6 +1202,8 @@ membershipRouter.get('/api/membership/customers/:id', requirePerm('membership.cu
       stackable_with_tier: def?.stackable_with_tier ?? 1,
       stackable_with_voucher: def?.stackable_with_voucher ?? 0,
       exclude_discount_30pct: def?.exclude_discount_30pct ?? 1,
+      max_total_discount_pct: def?.max_total_discount_pct ?? 20,
+      description: def?.description || '',
     };
   });
 
@@ -1067,17 +1258,21 @@ membershipRouter.post('/api/membership/customers', requirePerm('membership.custo
     ]
   );
 
+  const newMemberId = Number(ins.lastInsertRowid);
   const initSlip = String(req.body?.initial_slip_no || '').trim();
   if (initSlip) {
     await dbRun(
       `INSERT OR IGNORE INTO member_slips (member_id, slip_no, sales_date, channel, source) VALUES (?, ?, ?, ?, 'manual')`,
-      [Number(ins.lastInsertRowid), initSlip, regDate, String(req.body?.source_channel || 'Store').trim()]
+      [newMemberId, initSlip, regDate, String(req.body?.source_channel || 'Store').trim()]
     );
   }
 
+  // Auto-assign eligible E-Vouchers per 2027 Policy on creation
+  const syncRes = await syncMemberTierAndVouchers(newMemberId);
+
   clearServerCache({ keepRawAnalytics: true });
-  await logAudit(req, 'CREATE_MEMBER', 'MEMBERSHIP', memberCode, `Tạo thành viên ${memberCode} — ${fullName} (${phone})`);
-  res.status(201).json({ ok: true, id: Number(ins.lastInsertRowid), member_code: memberCode });
+  await logAudit(req, 'CREATE_MEMBER', 'MEMBERSHIP', memberCode, `Tạo thành viên ${memberCode} — ${fullName} (${phone}) • Hạng ${syncRes.tier}, cấp tự động ${syncRes.issued} voucher`);
+  res.status(201).json({ ok: true, id: newMemberId, member_code: memberCode, tier: syncRes.tier, vouchers_issued: syncRes.issued });
 }));
 
 membershipRouter.put('/api/membership/customers/:id', requirePerm('membership.customers', 'update'), wrap(async (req, res) => {
@@ -1123,9 +1318,10 @@ membershipRouter.put('/api/membership/customers/:id', requirePerm('membership.cu
     ]
   );
 
+  const syncRes = await syncMemberTierAndVouchers(id);
   clearServerCache({ keepRawAnalytics: true });
   await logAudit(req, 'UPDATE_MEMBER', 'MEMBERSHIP', cur.member_code, `Cập nhật hồ sơ ${cur.member_code} — ${fullName}`);
-  res.json({ ok: true });
+  res.json({ ok: true, tier: syncRes.tier, vouchers_issued: syncRes.issued, vouchers_revoked: syncRes.revoked });
 }));
 
 membershipRouter.delete('/api/membership/customers/:id', requirePerm('membership.customers', 'delete'), wrap(async (req, res) => {
@@ -1154,9 +1350,10 @@ membershipRouter.post('/api/membership/customers/:id/link-slip', requirePerm('me
     return res.status(409).json({ error: `Hóa đơn ${slipNo} đã được gắn cho ${existing.member_code} (${existing.full_name}).` });
   }
 
-  const rcpt = await dbGet('SELECT sales_date, net_sales_incl FROM pos_receipts WHERE slip_no = ?', [slipNo]);
+  const rcpt = await dbGet('SELECT sales_date, div_type, net_sales_incl FROM pos_receipts WHERE slip_no = ?', [slipNo]);
   const salesDate = rcpt?.sales_date || String(req.body?.sales_date || '').trim() || getVnIsoDate();
   const fallbackAmt = rcpt ? Math.round(num(rcpt.net_sales_incl)) : Math.round(num(req.body?.amount_incl));
+  const isReturn = rcpt?.div_type === 'Return' || fallbackAmt < 0;
 
   await dbRun(
     `INSERT OR REPLACE INTO member_slips (member_id, slip_no, sales_date, channel, amount_incl_fallback, is_excluded, source, notes)
@@ -1172,18 +1369,159 @@ membershipRouter.post('/api/membership/customers/:id/link-slip', requirePerm('me
     ]
   );
 
+  const syncRes = await syncMemberTierAndVouchers(
+    id,
+    isReturn ? `Thu hồi tự động do đơn trả hàng (Return) ${slipNo}` : ''
+  );
+
   clearServerCache({ keepRawAnalytics: true });
-  await logAudit(req, 'LINK_MEMBER_SLIP', 'MEMBERSHIP', member.member_code, `Gắn hóa đơn ${slipNo} vào ${member.member_code}`);
-  res.json({ ok: true, slip_no: slipNo, matched_pos: Boolean(rcpt) });
+  await logAudit(
+    req,
+    'LINK_MEMBER_SLIP',
+    'MEMBERSHIP',
+    member.member_code,
+    `Gắn hóa đơn ${slipNo}${isReturn ? ' [RETURN]' : ''} vào ${member.member_code} • Hạng ${syncRes.tier} (+${syncRes.issued}/-${syncRes.revoked} voucher)`
+  );
+  res.json({
+    ok: true,
+    slip_no: slipNo,
+    matched_pos: Boolean(rcpt),
+    is_return: isReturn,
+    tier: syncRes.tier,
+    points_12m: syncRes.points_12m,
+    vouchers_issued: syncRes.issued,
+    vouchers_revoked: syncRes.revoked,
+  });
+}));
+
+// Quick-assign customer to any POS Transaction slip (syncs Membership + Auto-Voucher + Operations order)
+membershipRouter.post('/api/membership/assign-slip-customer', wrap(async (req, res) => {
+  await ensureMembershipSeeded();
+  const slipNo = String(req.body?.slip_no || '').trim();
+  if (!slipNo) return res.status(400).json({ error: 'Thiếu mã hóa đơn (Slip No.).' });
+
+  const phone = normalizePhone(req.body?.phone);
+  const fullName = String(req.body?.full_name || '').trim();
+  const address = String(req.body?.address || '').trim();
+  const area = String(req.body?.area || 'HCM').trim();
+  const channel = String(req.body?.channel || 'Store').trim();
+  let memberId = Number(req.body?.member_id) || 0;
+
+  let member = memberId ? await dbGet('SELECT * FROM members WHERE id = ?', [memberId]) : null;
+  if (!member && phone && phone.length >= 8) {
+    member = await dbGet('SELECT * FROM members WHERE phone = ?', [phone]);
+  }
+
+  let createdNewMember = false;
+  if (!member) {
+    if (!fullName || !phone || phone.length < 8) {
+      return res.status(400).json({ error: 'Vui lòng nhập Họ tên và Số điện thoại hợp lệ (tối thiểu 8 chữ số).' });
+    }
+    const lastRow = await dbGet('SELECT MAX(id) as max_id FROM members');
+    const memberCode = `BM-${String((Number(lastRow?.max_id || 0) + 1)).padStart(4, '0')}`;
+    const regDate = getVnIsoDate();
+    const ins = await dbRun(
+      `INSERT INTO members (member_code, phone, full_name, email, birthday, address, area, source_channel, registered_date, is_jcch, jcch_company, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        memberCode,
+        phone,
+        fullName,
+        String(req.body?.email || '').trim(),
+        String(req.body?.birthday || '').trim(),
+        address,
+        area,
+        channel,
+        regDate,
+        req.body?.is_jcch ? 1 : 0,
+        String(req.body?.jcch_company || '').trim(),
+        req.user?.full_name || req.user?.email || 'sales',
+      ]
+    );
+    member = await dbGet('SELECT * FROM members WHERE id = ?', [Number(ins.lastInsertRowid)]);
+    createdNewMember = true;
+  } else if (fullName || address) {
+    // Gently fill blank fields on existing member if provided
+    await dbRun(
+      `UPDATE members SET
+        full_name = CASE WHEN COALESCE(full_name,'') = '' THEN ? ELSE full_name END,
+        address = CASE WHEN COALESCE(address,'') = '' AND ? != '' THEN ? ELSE address END,
+        updated_at = datetime('now', '+7 hours')
+       WHERE id = ?`,
+      [fullName || member.full_name, address, address, member.id]
+    );
+  }
+
+  const rcpt = await dbGet('SELECT sales_date, div_type, net_sales_incl FROM pos_receipts WHERE slip_no = ?', [slipNo]);
+  const salesDate = rcpt?.sales_date || getVnIsoDate();
+  const fallbackAmt = rcpt ? Math.round(num(rcpt.net_sales_incl)) : 0;
+  const isReturn = rcpt?.div_type === 'Return' || fallbackAmt < 0;
+
+  // Check if slip was previously linked to another member so we can re-sync the previous member too
+  const prevLink = await dbGet('SELECT member_id FROM member_slips WHERE slip_no = ?', [slipNo]);
+  await dbRun(
+    `INSERT OR REPLACE INTO member_slips (member_id, slip_no, sales_date, channel, amount_incl_fallback, is_excluded, source, notes)
+     VALUES (?, ?, ?, ?, ?, 0, 'tx_assign', '')`,
+    [member.id, slipNo, salesDate, channel, fallbackAmt]
+  );
+
+  // Also sync customer info to Operations order if one exists for this slip
+  let syncedOrder = false;
+  const ord = await dbGet(`SELECT id, customer_name, customer_phone, address FROM orders WHERE invoice_no = ? ORDER BY id DESC LIMIT 1`, [slipNo]);
+  if (ord) {
+    await dbRun(
+      `UPDATE orders SET
+        customer_name = ?,
+        customer_phone = ?,
+        address = CASE WHEN ? != '' THEN ? ELSE address END,
+        updated_at = datetime('now', '+7 hours')
+       WHERE id = ?`,
+      [fullName || member.full_name, phone || member.phone, address, address, ord.id]
+    );
+    syncedOrder = true;
+  }
+
+  const syncRes = await syncMemberTierAndVouchers(
+    member.id,
+    isReturn ? `Thu hồi tự động do đơn trả hàng (Return) ${slipNo}` : ''
+  );
+  if (prevLink && prevLink.member_id !== member.id) {
+    await syncMemberTierAndVouchers(prevLink.member_id, `Chuyển hóa đơn ${slipNo} sang khách khác`);
+  }
+
+  clearServerCache({ keepRawAnalytics: true });
+  await logAudit(
+    req,
+    'ASSIGN_SLIP_CUSTOMER',
+    'MEMBERSHIP',
+    member.member_code,
+    `Gắn khách ${member.member_code} (${member.full_name} - ${member.phone}) cho hóa đơn ${slipNo}${isReturn ? ' [RETURN]' : ''}${syncedOrder ? ' + đồng bộ Ops' : ''}`
+  );
+
+  res.json({
+    ok: true,
+    created_new_member: createdNewMember,
+    member_id: member.id,
+    member_code: member.member_code,
+    full_name: fullName || member.full_name,
+    phone: phone || member.phone,
+    is_return: isReturn,
+    tier: syncRes.tier,
+    points_12m: syncRes.points_12m,
+    vouchers_issued: syncRes.issued,
+    vouchers_revoked: syncRes.revoked,
+    synced_order: syncedOrder,
+  });
 }));
 
 membershipRouter.delete('/api/membership/customers/:id/slips/:slipNo', requirePerm('membership.customers', 'update'), wrap(async (req, res) => {
   const id = Number(req.params.id);
   const slipNo = String(req.params.slipNo || '').trim();
   await dbRun('DELETE FROM member_slips WHERE member_id = ? AND slip_no = ?', [id, slipNo]);
+  const syncRes = await syncMemberTierAndVouchers(id, `Thu hồi tự động do gỡ hóa đơn ${slipNo}`);
   clearServerCache({ keepRawAnalytics: true });
   await logAudit(req, 'UNLINK_MEMBER_SLIP', 'MEMBERSHIP', String(id), `Gỡ hóa đơn ${slipNo} khỏi khách hàng #${id}`);
-  res.json({ ok: true });
+  res.json({ ok: true, tier: syncRes.tier, vouchers_revoked: syncRes.revoked });
 }));
 
 membershipRouter.post('/api/membership/sync-orders', requirePerm('membership.customers', 'update'), wrap(async (req, res) => {
@@ -1200,6 +1538,7 @@ membershipRouter.post('/api/membership/sync-orders', requirePerm('membership.cus
 
   let addedMembers = 0;
   let addedSlips = 0;
+  const touchedMemberIds = new Set();
   for (const o of orders) {
     const phone = normalizePhone(o.customer_phone);
     if (!phone || phone.length < 8) continue;
@@ -1215,6 +1554,7 @@ membershipRouter.post('/api/membership/sync-orders', requirePerm('membership.cus
         memberId = Number(ins.lastInsertRowid);
         idByPhone.set(phone, memberId);
         addedMembers += 1;
+        touchedMemberIds.add(memberId);
       }
     }
     if (!memberId) continue;
@@ -1227,7 +1567,12 @@ membershipRouter.post('/api/membership/sync-orders', requirePerm('membership.cus
       );
       slipSet.add(sl);
       addedSlips += 1;
+      touchedMemberIds.add(memberId);
     }
+  }
+
+  for (const mid of touchedMemberIds) {
+    await syncMemberTierAndVouchers(mid);
   }
 
   clearServerCache({ keepRawAnalytics: true });
@@ -1235,10 +1580,11 @@ membershipRouter.post('/api/membership/sync-orders', requirePerm('membership.cus
   res.json({ ok: true, added_members: addedMembers, added_slips: addedSlips });
 }));
 
-// ─── 6. HOME FURNITURE CARE & TET GIFT LOGS ───
+// ─── 6. HOME FURNITURE CARE & GIFT LOGS ───
 membershipRouter.post('/api/membership/customers/:id/care-logs', requirePerm('membership.customers', 'update'), wrap(async (req, res) => {
   const id = Number(req.params.id);
-  const benefitType = req.body?.benefit_type === 'TET_GIFT' ? 'TET_GIFT' : 'HOME_CARE';
+  const rawType = String(req.body?.benefit_type || '').toUpperCase();
+  const benefitType = (rawType === 'TET_GIFT' || rawType === 'GIFT') ? 'GIFT' : 'HOME_CARE';
   const benefitYear = Number(req.body?.benefit_year) || Number(getVnIsoDate().slice(0, 4));
   const serviceDate = String(req.body?.service_date || '').trim() || getVnIsoDate();
   await dbRun(

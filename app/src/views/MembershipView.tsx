@@ -93,7 +93,7 @@ export default function MembershipView({ user, onToast, onNavigate, navIntent, o
   const [channelFilter, setChannelFilter] = useState('ALL');
   const [nearOnly, setNearOnly] = useState(false);
   const [jcchOnly, setJcchOnly] = useState(false);
-  const [sortCol, setSortCol] = useState<'points_12m' | 'spend_12m_excl' | 'spend_lifetime_excl' | 'orders_count' | 'last_order_date' | 'full_name'>('points_12m');
+  const [sortCol, setSortCol] = useState<'points_12m' | 'eligible_12m_incl' | 'eligible_lifetime_incl' | 'orders_count' | 'last_order_date' | 'full_name'>('points_12m');
   const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc');
   const [activeMemberId, setActiveMemberId] = useState<number | null>(null);
   const [showNewMember, setShowNewMember] = useState(false);
@@ -306,9 +306,9 @@ export default function MembershipView({ user, onToast, onNavigate, navIntent, o
   };
 
   const handleExportCsv = () => {
-    const hdr = ['Mã KH', 'Họ tên', 'SĐT', 'Hạng', 'Thẻ JCCH (-5%)', 'DN Hội viên JCCH', 'Điểm 12T', 'DT 12T (-VAT)', 'DT Trọn đời (-VAT)', 'Số đơn', 'Kênh', 'Khu vực', 'Đơn gần nhất', 'Voucher khả dụng'];
+    const hdr = ['Mã Khách hàng', 'Họ tên', 'Số điện thoại', 'Hạng', 'Thẻ JCCH (-5%)', 'Doanh nghiệp Hội viên JCCH', 'Điểm 12 tháng', 'Doanh thu tính điểm 12 tháng (+VAT)', 'Phí giao/lắp 12 tháng', 'Trọn đời tính điểm (+VAT)', 'Số đơn', 'Kênh', 'Khu vực', 'Đơn gần nhất', 'Voucher khả dụng'];
     const rows = filteredCustomers.map(m => [
-      m.member_code, m.full_name, m.phone, m.tier, m.is_jcch ? 'Có' : '', m.jcch_company || '', m.points_12m, m.spend_12m_excl, m.spend_lifetime_excl, m.orders_count, m.source_channel, m.area, m.last_order_date, m.vouchers_available,
+      m.member_code, m.full_name, m.phone, m.tier, m.is_jcch ? 'Có' : '', m.jcch_company || '', m.points_12m, m.eligible_12m_incl ?? m.spend_12m_incl, m.service_fee_12m_incl || 0, m.eligible_lifetime_incl ?? m.spend_lifetime_incl, m.orders_count, m.source_channel, m.area, m.last_order_date, m.vouchers_available,
     ]);
     const csv = '\uFEFF' + [hdr, ...rows].map(r => r.map(x => `"${String(x ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -375,7 +375,7 @@ export default function MembershipView({ user, onToast, onNavigate, navIntent, o
           <tr><td><b>Quà khi vào hạng</b></td>${p.tiers.map((tr: any) => `<td>${esc(tr.gift_voucher_text)}</td>`).join('')}</tr>
           <tr><td><b>Tháng sinh nhật (1 đơn)</b></td>${p.tiers.map((tr: any) => `<td>${esc(tr.birthday_text)}</td>`).join('')}</tr>
           <tr><td><b>Chăm sóc nội thất tại nhà</b></td>${p.tiers.map((tr: any) => `<td>${esc(tr.home_care_text)}</td>`).join('')}</tr>
-          <tr><td><b>Quà Tết</b></td>${p.tiers.map((tr: any) => `<td>${esc(tr.tet_gift_text)}</td>`).join('')}</tr>
+          <tr><td><b>Quà Tặng</b></td>${p.tiers.map((tr: any) => `<td>${esc(tr.tet_gift_text)}</td>`).join('')}</tr>
         </tbody>
       </table>
       <div class="note">
@@ -816,7 +816,7 @@ export default function MembershipView({ user, onToast, onNavigate, navIntent, o
                   onClick={() => setShowNewMember(true)}
                   className="px-3 py-1.5 rounded-lg bg-[#3B281A] text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
                 >
-                  <Plus className="w-3.5 h-3.5" /> {t('Thêm KH', 'Add Member')}
+                  <Plus className="w-3.5 h-3.5" /> {t('Thêm Khách hàng', 'Add Member')}
                 </button>
               )}
             </div>
@@ -834,17 +834,17 @@ export default function MembershipView({ user, onToast, onNavigate, navIntent, o
                   <th className="px-3 py-2.5 text-left">{t('Hạng 2027', '2027 Tier')}</th>
                   <th className="px-3 py-2.5 text-right">
                     <button type="button" onClick={() => toggleSort('points_12m')} className="inline-flex items-center gap-1 font-bold cursor-pointer">
-                      {t('Điểm 12T', '12M Pts')} <ArrowUpDown className="w-3 h-3" />
+                      {t('Điểm 12 tháng', '12M Points')} <ArrowUpDown className="w-3 h-3" />
                     </button>
                   </th>
-                  <th className="px-3 py-2.5 text-right">
-                    <button type="button" onClick={() => toggleSort('spend_12m_excl')} className="inline-flex items-center gap-1 font-bold cursor-pointer">
-                      {t('DT 12T (-VAT)', '12M Rev (-VAT)')} <ArrowUpDown className="w-3 h-3" />
+                  <th className="px-3 py-2.5 text-right" title={t('Doanh thu hàng hóa (+VAT) đã trừ phí giao hàng & lắp đặt — khớp trực tiếp với Điểm (10.000đ = 1 điểm)', 'Eligible merchandise revenue (+VAT) excluding delivery/install fees — matches Points directly (10,000 VND = 1 pt)')}>
+                    <button type="button" onClick={() => toggleSort('eligible_12m_incl')} className="inline-flex items-center gap-1 font-bold cursor-pointer">
+                      {t('Doanh thu 12 tháng (+VAT)', '12M Revenue (+VAT)')} <ArrowUpDown className="w-3 h-3" />
                     </button>
                   </th>
-                  <th className="px-3 py-2.5 text-right">
-                    <button type="button" onClick={() => toggleSort('spend_lifetime_excl')} className="inline-flex items-center gap-1 font-bold cursor-pointer">
-                      {t('Trọn đời (-VAT)', 'Lifetime (-VAT)')} <ArrowUpDown className="w-3 h-3" />
+                  <th className="px-3 py-2.5 text-right" title={t('Tổng doanh thu hàng hóa tính điểm trọn đời (+VAT, đã trừ phí giao/lắp)', 'Lifetime eligible merchandise revenue (+VAT, excl. delivery/install fees)')}>
+                    <button type="button" onClick={() => toggleSort('eligible_lifetime_incl')} className="inline-flex items-center gap-1 font-bold cursor-pointer">
+                      {t('Trọn đời (+VAT)', 'Lifetime (+VAT)')} <ArrowUpDown className="w-3 h-3" />
                     </button>
                   </th>
                   <th className="px-3 py-2.5 text-center">
@@ -890,9 +890,51 @@ export default function MembershipView({ user, onToast, onNavigate, navIntent, o
                         </div>
                       )}
                     </td>
-                    <td className="px-3 py-2.5 text-right font-mono font-extrabold text-[#B57335]">{fmtNum(m.points_12m)}</td>
-                    <td className="px-3 py-2.5 text-right font-mono font-semibold text-[#234E36]">{fmtVnd(m.spend_12m_excl)}</td>
-                    <td className="px-3 py-2.5 text-right font-mono text-[#563C28]">{fmtVnd(m.spend_lifetime_excl)}</td>
+                    <td className="px-3 py-2.5 text-right font-mono font-extrabold text-[#B57335]">
+                      <span className="relative inline-flex items-center justify-end group/pts cursor-help border-b border-dashed border-[#B57335]/50">
+                        {fmtNum(m.points_12m)}
+                        <div className="pointer-events-none opacity-0 group-hover/pts:opacity-100 transition-opacity duration-150 absolute right-0 bottom-full mb-2 z-50 w-72 rounded-xl bg-[#2B1D13] text-[#FAF7F2] p-3 text-left font-sans text-[11px] font-normal shadow-xl border border-[#563C28]">
+                          <div className="font-bold text-[#F4D9B6] mb-1.5 border-b border-white/15 pb-1">
+                            {t('Cách tính Điểm 12 tháng (Thể lệ 2027)', '12M Points Formula (2027 Policy)')}
+                          </div>
+                          <div className="space-y-1 font-mono text-[10.5px]">
+                            <div className="flex justify-between gap-2">
+                              <span className="text-[#D6C4B0] font-sans">{t('Tổng bill 12 tháng (+VAT):', 'Total 12M bill (+VAT):')}</span>
+                              <span>{fmtVnd(m.spend_12m_incl || 0)}</span>
+                            </div>
+                            {Number(m.service_fee_12m_incl || 0) > 0 && (
+                              <div className="flex justify-between gap-2 text-amber-300">
+                                <span className="font-sans">{t('Trừ phí giao & lắp đặt:', 'Less delivery/install:')}</span>
+                                <span>-{fmtVnd(m.service_fee_12m_incl)}</span>
+                              </div>
+                            )}
+                            <div className="flex justify-between gap-2 border-t border-white/15 pt-1 text-emerald-300 font-bold">
+                              <span className="font-sans">{t('Doanh thu tính điểm:', 'Eligible spend:')}</span>
+                              <span>{fmtVnd(m.eligible_12m_incl ?? m.spend_12m_incl ?? 0)}</span>
+                            </div>
+                          </div>
+                          <div className="mt-1.5 pt-1.5 border-t border-white/15 text-[10px] text-[#E6D5C3]">
+                            {t('Công thức:', 'Formula:')} <b className="font-mono text-white">{fmtVnd(m.eligible_12m_incl ?? m.spend_12m_incl ?? 0)} ÷ 10.000</b> ({t('làm tròn xuống theo từng đơn', 'rounded down per order')}) = <b className="text-[#F4D9B6] font-mono">{fmtNum(m.points_12m)} {t('điểm', 'pts')}</b>
+                          </div>
+                        </div>
+                      </span>
+                    </td>
+                    <td className="px-3 py-2.5 text-right font-mono font-semibold text-[#234E36]">
+                      <div>{fmtVnd(m.eligible_12m_incl ?? m.spend_12m_incl ?? 0)}</div>
+                      {Number(m.service_fee_12m_incl || 0) > 0 && (
+                        <div className="text-[9.5px] font-normal text-[#7A6656]" title={t(`Tổng bill gồm phí giao/lắp: ${fmtVnd(m.spend_12m_incl)}`, `Gross bill incl. fees: ${fmtVnd(m.spend_12m_incl)}`)}>
+                          +{fmtVnd(m.service_fee_12m_incl)} {t('ship/lắp', 'fees')}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5 text-right font-mono text-[#563C28]">
+                      <div>{fmtVnd(m.eligible_lifetime_incl ?? m.spend_lifetime_incl ?? 0)}</div>
+                      {Number(m.service_fee_lifetime_incl || 0) > 0 && (
+                        <div className="text-[9.5px] font-normal text-[#7A6656]" title={t(`Tổng bill trọn đời gồm phí giao/lắp: ${fmtVnd(m.spend_lifetime_incl)}`, `Lifetime gross incl. fees: ${fmtVnd(m.spend_lifetime_incl)}`)}>
+                          +{fmtVnd(m.service_fee_lifetime_incl)} {t('ship/lắp', 'fees')}
+                        </div>
+                      )}
+                    </td>
                     <td className="px-3 py-2.5 text-center font-mono font-bold text-[#224B85]">{m.orders_count}</td>
                     <td className="px-3 py-2.5 text-center whitespace-nowrap">
                       <div className="inline-flex items-center gap-1">
@@ -1270,7 +1312,7 @@ export default function MembershipView({ user, onToast, onNavigate, navIntent, o
                       ))}
                     </tr>
                     <tr>
-                      <td className="p-3 font-bold bg-[#FFFDF9] border-r border-[#E6DDD1]">{t('Quà Tết', 'Tet Gift')}</td>
+                      <td className="p-3 font-bold bg-[#FFFDF9] border-r border-[#E6DDD1]">{t('Quà Tặng', 'Member Gifts')}</td>
                       {policy.tiers.map((tr: any) => (
                         <td key={tr.code} className="p-3 border-r last:border-r-0 border-[#E6DDD1]">{tr.tet_gift_text}</td>
                       ))}
@@ -1387,7 +1429,7 @@ export default function MembershipView({ user, onToast, onNavigate, navIntent, o
                         <input value={tr.home_care_text} onChange={e => updateTier({ home_care_text: e.target.value })} className="w-full px-2 py-1 rounded border border-[#E6DDD1] bg-white" />
                       </div>
                       <div>
-                        <label className="block text-[10.5px] font-semibold text-[#6e5543]">{t('Quà Tết', 'Tet Gift')}</label>
+                        <label className="block text-[10.5px] font-semibold text-[#6e5543]">{t('Quà Tặng', 'Member Gifts')}</label>
                         <input value={tr.tet_gift_text} onChange={e => updateTier({ tet_gift_text: e.target.value })} className="w-full px-2 py-1 rounded border border-[#E6DDD1] bg-white" />
                       </div>
                     </div>

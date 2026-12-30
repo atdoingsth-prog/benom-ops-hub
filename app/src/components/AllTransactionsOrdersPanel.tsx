@@ -31,6 +31,7 @@ export default function AllTransactionsOrdersPanel({ user, onToast, onNavigate }
   // Detail / Edit Modal State
   const [selectedRow, setSelectedRow] = useState<any | null>(null);
   const [modalDraft, setModalDraft] = useState({ channel: 'Offline', online_platform: '', sales_care_staff: '', order_type_override: '', is_delivery: false, note: '' });
+  const [custDraft, setCustDraft] = useState({ phone: '', full_name: '', address: '', area: 'HCM' });
   const [savingModal, setSavingModal] = useState(false);
   const [slipDetail, setSlipDetail] = useState<any | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
@@ -72,9 +73,18 @@ export default function AllTransactionsOrdersPanel({ user, onToast, onNavigate }
       note: row.note || '',
     });
     setSlipDetail(null);
+    setCustDraft({ phone: '', full_name: '', address: '', area: 'HCM' });
     setLoadingDetail(true);
     apiGet(`/api/delivery-tracking/${encodeURIComponent(row.slip_no)}/detail`, { cacheMs: 20000 })
-      .then((res: any) => setSlipDetail(res))
+      .then((res: any) => {
+        setSlipDetail(res);
+        setCustDraft({
+          phone: res?.member?.phone || res?.order?.customer_phone || '',
+          full_name: res?.member?.full_name || res?.order?.customer_name || '',
+          address: res?.member?.address || res?.order?.address || '',
+          area: res?.member?.area || res?.order?.region || 'HCM',
+        });
+      })
       .catch(() => setSlipDetail(null))
       .finally(() => setLoadingDetail(false));
   };
@@ -182,7 +192,32 @@ export default function AllTransactionsOrdersPanel({ user, onToast, onNavigate }
     if (!selectedRow) return;
     setSavingModal(true);
     try {
-      await updateMeta(selectedRow, modalDraft, true);
+      await updateMeta(selectedRow, modalDraft, false);
+      const cleanPhone = custDraft.phone.replace(/\D/g, '');
+      if (cleanPhone.length >= 8) {
+        const res = await apiSend('/api/membership/assign-slip-customer', 'POST', {
+          slip_no: selectedRow.slip_no,
+          phone: custDraft.phone.trim(),
+          full_name: custDraft.full_name.trim(),
+          address: custDraft.address.trim(),
+          area: custDraft.area.trim() || 'HCM',
+          channel: modalDraft.channel === 'Online' ? (modalDraft.online_platform || 'Website') : 'Store',
+        });
+        const vNote = res.vouchers_issued > 0
+          ? ` (+${res.vouchers_issued} E-Voucher)`
+          : res.vouchers_revoked > 0
+            ? ` (Thu hồi ${res.vouchers_revoked} E-Voucher)`
+            : '';
+        onToast(
+          t(
+            `Đã đồng bộ khách ${res.member_code} (${res.full_name}) • Hạng ${res.tier}${vNote}${res.synced_order ? ' • Đã cập nhật Operations' : ''}`,
+            `Synced member ${res.member_code} (${res.full_name}) • Tier ${res.tier}${vNote}${res.synced_order ? ' • Synced Ops' : ''}`
+          )
+        );
+      }
+      setSelectedRow(null);
+    } catch (err: any) {
+      onToast(err.message, 'err');
     } finally {
       setSavingModal(false);
     }
@@ -575,13 +610,68 @@ export default function AllTransactionsOrdersPanel({ user, onToast, onNavigate }
                 <div className="sm:col-span-2">
                   <label className="block text-[10px] font-bold text-[#6e5543] uppercase mb-1">{t('Ghi chú đơn hàng', 'Order Note')}</label>
                   <textarea
-                    rows={3}
+                    rows={2}
                     disabled={!canEdit}
                     value={modalDraft.note}
                     onChange={e => setModalDraft(d => ({ ...d, note: e.target.value }))}
                     placeholder={t('Nhập ghi chú chăm sóc khách hàng, mã vận đơn hoặc yêu cầu đặc biệt...', 'Add customer follow-up notes, tracking info, or special requests...')}
                     className="w-full px-3 py-2 rounded-lg border border-[#D6BCA5] bg-white"
                   />
+                </div>
+              </div>
+
+              {/* Customer Info Block — Syncs directly into Membership (Points + Auto-Voucher + Return) & Operations */}
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-[11px] font-extrabold text-[#234E36] uppercase">
+                    {t('Thông tin Khách hàng (Đồng bộ Membership & Operations)', 'Customer Info (Syncs Membership & Operations)')}
+                  </div>
+                  {slipDetail?.member && (
+                    <span className="px-2 py-0.5 rounded-full bg-[#234E36] text-white text-[10px] font-bold font-mono">
+                      ✓ {slipDetail.member.member_code} • {slipDetail.member.full_name}
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-[10px] font-bold text-[#6e5543] mb-0.5">
+                      {t('Số điện thoại (Tích điểm & Hạng)', 'Phone Number (Member ID)')}
+                    </label>
+                    <input
+                      value={custDraft.phone}
+                      onChange={e => setCustDraft(c => ({ ...c, phone: e.target.value }))}
+                      placeholder="09xxxxxxxx"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white font-mono text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-[#6e5543] mb-0.5">
+                      {t('Họ và tên Khách hàng', 'Customer Full Name')}
+                    </label>
+                    <input
+                      value={custDraft.full_name}
+                      onChange={e => setCustDraft(c => ({ ...c, full_name: e.target.value }))}
+                      placeholder={t('VD: Anh Minh / Chị Lan...', 'e.g. Mr. Minh / Ms. Lan...')}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-[#6e5543] mb-0.5">
+                      {t('Địa chỉ / Khu vực', 'Address / Area')}
+                    </label>
+                    <input
+                      value={custDraft.address}
+                      onChange={e => setCustDraft(c => ({ ...c, address: e.target.value }))}
+                      placeholder={t('Địa chỉ giao hàng (nếu có)...', 'Delivery address (optional)...')}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs"
+                    />
+                  </div>
+                </div>
+                <div className="text-[10.5px] text-[#563C28]">
+                  {t(
+                    'Khi nhập SĐT và bấm Lưu: tự động tích điểm (+VAT) & cấp E-Voucher theo Thể lệ 2027 (hoặc giảm trừ điểm & thu hồi voucher nếu là đơn Return), đồng thời cập nhật sang Operations.',
+                    'Entering phone & saving auto-calculates +VAT points & 2027 E-Vouchers (or deducts & revokes on Return slips) and syncs to Operations.'
+                  )}
                 </div>
               </div>
 

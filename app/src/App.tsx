@@ -1015,8 +1015,11 @@ export default function App() {
         {tab === 'home' ? (
           <AppLauncherHome
             items={launcherBoxes}
+            user={user}
             userName={user.full_name}
             onSelect={(id) => navigateTo(id)}
+            onToast={showToast}
+            onNavigate={navigateTo}
           />
         ) : (
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 sm:py-5">

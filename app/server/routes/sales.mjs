@@ -14,6 +14,7 @@ import {
 } from '../lib/helpers.mjs';
 import { computeSalesPerformance } from '../lib/salesPerformance.mjs';
 import { computeSalesOverview, queryOverviewSlips } from '../lib/salesOverview.mjs';
+import { syncMemberTierAndVouchers } from './membership.mjs';
 import {
   calcNetSalesExcl,
   DEFAULT_VAT_RATE,
@@ -399,6 +400,25 @@ salesRouter.post('/api/sales/import-transactions', upload.single('file'), wrap(a
   }
 
   clearServerCache();
+
+  // Auto-resync any Membership accounts linked to newly uploaded Return slips (deduct points, adjust tier & revoke unused vouchers)
+  try {
+    const returnSlipNos = rows.filter(r => r[8] === 'Return' || Number(r[10]) < 0).map(r => r[0]);
+    if (returnSlipNos.length > 0) {
+      const affected = await dbAll(
+        `SELECT DISTINCT member_id, slip_no FROM member_slips WHERE slip_no IN (${returnSlipNos.map(() => '?').join(',')})`,
+        returnSlipNos
+      );
+      const seenMembers = new Set();
+      for (const a of affected) {
+        if (seenMembers.has(a.member_id)) continue;
+        seenMembers.add(a.member_id);
+        await syncMemberTierAndVouchers(a.member_id, `Thu hồi tự động do đơn trả hàng (Return) ${a.slip_no} khi nạp CSV`);
+      }
+      if (seenMembers.size > 0) clearServerCache({ keepRawAnalytics: true });
+    }
+  } catch { /* non-blocking */ }
+
   await logAudit(
     req,
     'IMPORT_POS_TRANSACTIONS',

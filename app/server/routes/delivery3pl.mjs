@@ -690,7 +690,7 @@ delivery3plRouter.get('/api/delivery-tracking/:slipNo/detail', requireAnyPerm(['
   const slipNo = String(req.params.slipNo || '').trim();
   if (!slipNo) return res.status(400).json({ error: 'Thiếu mã hóa đơn (Slip No.)' });
 
-  const [tracking, pos, order, handovers, warehouseSlips, warrantyTickets, mergedSlips] = await Promise.all([
+  const [tracking, pos, order, handovers, warehouseSlips, warrantyTickets, mergedSlips, linkedMember] = await Promise.all([
     dbGet(`SELECT * FROM delivery_tracking WHERE slip_no = ?`, [slipNo]),
     dbGet(`SELECT * FROM pos_slips WHERE slip_no = ?`, [slipNo]),
     dbGet(`SELECT * FROM orders WHERE invoice_no = ? ORDER BY CASE WHEN status = 'Cancelled' THEN 1 ELSE 0 END, id DESC LIMIT 1`, [slipNo]),
@@ -698,6 +698,7 @@ delivery3plRouter.get('/api/delivery-tracking/:slipNo/detail', requireAnyPerm(['
     dbAll(`SELECT id, slip_no, slip_type, slip_date, expected_date, warehouse_code, carrier, purpose, status, notes FROM warehouse_slips WHERE ref_invoice = ? ORDER BY id DESC`, [slipNo]),
     dbAll(`SELECT id, ticket_no, created_at, product_name, service_level, issue_desc, status FROM warranty_tickets WHERE invoice_no = ? ORDER BY id DESC`, [slipNo]),
     dbAll(`SELECT * FROM delivery_tracking WHERE merged_into = ? ORDER BY sales_day ASC, slip_no ASC`, [slipNo]),
+    dbGet(`SELECT m.id, m.member_code, m.full_name, m.phone, m.address, m.area, m.is_jcch, ms.channel as slip_channel FROM member_slips ms JOIN members m ON m.id = ms.member_id WHERE ms.slip_no = ? LIMIT 1`, [slipNo]).catch(() => null),
   ]);
 
   let orderItems = [];
@@ -707,7 +708,7 @@ delivery3plRouter.get('/api/delivery-tracking/:slipNo/detail', requireAnyPerm(['
 
   // Build structured line_items (barcode, product_name, qty, unit_price, discount, total_after_discount)
   const [rcpt, lookup] = await Promise.all([
-    dbGet(`SELECT net_sales_incl, disc_on_total, disc_pct FROM pos_receipts WHERE slip_no = ? LIMIT 1`, [slipNo]),
+    dbGet(`SELECT slip_no, sales_date, div_type, net_sales_incl, disc_on_total, disc_pct, sales_staff FROM pos_receipts WHERE slip_no = ? LIMIT 1`, [slipNo]),
     loadProductNameLookup(),
   ]);
   const { pByBc, nameToBc, normCompact } = lookup;
@@ -845,7 +846,7 @@ delivery3plRouter.get('/api/delivery-tracking/:slipNo/detail', requireAnyPerm(['
   const finalSubtotal = lineItems.reduce((a, x) => a + x.gross_line, 0) || (netBillExcl + finalDiscTotal);
   const finalTotalAfter = lineItems.reduce((a, x) => a + x.total_after_discount, 0) || netBillExcl;
 
-  if (!tracking && !pos && !order) {
+  if (!tracking && !pos && !order && !rcpt) {
     return res.status(404).json({ error: `Không tìm thấy thông tin cho hóa đơn ${slipNo}` });
   }
 
@@ -881,6 +882,8 @@ delivery3plRouter.get('/api/delivery-tracking/:slipNo/detail', requireAnyPerm(['
     warehouse_slips: warehouseSlips,
     warranty_tickets: warrantyTickets,
     merged_slips: mergedSlips,
+    member: linkedMember || null,
+    receipt: rcpt || null,
   });
 }));
 

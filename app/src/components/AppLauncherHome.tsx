@@ -1,7 +1,12 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, X } from 'lucide-react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, RefreshCw, UploadCloud, UserPlus, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
+import { AuthUser, invalidateApiCache, NavIntent } from '../api';
 import { useI18n } from '../i18n';
+import type { DashboardCsvType } from './DashboardCsvUploadModal';
+
+const DashboardCsvUploadModal = lazy(() => import('./DashboardCsvUploadModal'));
+const HomeSalesQuickModal = lazy(() => import('./HomeSalesQuickModal'));
 
 export interface RibbonSubItem {
   id: string;
@@ -25,8 +30,11 @@ export interface LauncherBoxItem {
 
 interface Props {
   items: LauncherBoxItem[];
+  user: AuthUser;
   userName: string;
   onSelect: (id: string) => void;
+  onToast: (msg: string, tone?: 'ok' | 'err') => void;
+  onNavigate?: (tab: string, intent?: NavIntent) => void;
 }
 
 function getVnTodayLabel(lang: string) {
@@ -46,9 +54,12 @@ function getVnTodayLabel(lang: string) {
   return `${weekday}, ${day}/${month}/${year}`;
 }
 
-export default function AppLauncherHome({ items, userName, onSelect }: Props) {
+export default function AppLauncherHome({ items, user, userName, onSelect, onToast, onNavigate }: Props) {
   const { lang, t } = useI18n();
   const [openRibbonId, setOpenRibbonId] = useState<string | null>(null);
+  const [csvModalType, setCsvModalType] = useState<DashboardCsvType | null>(null);
+  const [salesQuickOpen, setSalesQuickOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const closeTimerRef = useRef<number | null>(null);
 
   const todayLabel = useMemo(() => getVnTodayLabel(lang), [lang]);
@@ -260,6 +271,77 @@ export default function AppLauncherHome({ items, userName, onSelect }: Props) {
           </div>
         </div>
       </div>
+
+      {/* Floating Right-Middle Quick Actions on Home (Khách hàng / Đơn POS + Nạp CSV + Làm mới) */}
+      <div
+        className="fixed right-2.5 top-1/2 -translate-y-1/2 z-40 flex flex-col gap-1.5"
+        onClick={e => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          onClick={() => setSalesQuickOpen(true)}
+          title={t(
+            'Gắn khách hàng vào đơn Transaction (đồng bộ Membership & Operations) hoặc Đăng ký Khách hàng Mới',
+            'Assign customer to Transaction Orders (syncs Membership & Operations) or Register New Member'
+          )}
+          className="w-16 px-1.5 py-1.5 rounded-xl bg-[#234E36]/95 hover:bg-[#1b3d2a] text-white shadow-lg border border-white/15 backdrop-blur-xs flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer opacity-95 hover:opacity-100 hover:scale-105"
+        >
+          <UserPlus className="w-3.5 h-3.5" />
+          <span className="text-[9px] font-bold leading-tight text-center">{t('Khách hàng', 'Members')}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setCsvModalType('transaction')}
+          title={t(
+            'Nạp CSV: Journal Transaction, Transaction_Detail hoặc Inventory 9005/3001',
+            'Import CSV: Journal Transaction, Transaction_Detail, or Inventory 9005/3001'
+          )}
+          className="w-16 px-1.5 py-1.5 rounded-xl bg-[#3B281A]/95 hover:bg-[#563C28] text-white shadow-lg border border-white/15 backdrop-blur-xs flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer opacity-95 hover:opacity-100 hover:scale-105"
+        >
+          <UploadCloud className="w-3.5 h-3.5" />
+          <span className="text-[9px] font-bold leading-tight text-center">{t('Nạp CSV', 'CSV')}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setRefreshing(true);
+            invalidateApiCache();
+            onToast(t('Đã làm mới dữ liệu toàn hệ thống!', 'Refreshed system data!'));
+            window.setTimeout(() => setRefreshing(false), 450);
+          }}
+          disabled={refreshing}
+          title={t('Làm mới dữ liệu', 'Refresh data')}
+          className="w-16 px-1.5 py-1.5 rounded-xl bg-white/95 hover:bg-[#FBF7F0] text-[#3B281A] shadow-lg border border-[#DCCBB6] backdrop-blur-xs flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer opacity-95 hover:opacity-100 hover:scale-105 disabled:opacity-55"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+          <span className="text-[9px] font-bold leading-tight text-center">{t('Làm mới', 'Refresh')}</span>
+        </button>
+      </div>
+
+      {/* Lazy Pop-up: Quick Customer & Transaction Hub (2 tabs) */}
+      {salesQuickOpen && (
+        <Suspense fallback={null}>
+          <HomeSalesQuickModal
+            user={user}
+            onClose={() => setSalesQuickOpen(false)}
+            onToast={onToast}
+            onNavigate={onNavigate}
+          />
+        </Suspense>
+      )}
+
+      {/* Lazy Pop-up: Quick CSV Upload (identical to Dashboard) */}
+      {csvModalType && (
+        <Suspense fallback={null}>
+          <DashboardCsvUploadModal
+            user={user}
+            initialType={csvModalType}
+            onClose={() => setCsvModalType(null)}
+            onSuccess={() => invalidateApiCache()}
+            onToast={onToast}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }
