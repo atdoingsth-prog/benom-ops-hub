@@ -38,6 +38,42 @@ publicAuthRouter.get('/api/health', (_req, res) => {
   });
 });
 
+// Deep Readiness Probe: verifies live DB connectivity (SELECT 1) & memory headroom
+publicAuthRouter.get('/api/health/ready', async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const t0 = Date.now();
+  const mem = process.memoryUsage();
+  const rssMb = Number((mem.rss / 1024 / 1024).toFixed(1));
+  const heapMb = Number((mem.heapUsed / 1024 / 1024).toFixed(1));
+  try {
+    const row = await dbGet('SELECT 1 as ok');
+    const dbOk = Number(row?.ok) === 1;
+    const dbMs = Date.now() - t0;
+    const status = dbOk ? 200 : 503;
+    res.status(status).json({
+      ok: dbOk,
+      db_ok: dbOk,
+      db_ms: dbMs,
+      mode: isCloudDb() ? 'turso-cloud' : 'local-sqlite',
+      rss_mb: rssMb,
+      heap_used_mb: heapMb,
+      vn_time: getVnDateTime(),
+      uptime_s: Math.round(process.uptime()),
+    });
+  } catch (err) {
+    res.status(503).json({
+      ok: false,
+      db_ok: false,
+      db_ms: Date.now() - t0,
+      error: String(err?.message || 'Database unreachable'),
+      mode: isCloudDb() ? 'turso-cloud' : 'local-sqlite',
+      rss_mb: rssMb,
+      heap_used_mb: heapMb,
+      vn_time: getVnDateTime(),
+    });
+  }
+});
+
 publicAuthRouter.post('/api/auth/login', wrap(async (req, res) => {
   const email = String(req.body.email || '').trim().toLowerCase();
   const password = String(req.body.password || '');

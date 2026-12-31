@@ -167,10 +167,33 @@ if (fs.existsSync(DIST_DIR)) {
   });
 }
 
+// Process-level resilience: never silently drop unhandled rejections
+process.on('unhandledRejection', (reason) => {
+  console.error('[Process] Unhandled Promise Rejection:', reason);
+});
+process.on('uncaughtException', (err) => {
+  console.error('[Process] Uncaught Exception:', err);
+});
+
 initDb().then(() => {
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`\n  benom Operations Hub (${isCloudDb() ? 'Turso Cloud' : 'Local SQLite'}) running at http://localhost:${PORT}\n`);
   });
+
+  // Graceful shutdown on Render deploy / container restart (drain in-flight requests cleanly)
+  const shutdown = (sig) => {
+    console.log(`[Process] Received ${sig}, draining active connections...`);
+    server.close(() => {
+      console.log('[Process] HTTP server closed cleanly.');
+      process.exit(0);
+    });
+    setTimeout(() => {
+      console.warn('[Process] Forced exit after 8s drain timeout.');
+      process.exit(1);
+    }, 8000).unref();
+  };
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }).catch(err => {
   console.error('Failed to initialize database:', err);
   process.exit(1);

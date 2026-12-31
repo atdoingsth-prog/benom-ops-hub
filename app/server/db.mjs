@@ -41,18 +41,40 @@ function normalizeRow(row) {
   return obj;
 }
 
+const TRANSIENT_DB_ERR_RE = /SQLITE_BUSY|database is locked|ECONNRESET|ETIMEDOUT|EAI_AGAIN|UND_ERR|fetch failed|network|socket hang up|HTTP status 50[234]/i;
+
+async function withDbRetry(opName, fn) {
+  let lastErr;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      const msg = String(err?.message || err || '');
+      if (attempt < 2 && TRANSIENT_DB_ERR_RE.test(msg)) {
+        const delayMs = attempt === 0 ? 150 : 450;
+        console.warn(`[DB Retry] ${opName} transient error (attempt ${attempt + 1}/2, retry in ${delayMs}ms): ${msg.slice(0, 140)}`);
+        await new Promise(r => setTimeout(r, delayMs));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastErr;
+}
+
 export async function dbAll(sql, args = []) {
-  const res = await getClient().execute({ sql, args });
+  const res = await withDbRetry('dbAll', () => getClient().execute({ sql, args }));
   return res.rows.map(normalizeRow);
 }
 
 export async function dbGet(sql, args = []) {
-  const res = await getClient().execute({ sql, args });
+  const res = await withDbRetry('dbGet', () => getClient().execute({ sql, args }));
   return res.rows.length ? normalizeRow(res.rows[0]) : undefined;
 }
 
 export async function dbRun(sql, args = []) {
-  const res = await getClient().execute({ sql, args });
+  const res = await withDbRetry('dbRun', () => getClient().execute({ sql, args }));
   return {
     rowsAffected: res.rowsAffected,
     lastInsertRowid: res.lastInsertRowid !== undefined ? Number(res.lastInsertRowid) : 0,
@@ -60,7 +82,7 @@ export async function dbRun(sql, args = []) {
 }
 
 export async function dbBatch(statements) {
-  return getClient().batch(statements, 'write');
+  return withDbRetry('dbBatch', () => getClient().batch(statements, 'write'));
 }
 
 /**
@@ -281,6 +303,8 @@ const SCHEMA_STATEMENTS = [
     partner_name TEXT DEFAULT '',
     carrier TEXT DEFAULT '',
     warehouse_code TEXT DEFAULT '9005',
+    target_warehouse TEXT DEFAULT '',
+    linked_slip_no TEXT DEFAULT '',
     purpose TEXT DEFAULT 'Giao khách',
     ref_invoice TEXT DEFAULT '',
     ref_po TEXT DEFAULT '',
@@ -1438,7 +1462,7 @@ const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_mcare_member ON member_care_logs(member_id, benefit_year)`,
 ];
 
-const SCHEMA_VERSION = '2026-12-29-v41';
+const SCHEMA_VERSION = '2026-12-31-v42';
 
 // Shared Unicode-safe predicate for upholstered sofa line (Sofa + Ghế Bành) — max 2 stacking layers
 export function isSofaProduct(name) {
@@ -1586,6 +1610,8 @@ export async function initDb() {
     `ALTER TABLE erp_snapshots ADD COLUMN theft_cst REAL DEFAULT 0`,
     `ALTER TABLE erp_snapshots ADD COLUMN loss_cst REAL DEFAULT 0`,
     `ALTER TABLE erp_snapshots ADD COLUMN gp_amt_net REAL DEFAULT 0`,
+    `ALTER TABLE warehouse_slips ADD COLUMN target_warehouse TEXT DEFAULT ''`,
+    `ALTER TABLE warehouse_slips ADD COLUMN linked_slip_no TEXT DEFAULT ''`,
     `ALTER TABLE stock_aging_snapshots ADD COLUMN qty_le3 REAL DEFAULT 0`,
     `ALTER TABLE stock_aging_snapshots ADD COLUMN qty_4_6 REAL DEFAULT 0`,
     `ALTER TABLE stock_aging_snapshots ADD COLUMN amt_le3 REAL DEFAULT 0`,
