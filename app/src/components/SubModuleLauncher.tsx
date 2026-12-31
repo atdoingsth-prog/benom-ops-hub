@@ -72,7 +72,13 @@ export default function SubModuleLauncher({ title, subtitle, tiles, onSelect }: 
         {subtitle && <p className="text-xs sm:text-sm text-[#8C7A6B] max-w-xl mx-auto">{subtitle}</p>}
       </div>
 
-      <div className="flex flex-wrap items-stretch justify-center gap-4 sm:gap-5 w-full">
+      <div
+        className={
+          tiles.length === 6
+            ? 'grid grid-cols-2 sm:grid-cols-3 gap-4 sm:gap-5 justify-items-center'
+            : 'flex flex-wrap items-stretch justify-center gap-4 sm:gap-5 w-full'
+        }
+      >
         {tiles.map(tile => {
           const Icon = tile.icon;
           const softTone = resolveSoftTone(tile);

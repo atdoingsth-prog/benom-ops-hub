@@ -234,10 +234,10 @@ export default function App() {
     if (canUnifiedOrders3pl) {
       list.push({
         id: 'orders_3pl',
-        labelVi: 'Đơn hàng & Báo cáo 3PL',
-        labelEn: 'Orders & 3PL Report',
-        descVi: 'Gộp chung Danh sách Đơn giao/lắp & Đối soát 3PL (POS) trên 1 màn hình, tự động tìm mã hóa đơn',
-        descEn: 'Unified Delivery Orders & 3PL (POS) audit on one screen with instant invoice auto-search',
+        labelVi: 'Shipments Tracking & 3PL',
+        labelEn: 'Shipments Tracking & 3PL',
+        descVi: 'Theo dõi giao hàng (Shipments Tracking) & Đối soát 3PL (POS) trên 1 màn hình, tự động tìm mã hóa đơn',
+        descEn: 'Unified Shipments Tracking & 3PL (POS) audit on one screen with instant invoice auto-search',
         icon: BarChart3,
         gradient: 'bg-gradient-to-br from-[#2D7A8C] to-[#194E5C]',
       });
@@ -609,8 +609,8 @@ export default function App() {
         id: 'dept_ops',
         labelVi: 'Operations',
         labelEn: 'Operations',
-        subtitleVi: 'Đơn & 3PL • Điều phối • Báo giá • Kho • Phụ cấp • OPEX',
-        subtitleEn: 'Orders & 3PL • Dispatch • Quote • WH • Allowance • OPEX',
+        subtitleVi: 'Shipments & 3PL • Điều phối • Báo giá • Kho • Phụ cấp • OPEX',
+        subtitleEn: 'Shipments & 3PL • Dispatch • Quote • WH • Allowance • OPEX',
         icon: Truck,
         toneClass: 'bg-[#F8ECE0] text-[#9E5619]',
         children: opsTiles.map(tile => ({

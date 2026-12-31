@@ -616,10 +616,10 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
       },
       {
         id: 'orders',
-        labelVi: 'Đơn hàng & Báo cáo 3PL',
-        labelEn: 'Orders & 3PL Report',
-        descVi: 'Gộp chung Danh sách Đơn giao/lắp & Báo cáo 3PL (POS), tìm mã hóa đơn tự động',
-        descEn: 'Unified Delivery Orders & 3PL (POS) report with instant invoice auto-search',
+        labelVi: 'Shipments Tracking & 3PL',
+        labelEn: 'Shipments Tracking & 3PL',
+        descVi: 'Theo dõi giao hàng (Shipments Tracking) & Báo cáo 3PL (POS), tìm mã hóa đơn tự động',
+        descEn: 'Unified Shipments Tracking & 3PL (POS) report with instant invoice auto-search',
         badge: totalOrders > 0 ? totalOrders : undefined,
         icon: Truck,
         gradient: 'bg-gradient-to-br from-[#C97B35] to-[#8F4F1B]',
@@ -754,7 +754,7 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                   }`}
                 >
                   <Truck className="w-3.5 h-3.5" />
-                  {t('Danh sách Đơn & 3PL', 'Orders & 3PL List')}
+                  {t('Shipments Tracking & 3PL', 'Shipments Tracking & 3PL')}
                 </button>
                 <button
                   type="button"
