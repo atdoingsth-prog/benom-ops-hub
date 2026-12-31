@@ -203,6 +203,23 @@ usersRouter.get('/api/users/mailer-status', requirePerm('system', 'update'), (_r
   res.json({ configured: isMailerConfigured() });
 });
 
+// Asynchronous background email dispatcher (with 1 automatic retry) so SMTP latency never blocks user creation/reset
+function dispatchInviteEmailAsync(payload) {
+  if (!isMailerConfigured()) return { sent: false, queued: false, configured: false };
+  setImmediate(async () => {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        await sendInviteEmail(payload);
+        return;
+      } catch (err) {
+        console.warn(`[Mailer Async] Invite email to ${payload.to} failed (attempt ${attempt}/2): ${err?.message || err}`);
+        if (attempt < 2) await new Promise(r => setTimeout(r, 3000));
+      }
+    }
+  });
+  return { sent: true, queued: true, configured: true };
+}
+
 usersRouter.post('/api/users', requirePerm('system', 'update'), wrap(async (req, res) => {
   const email = String(req.body.email || '').trim().toLowerCase();
   const fullName = String(req.body.full_name || '').trim();
@@ -227,21 +244,17 @@ usersRouter.post('/api/users', requirePerm('system', 'update'), wrap(async (req,
   await logAudit(req, 'CREATE_USER', 'USER', email, `Tạo tài khoản ${email} (${role} - ${department})${ovNote}`);
 
   const origin = process.env.APP_URL || `${req.headers['x-forwarded-proto'] || req.protocol}://${req.get('host')}`;
-  let emailResult = { sent: false, configured: isMailerConfigured() };
-  if (req.body.send_email !== false) {
-    try {
-      emailResult = await sendInviteEmail({
-        to: email,
-        fullName,
-        password,
-        role,
-        appUrl: origin,
-        invitedBy: req.user.full_name,
-        isReset: false,
-      });
-    } catch (err) {
-      emailResult = { sent: false, configured: true, error: err.message };
-    }
+  let emailResult = { sent: false, queued: false, configured: isMailerConfigured() };
+  if (req.body.send_email !== false && isMailerConfigured()) {
+    emailResult = dispatchInviteEmailAsync({
+      to: email,
+      fullName,
+      password,
+      role,
+      appUrl: origin,
+      invitedBy: req.user.full_name,
+      isReset: false,
+    });
   }
 
   res.json({ id: r.lastInsertRowid, ok: true, email_result: emailResult });
@@ -276,19 +289,15 @@ usersRouter.put('/api/users/:id', requirePerm('system', 'update'), wrap(async (r
     );
     if (isMailerConfigured()) {
       const origin = process.env.APP_URL || `${req.headers['x-forwarded-proto'] || req.protocol}://${req.get('host')}`;
-      try {
-        emailResult = await sendInviteEmail({
-          to: existing.email,
-          fullName: nextFullName,
-          password: newPwd,
-          role,
-          appUrl: origin,
-          invitedBy: req.user.full_name,
-          isReset: true,
-        });
-      } catch (err) {
-        emailResult = { sent: false, configured: true, error: err.message };
-      }
+      emailResult = dispatchInviteEmailAsync({
+        to: existing.email,
+        fullName: nextFullName,
+        password: newPwd,
+        role,
+        appUrl: origin,
+        invitedBy: req.user.full_name,
+        isReset: true,
+      });
     }
   } else {
     await dbRun(

@@ -1,6 +1,9 @@
 import { Router } from 'express';
 import zlib from 'node:zlib';
+import { promisify } from 'node:util';
 import { dbAll, dbGet, dbRun, isCloudDb } from '../db.mjs';
+
+const gzipAsync = promisify(zlib.gzip);
 import { requirePerm } from '../auth.mjs';
 import { clearServerCache, getVnDateTime, getVnIsoDate, logAudit, wrap } from '../lib/helpers.mjs';
 
@@ -220,7 +223,7 @@ adminSystemRouter.get('/api/admin/backup', requirePerm('system', 'export'), wrap
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
   if (/\bgzip\b/i.test(req.headers['accept-encoding'] || '')) {
-    const gz = zlib.gzipSync(rawBuf, { level: 6 });
+    const gz = await gzipAsync(rawBuf, { level: 5 });
     res.setHeader('Content-Encoding', 'gzip');
     res.setHeader('Vary', 'Accept-Encoding');
     res.setHeader('Content-Length', String(gz.length));

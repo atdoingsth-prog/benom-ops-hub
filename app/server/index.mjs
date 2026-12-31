@@ -3,7 +3,10 @@ import cors from 'cors';
 import path from 'node:path';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+
+const gzipAsync = promisify(zlib.gzip);
 import { initDb, dbGet, isCloudDb } from './db.mjs';
 import { requireAuth, setAuthUserLoader } from './auth.mjs';
 import { clearServerCache } from './lib/cache.mjs';
@@ -160,16 +163,17 @@ if (fs.existsSync(DIST_DIR)) {
     '.html': 'text/html; charset=utf-8',
     '.svg': 'image/svg+xml',
   };
-  const sendGzippedFile = (req, res, filePath, isImmutable) => {
+  const sendGzippedFile = async (req, res, filePath, isImmutable) => {
     const ext = path.extname(filePath).toLowerCase();
     const mime = MIME_BY_EXT[ext];
     if (!mime || !/\bgzip\b/i.test(req.headers['accept-encoding'] || '')) return false;
     try {
-      const stat = fs.statSync(filePath);
+      const stat = await fs.promises.stat(filePath);
       const cacheKey = `${filePath}:${stat.mtimeMs}`;
       let gz = gzStaticCache.get(cacheKey);
       if (!gz) {
-        gz = zlib.gzipSync(fs.readFileSync(filePath), { level: 9 });
+        const raw = await fs.promises.readFile(filePath);
+        gz = await gzipAsync(raw, { level: 6 });
         gzStaticCache.set(cacheKey, gz);
       }
       res.setHeader('Content-Type', mime);
@@ -184,21 +188,21 @@ if (fs.existsSync(DIST_DIR)) {
     }
   };
 
-  app.get('/assets/*', (req, res, next) => {
+  app.get('/assets/*', async (req, res, next) => {
     const rel = path.normalize(req.path).replace(/^([/\\])+/, '');
     const full = path.join(DIST_DIR, rel);
-    if (full.startsWith(DIST_DIR) && fs.existsSync(full) && sendGzippedFile(req, res, full, true)) return;
+    if (full.startsWith(DIST_DIR) && (await sendGzippedFile(req, res, full, true))) return;
     next();
   });
 
   app.use('/assets', express.static(path.join(DIST_DIR, 'assets'), { maxAge: '1y', immutable: true }));
   app.use(express.static(DIST_DIR, { index: false, maxAge: '1h' }));
-  app.get('*', (req, res) => {
+  app.get('*', async (req, res) => {
     if (req.path.startsWith('/api')) {
       return res.status(404).json({ error: 'API endpoint not found' });
     }
     const indexPath = path.join(DIST_DIR, 'index.html');
-    if (sendGzippedFile(req, res, indexPath, false)) return;
+    if (await sendGzippedFile(req, res, indexPath, false)) return;
     res.setHeader('Cache-Control', 'no-cache');
     res.sendFile(indexPath);
   });
