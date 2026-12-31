@@ -122,6 +122,9 @@ export default function App() {
   const [showBackup, setShowBackup] = useState(false);
   const [showSettingsMenu, setShowSettingsMenu] = useState(false);
   const [showCmdPalette, setShowCmdPalette] = useState(false);
+
+  const isModifiedClick = (e: React.MouseEvent) =>
+    e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0;
   const [toast, setToast] = useState<{ msg: string; tone: 'ok' | 'err' } | null>(null);
 
   // Global Ctrl+K / Cmd+K Command Palette shortcut
@@ -404,6 +407,7 @@ export default function App() {
           labelEn: 'Customer & Payment',
           icon: BarChart3,
           toneClass: 'bg-[#E8EFF8] text-[#224B85]',
+          href: '#sales?sub=overview',
           onSelect: () => navigateTo('sales', { subTab: 'overview' }),
         },
         {
@@ -413,6 +417,7 @@ export default function App() {
           labelEn: 'Sales & Margin',
           icon: TrendingUp,
           toneClass: 'bg-[#E8F1EC] text-[#234E36]',
+          href: '#sales?sub=performance',
           onSelect: () => navigateTo('sales', { subTab: 'performance' }),
         },
         {
@@ -422,6 +427,7 @@ export default function App() {
           labelEn: 'Staff Performance',
           icon: Target,
           toneClass: 'bg-[#EFE8DF] text-[#3B281A]',
+          href: '#sales?sub=staff',
           onSelect: () => navigateTo('sales', { subTab: 'staff' }),
         },
         {
@@ -431,6 +437,7 @@ export default function App() {
           labelEn: 'Customer Insight',
           icon: Users,
           toneClass: 'bg-[#F8ECE0] text-[#9E5619]',
+          href: '#sales?sub=insight',
           onSelect: () => navigateTo('sales', { subTab: 'insight' }),
         },
         {
@@ -440,6 +447,7 @@ export default function App() {
           labelEn: 'Staff Bonus',
           icon: Award,
           toneClass: 'bg-[#F5EBD8] text-[#7A4B1E]',
+          href: '#sales?sub=bonus',
           onSelect: () => navigateTo('sales', { subTab: 'bonus' }),
         },
       ]
@@ -481,6 +489,7 @@ export default function App() {
           labelEn: tile.labelEn,
           icon: tile.icon,
           toneClass: prodToneById[tile.id] || 'bg-[#EFE8DF] text-[#3B281A]',
+          href: tile.id.startsWith('merch:') ? `#merchandise?sub=${tile.id.slice(6)}` : `#${tile.id}`,
           onSelect: () => {
             if (tile.id.startsWith('merch:')) navigateTo('merchandise', { subTab: tile.id.slice(6) });
             else navigateTo(tile.id);
@@ -499,6 +508,7 @@ export default function App() {
           labelEn: 'Customer Dashboard',
           icon: LayoutDashboard,
           toneClass: 'bg-[#E8F1EC] text-[#234E36]',
+          href: '#membership?sub=dashboard',
           onSelect: () => navigateTo('membership', { subTab: 'dashboard' }),
         },
         {
@@ -508,6 +518,7 @@ export default function App() {
           labelEn: 'Customer Directory',
           icon: Users,
           toneClass: 'bg-[#E8EFF8] text-[#224B85]',
+          href: '#membership?sub=customers',
           onSelect: () => navigateTo('membership', { subTab: 'customers' }),
         },
         {
@@ -517,6 +528,7 @@ export default function App() {
           labelEn: 'E-Voucher Management',
           icon: Ticket,
           toneClass: 'bg-[#F8ECE0] text-[#9E5619]',
+          href: '#membership?sub=vouchers',
           onSelect: () => navigateTo('membership', { subTab: 'vouchers' }),
         },
         {
@@ -526,6 +538,7 @@ export default function App() {
           labelEn: '2027 Tiers & Terms',
           icon: BookOpen,
           toneClass: 'bg-[#F1EAF5] text-[#5D3573]',
+          href: '#membership?sub=policy',
           onSelect: () => navigateTo('membership', { subTab: 'policy' }),
         },
       ]
@@ -554,6 +567,7 @@ export default function App() {
           labelEn: 'Campaigns & Budget',
           icon: Megaphone,
           toneClass: 'bg-[#F5E8E2] text-[#8F3F24]',
+          href: '#marketing?sub=campaigns',
           onSelect: () => navigateTo('marketing', { subTab: 'campaigns' }),
         },
         {
@@ -563,6 +577,7 @@ export default function App() {
           labelEn: 'Briefs & Brand Assets',
           icon: Palette,
           toneClass: 'bg-[#F1EAF5] text-[#5D3573]',
+          href: '#marketing?sub=briefs',
           onSelect: () => navigateTo('marketing', { subTab: 'briefs' }),
         },
         {
@@ -572,6 +587,7 @@ export default function App() {
           labelEn: 'Consignment Partners',
           icon: Handshake,
           toneClass: 'bg-[#E8F1EC] text-[#234E36]',
+          href: '#marketing?sub=consignment',
           onSelect: () => navigateTo('marketing', { subTab: 'consignment' }),
         },
         {
@@ -581,6 +597,7 @@ export default function App() {
           labelEn: 'E-Com & Website',
           icon: Globe,
           toneClass: 'bg-[#E8EFF8] text-[#224B85]',
+          href: '#marketing?sub=ecom',
           onSelect: () => navigateTo('marketing', { subTab: 'ecom' }),
         },
       ]
@@ -623,6 +640,7 @@ export default function App() {
           labelEn: tile.labelEn,
           icon: tile.icon,
           toneClass: opsToneById[tile.id] || 'bg-[#EFE8DF] text-[#3B281A]',
+          href: tile.id === 'orders_3pl' ? '#orders?sub=orders' : `#${tile.id}`,
           onSelect: () => {
             if (tile.id === 'orders_3pl') navigateTo('orders', { subTab: 'orders' });
             else navigateTo(tile.id);
@@ -640,6 +658,7 @@ export default function App() {
           labelEn: 'Warranty (BM-02/03/04)',
           icon: ShieldCheck,
           toneClass: 'bg-[#E8F1EC] text-[#234E36]',
+          href: '#warranty?sub=warranty',
           onSelect: () => navigateTo('warranty', { subTab: 'warranty' }),
         }] : []),
         ...(canDo(user, 'warranty.qc', 'view') || canDo(user, 'warranty.qc_lot', 'view') ? [{
@@ -648,6 +667,7 @@ export default function App() {
           labelEn: 'Supplier QC (Factory & AQL)',
           icon: Factory,
           toneClass: 'bg-[#F8ECE0] text-[#9E5619]',
+          href: '#warranty?sub=qc_supplier',
           onSelect: () => navigateTo('warranty', { subTab: 'qc_supplier' }),
         }] : []),
         ...(canDo(user, 'warranty.support', 'view') ? [{
@@ -656,6 +676,7 @@ export default function App() {
           labelEn: 'Cross-Team Support',
           icon: Clock,
           toneClass: 'bg-[#EFE8DF] text-[#3B281A]',
+          href: '#warranty?sub=support',
           onSelect: () => navigateTo('warranty', { subTab: 'support' }),
         }] : []),
       ];
@@ -798,41 +819,55 @@ export default function App() {
       {/* Compact Warm Light Header (benom hub 3.0 — #FFFDF9 + hairline #E6DDD1 + Espresso #3B281A) */}
       <header className="no-print sticky top-0 z-30 bg-[#FFFDF9]/95 backdrop-blur-md text-[#3B281A] border-b border-[#E6DDD1]">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-[52px] flex items-center justify-between gap-3">
-          {/* Left: Brand + Clean Breadcrumb + Quick Switcher */}
+          {/* Left: Brand + Clean Breadcrumb + Right-Clickable Quick Switcher */}
           <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-            <button
-              type="button"
-              onClick={() => navigateTo('home')}
+            <a
+              href="#home"
+              onClick={e => {
+                if (isModifiedClick(e)) return;
+                e.preventDefault();
+                navigateTo('home');
+              }}
               className="flex items-center gap-1.5 hover:opacity-80 transition-opacity cursor-pointer shrink-0"
-              title={t('Về màn hình chính benom hub 3.0', 'Back to benom hub 3.0 Home')}
+              title={t('Về màn hình chính benom hub 3.0 (Chuột phải để mở tab mới)', 'Back to benom hub 3.0 Home (Right-click to open in new tab)')}
             >
               <span className="text-[19px] font-extrabold tracking-tight text-[#3B281A] leading-none">benom</span>
               <span className="px-1.5 py-0.5 rounded-md bg-[#F3ECE1] border border-[#E6DDD1] text-[#563C28] text-[10px] font-extrabold tracking-tight leading-none">
                 hub 3.0
               </span>
-            </button>
+            </a>
 
             {tab !== 'home' && (
               <div className="flex items-center gap-1.5 min-w-0">
                 <ChevronRight className="w-3.5 h-3.5 text-[#C5B097] shrink-0" />
-                <button
-                  type="button"
-                  onClick={() => navigateTo('home')}
+                <a
+                  href="#home"
+                  onClick={e => {
+                    if (isModifiedClick(e)) return;
+                    e.preventDefault();
+                    navigateTo('home');
+                  }}
                   className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold text-[#6E5543] hover:bg-[#F3ECE1] hover:text-[#3B281A] transition-colors cursor-pointer shrink-0"
+                  title={t('Trang chủ (Chuột phải để mở tab mới)', 'Home (Right-click to open in new tab)')}
                 >
                   <Home className="w-3.5 h-3.5" />
                   {t('Trang chủ', 'Home')}
-                </button>
+                </a>
                 {activeDeptLabel && activeDeptId && (
                   <>
                     <ChevronRight className="hidden sm:block w-3.5 h-3.5 text-[#C5B097] shrink-0" />
-                    <button
-                      type="button"
-                      onClick={() => navigateTo(activeDeptId)}
+                    <a
+                      href={`#${activeDeptId}`}
+                      onClick={e => {
+                        if (isModifiedClick(e)) return;
+                        e.preventDefault();
+                        navigateTo(activeDeptId);
+                      }}
                       className="hidden sm:inline-flex items-center px-2 py-1 rounded-lg text-[11px] font-semibold text-[#6E5543] hover:bg-[#F3ECE1] hover:text-[#3B281A] transition-colors cursor-pointer shrink-0"
+                      title={t(`${activeDeptLabel} (Chuột phải để mở tab mới)`, `${activeDeptLabel} (Right-click to open in new tab)`)}
                     >
                       {activeDeptLabel}
-                    </button>
+                    </a>
                   </>
                 )}
                 <select

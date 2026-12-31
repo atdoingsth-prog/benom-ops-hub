@@ -4,6 +4,15 @@ const _serverCache = new Map();
 const _inFlight = new Map();
 const MAX_CACHE_ENTRIES = 250;
 
+const _cacheStats = {
+  hits: 0,
+  misses: 0,
+  coalesced: 0, // Single-Flight stampede saves
+  sets: 0,
+  evictions: 0,
+  invalidations: 0,
+};
+
 // Heavy 15-min raw analytical bases that only change on CSV imports / Master Product / Supplier updates
 const RAW_ANALYTICS_KEYS = new Set([
   'raw:pos_receipts_lean',
@@ -17,18 +26,24 @@ const RAW_ANALYTICS_KEYS = new Set([
 
 export function getServerCache(key) {
   const hit = _serverCache.get(key);
-  if (hit && hit.exp > Date.now()) return hit.val;
+  if (hit && hit.exp > Date.now()) {
+    _cacheStats.hits += 1;
+    return hit.val;
+  }
   if (hit) _serverCache.delete(key);
+  _cacheStats.misses += 1;
   return undefined;
 }
 
 export function setServerCache(key, val, ttlMs = 45000) {
   if (_serverCache.has(key)) _serverCache.delete(key);
   _serverCache.set(key, { exp: Date.now() + ttlMs, val });
+  _cacheStats.sets += 1;
   while (_serverCache.size > MAX_CACHE_ENTRIES) {
     const oldestKey = _serverCache.keys().next().value;
     if (oldestKey === undefined) break;
     _serverCache.delete(oldestKey);
+    _cacheStats.evictions += 1;
   }
   return val;
 }
@@ -41,7 +56,10 @@ export async function getOrComputeCache(key, ttlMs, computeFn) {
   const hit = getServerCache(key);
   if (hit !== undefined) return hit;
   const pending = _inFlight.get(key);
-  if (pending) return pending;
+  if (pending) {
+    _cacheStats.coalesced += 1;
+    return pending;
+  }
   const promise = Promise.resolve()
     .then(computeFn)
     .then(val => {
@@ -56,6 +74,7 @@ export async function getOrComputeCache(key, ttlMs, computeFn) {
 }
 
 export function clearServerCache(opts) {
+  _cacheStats.invalidations += 1;
   const keepRawAnalytics = Boolean(opts && typeof opts === 'object' && opts.keepRawAnalytics);
   if (!keepRawAnalytics) {
     _serverCache.clear();
@@ -68,6 +87,19 @@ export function clearServerCache(opts) {
   for (const k of Array.from(_inFlight.keys())) {
     if (!RAW_ANALYTICS_KEYS.has(k)) _inFlight.delete(k);
   }
+}
+
+export function getCacheStats() {
+  const totalLookups = _cacheStats.hits + _cacheStats.misses;
+  const hitRatioPct = totalLookups > 0 ? Number(((_cacheStats.hits / totalLookups) * 100).toFixed(1)) : 0;
+  return {
+    ..._cacheStats,
+    total_lookups: totalLookups,
+    hit_ratio_pct: hitRatioPct,
+    active_keys: _serverCache.size,
+    max_keys: MAX_CACHE_ENTRIES,
+    inflight_keys: _inFlight.size,
+  };
 }
 
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000;

@@ -14,6 +14,7 @@ export interface RibbonSubItem {
   labelEn: string;
   icon: LucideIcon;
   toneClass: string;
+  href?: string;
   onSelect: () => void;
 }
 
@@ -25,7 +26,12 @@ export interface LauncherBoxItem {
   subtitleEn?: string;
   icon: LucideIcon;
   toneClass: string;
+  href?: string;
   children?: RibbonSubItem[];
+}
+
+function isModifiedClick(e: React.MouseEvent): boolean {
+  return e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0;
 }
 
 interface Props {
@@ -72,6 +78,7 @@ export default function AppLauncherHome({ items, user, userName, onSelect, onToa
       descEn: string;
       icon: LucideIcon;
       toneClass: string;
+      href?: string;
       onSelect: () => void;
     }> = [];
 
@@ -96,6 +103,7 @@ export default function AppLauncherHome({ items, user, userName, onSelect, onToa
         descEn: 'Calculate 3PL carrier tariffs & installation fees',
         icon: Calculator,
         toneClass: 'bg-[#F1EAF5] text-[#5D3573]',
+        href: '#quote',
         onSelect: () => onNavigate?.('quote'),
       });
     }
@@ -108,6 +116,7 @@ export default function AppLauncherHome({ items, user, userName, onSelect, onToa
         descEn: 'Track delivery & install orders, 3PL AWB, handovers & Warranty',
         icon: Truck,
         toneClass: 'bg-[#E6F2F4] text-[#1D5B6B]',
+        href: '#orders?sub=orders',
         onSelect: () => onNavigate?.('orders', { subTab: 'orders' }),
       });
     }
@@ -220,17 +229,8 @@ export default function AppLauncherHome({ items, user, userName, onSelect, onToa
             <div className="flex flex-wrap items-start gap-2 sm:gap-4">
               {activeRibbonItem.children!.map(sub => {
                 const SubIcon = sub.icon;
-                return (
-                  <button
-                    key={sub.id}
-                    type="button"
-                    onClick={() => {
-                      cancelCloseTimer();
-                      setOpenRibbonId(null);
-                      sub.onSelect();
-                    }}
-                    className="group flex flex-col items-center text-center w-[96px] sm:w-[114px] py-2 px-2 rounded-2xl hover:bg-[#F8F4EC] border border-transparent hover:border-[#E6DDD1] transition-all duration-150 cursor-pointer"
-                  >
+                const inner = (
+                  <>
                     <div
                       className={`w-11 h-11 rounded-2xl flex items-center justify-center transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:shadow-sm ${sub.toneClass}`}
                     >
@@ -239,6 +239,36 @@ export default function AppLauncherHome({ items, user, userName, onSelect, onToa
                     <span className="mt-2 text-[11px] sm:text-xs font-bold text-[#3B281A] leading-tight line-clamp-2 group-hover:text-[#563C28]">
                       {lang === 'en' ? sub.labelEn : sub.labelVi}
                     </span>
+                  </>
+                );
+                const cls = "group flex flex-col items-center text-center w-[96px] sm:w-[114px] py-2 px-2 rounded-2xl hover:bg-[#F8F4EC] border border-transparent hover:border-[#E6DDD1] transition-all duration-150 cursor-pointer";
+                return sub.href ? (
+                  <a
+                    key={sub.id}
+                    href={sub.href}
+                    onClick={e => {
+                      if (isModifiedClick(e)) return;
+                      e.preventDefault();
+                      cancelCloseTimer();
+                      setOpenRibbonId(null);
+                      sub.onSelect();
+                    }}
+                    className={cls}
+                  >
+                    {inner}
+                  </a>
+                ) : (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => {
+                      cancelCloseTimer();
+                      setOpenRibbonId(null);
+                      sub.onSelect();
+                    }}
+                    className={cls}
+                  >
+                    {inner}
                   </button>
                 );
               })}
@@ -283,12 +313,14 @@ export default function AppLauncherHome({ items, user, userName, onSelect, onToa
               const isDimmed = Boolean(activeRibbonItem && !isExpanded);
               const hasRibbon = Boolean(item.children && item.children.length > 0);
               return (
-                <button
+                <a
                   key={item.id}
-                  type="button"
+                  href={item.href || `#${item.id}`}
                   onMouseEnter={() => handleTileHover(item)}
                   onClick={e => {
                     e.stopPropagation();
+                    if (isModifiedClick(e)) return;
+                    e.preventDefault();
                     handleTileClick(item);
                   }}
                   title={lang === 'en' ? item.subtitleEn : item.subtitleVi}
@@ -320,7 +352,7 @@ export default function AppLauncherHome({ items, user, userName, onSelect, onToa
                       <ChevronDown className={`w-3 h-3 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
                     </span>
                   )}
-                </button>
+                </a>
               );
             })}
           </div>
@@ -424,16 +456,8 @@ export default function AppLauncherHome({ items, user, userName, onSelect, onToa
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {salesQuickItems.map((item, idx) => {
                 const SubIcon = item.icon;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      setSalesRibbonOpen(false);
-                      item.onSelect();
-                    }}
-                    className="group flex flex-col items-center text-center p-4 rounded-2xl bg-white hover:bg-[#FAF7F2] border border-[#E6DDD1] hover:border-[#3B281A] hover:-translate-y-0.5 hover:shadow-md transition-all duration-150 cursor-pointer"
-                  >
+                const inner = (
+                  <>
                     <div className="w-full flex items-center justify-between mb-1">
                       <span className="text-[10px] font-bold text-[#9C8B7A] font-mono">0{idx + 1}</span>
                       <span className="text-[10px] font-bold text-[#234E36] opacity-0 group-hover:opacity-100 transition-opacity">
@@ -451,6 +475,34 @@ export default function AppLauncherHome({ items, user, userName, onSelect, onToa
                     <span className="mt-1 text-[11px] text-[#7A6656] leading-snug line-clamp-2">
                       {lang === 'en' ? item.descEn : item.descVi}
                     </span>
+                  </>
+                );
+                const cls = "group flex flex-col items-center text-center p-4 rounded-2xl bg-white hover:bg-[#FAF7F2] border border-[#E6DDD1] hover:border-[#3B281A] hover:-translate-y-0.5 hover:shadow-md transition-all duration-150 cursor-pointer";
+                return item.href ? (
+                  <a
+                    key={item.id}
+                    href={item.href}
+                    onClick={e => {
+                      if (isModifiedClick(e)) return;
+                      e.preventDefault();
+                      setSalesRibbonOpen(false);
+                      item.onSelect();
+                    }}
+                    className={cls}
+                  >
+                    {inner}
+                  </a>
+                ) : (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setSalesRibbonOpen(false);
+                      item.onSelect();
+                    }}
+                    className={cls}
+                  >
+                    {inner}
                   </button>
                 );
               })}

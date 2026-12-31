@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Activity, Check, Clock, Copy, Database, Download, HardDrive, ShieldCheck, Sparkles, X
+  Activity, AlertTriangle, Check, Clock, Copy, Database, Download, Gauge, HardDrive, ShieldCheck, Sparkles, X, Zap
 } from 'lucide-react';
 import { apiDownload, apiGet, apiSend, fmtNum } from '../api';
 import { useI18n } from '../i18n';
@@ -27,6 +27,7 @@ export default function BackupHealthModal({ onClose, onToast }: Props) {
   const [optimizing, setOptimizing] = useState(false);
   const [optResult, setOptResult] = useState<any>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [showSlowQueries, setShowSlowQueries] = useState(false);
 
   const healthUrl = `${window.location.origin}/api/health`;
 
@@ -52,7 +53,12 @@ export default function BackupHealthModal({ onClose, onToast }: Props) {
         `/api/admin/backup?include_media=${includeMedia ? '1' : '0'}`,
         `benom_ops_backup_${tag}_${mode}.json`
       );
-      onToast(`Đã tải xuống bản sao lưu ${includeMedia ? 'đầy đủ (kèm ảnh/chữ ký)' : 'nhanh (nhẹ)'}!`);
+      onToast(
+        t(
+          `Đã tải xuống bản sao lưu ${includeMedia ? 'đầy đủ (kèm ảnh/chữ ký)' : 'nhanh (nhẹ)'}!`,
+          `Downloaded ${includeMedia ? 'full backup (incl. photos & signatures)' : 'lite backup (no Base64 media)'}!`
+        )
+      );
       loadStatus();
     } catch (e: any) {
       onToast(e.message, 'err');
@@ -87,7 +93,7 @@ export default function BackupHealthModal({ onClose, onToast }: Props) {
       setCopiedUrl(true);
       setTimeout(() => setCopiedUrl(false), 2000);
     } catch {
-      onToast('Không thể sao chép tự động — hãy bôi đen URL bên dưới.', 'err');
+      onToast(t('Không thể sao chép tự động — hãy bôi đen URL bên dưới.', 'Unable to copy automatically — please highlight the URL below.'), 'err');
     }
   };
 
@@ -159,6 +165,106 @@ export default function BackupHealthModal({ onClose, onToast }: Props) {
                   <div className="text-[11px] text-[#6e5543] mt-0.5">{t('Giờ VN:', 'VN Time:')} {status.vn_time}</div>
                 </div>
               </div>
+
+              {/* DB & Cache Observability (P50 / P95 / P99, Cache Hit Ratio, Single-Flight Stampede Protection & Slow Queries) */}
+              {status.performance && (
+                <div className="p-4 rounded-xl bg-[#FAF7F2] border border-[#E6DDD1] space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-bold text-sm text-[#3B281A] flex items-center gap-1.5">
+                      <Gauge className="w-4 h-4 text-[#224B85]" />
+                      {t('Hiệu Năng DB & Cache (Observability)', 'DB & Cache Performance (Observability)')}
+                    </div>
+                    <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-white border border-[#E6DDD1] text-[#6e5543]">
+                      {t('Đo từ lúc khởi động server', 'Since server start')}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {/* Cache Hit Ratio & Single-Flight */}
+                    <div className="p-3 rounded-xl bg-white border border-[#E6DDD1] space-y-1">
+                      <div className="flex items-center justify-between text-[11px] text-[#6e5543]">
+                        <span>{t('Tỷ lệ Cache Hit', 'Cache Hit Ratio')}</span>
+                        <Zap className="w-3.5 h-3.5 text-[#234E36]" />
+                      </div>
+                      <div className="text-lg font-extrabold font-mono text-[#234E36]">
+                        {status.performance.cache?.hit_ratio_pct ?? 0}%
+                      </div>
+                      <div className="text-[10.5px] text-[#6e5543]">
+                        {t('Hit/Miss:', 'Hit/Miss:')} <strong className="font-mono">{fmtNum(status.performance.cache?.hits || 0)}/{fmtNum(status.performance.cache?.misses || 0)}</strong>
+                        {' • '}Keys: <strong className="font-mono">{status.performance.cache?.active_keys || 0}/{status.performance.cache?.max_keys || 250}</strong>
+                      </div>
+                      {(status.performance.cache?.coalesced || 0) > 0 && (
+                        <div className="text-[10px] text-[#224B85] font-semibold">
+                          ✓ Single-Flight {t('chống Stampede:', 'coalesced:')} {fmtNum(status.performance.cache.coalesced)} req
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Query Latency P50 / P95 / P99 */}
+                    <div className="p-3 rounded-xl bg-white border border-[#E6DDD1] space-y-1">
+                      <div className="flex items-center justify-between text-[11px] text-[#6e5543]">
+                        <span>{t('Độ trễ DB (P50 / P95 / P99)', 'DB Latency (P50 / P95 / P99)')}</span>
+                        <Activity className="w-3.5 h-3.5 text-[#224B85]" />
+                      </div>
+                      <div className="text-sm font-extrabold font-mono text-[#3B281A] mt-0.5">
+                        {status.performance.db?.p50_ms ?? 0}ms / <span className={(status.performance.db?.p95_ms || 0) >= 200 ? 'text-[#9A2B26]' : 'text-[#224B85]'}>{status.performance.db?.p95_ms ?? 0}ms</span> / {status.performance.db?.p99_ms ?? 0}ms
+                      </div>
+                      <div className="text-[10.5px] text-[#6e5543]">
+                        {t('Tổng query:', 'Queries:')} <strong className="font-mono">{fmtNum(status.performance.db?.total_queries || 0)}</strong>
+                        {' • '}Avg: <strong className="font-mono">{status.performance.db?.avg_ms ?? 0}ms</strong>
+                      </div>
+                    </div>
+
+                    {/* Slow Queries > 200ms */}
+                    <div className="p-3 rounded-xl bg-white border border-[#E6DDD1] space-y-1">
+                      <div className="flex items-center justify-between text-[11px] text-[#6e5543]">
+                        <span>{t(`Truy vấn chậm (≥ ${status.performance.db?.slow_threshold_ms || 200}ms)`, `Slow Queries (≥ ${status.performance.db?.slow_threshold_ms || 200}ms)`)}</span>
+                        <AlertTriangle className={`w-3.5 h-3.5 ${(status.performance.db?.slow_count || 0) > 0 ? 'text-amber-600' : 'text-[#234E36]'}`} />
+                      </div>
+                      <div className={`text-lg font-extrabold font-mono ${(status.performance.db?.slow_count || 0) > 0 ? 'text-amber-700' : 'text-[#234E36]'}`}>
+                        {fmtNum(status.performance.db?.slow_count || 0)}
+                      </div>
+                      <div className="flex items-center justify-between text-[10.5px] text-[#6e5543]">
+                        <span>Max: <strong className="font-mono">{status.performance.db?.max_ms ?? 0}ms</strong></span>
+                        {(status.performance.db?.slow_queries?.length || 0) > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setShowSlowQueries(v => !v)}
+                            className="text-[#224B85] font-bold hover:underline cursor-pointer"
+                          >
+                            {showSlowQueries ? t('Ẩn chi tiết', 'Hide') : t('Xem SQL chậm', 'Inspect SQL')}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {showSlowQueries && (status.performance.db?.slow_queries?.length || 0) > 0 && (
+                    <div className="bg-white rounded-lg border border-amber-200 overflow-x-auto">
+                      <table className="w-full text-[11px] text-left">
+                        <thead className="bg-amber-50/70 text-[#6e5543] border-b border-amber-200">
+                          <tr>
+                            <th className="py-1.5 px-2.5">{t('Giờ VN', 'Time')}</th>
+                            <th className="py-1.5 px-2">{t('Loại', 'Op')}</th>
+                            <th className="py-1.5 px-2 text-right">Latency</th>
+                            <th className="py-1.5 px-2.5">SQL</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#F0E9DF]">
+                          {status.performance.db.slow_queries.map((sq: any, idx: number) => (
+                            <tr key={idx}>
+                              <td className="py-1.5 px-2.5 font-mono text-[10px] whitespace-nowrap">{sq.time}</td>
+                              <td className="py-1.5 px-2 font-mono text-[10px] font-bold text-[#224B85]">{sq.op}</td>
+                              <td className="py-1.5 px-2 font-mono text-right font-bold text-[#9A2B26] whitespace-nowrap">{sq.ms}ms</td>
+                              <td className="py-1.5 px-2.5 font-mono text-[10px] text-[#3B281A] max-w-[320px] truncate" title={sq.sql}>{sq.sql}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* 1-Click Backup Actions */}
               <div className="p-4 rounded-xl bg-emerald-50/60 border border-[#234E36]/30 space-y-3">
@@ -265,7 +371,7 @@ export default function BackupHealthModal({ onClose, onToast }: Props) {
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {status.tables.map((tbl: any) => (
                     <div key={tbl.table} className="px-2.5 py-2 rounded-lg border border-[#EFE7DC] bg-white flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-[#6e5543] truncate" title={tbl.table}>{tbl.label}</span>
+                      <span className="text-[11px] text-[#6e5543] truncate" title={tbl.table}>{lang === 'en' ? (tbl.label_en || tbl.label) : tbl.label}</span>
                       <span className="font-bold text-[#3B281A] shrink-0">{fmtNum(tbl.rows)}</span>
                     </div>
                   ))}

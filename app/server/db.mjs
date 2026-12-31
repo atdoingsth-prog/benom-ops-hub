@@ -43,6 +43,58 @@ function normalizeRow(row) {
 
 const TRANSIENT_DB_ERR_RE = /SQLITE_BUSY|database is locked|ECONNRESET|ETIMEDOUT|EAI_AGAIN|UND_ERR|fetch failed|network|socket hang up|HTTP status 50[234]/i;
 
+// ─── Lightweight DB Query Observability (P50 / P95 / P99 & Slow Query > 200ms) ───
+const SLOW_QUERY_MS = 200;
+const MAX_LATENCY_SAMPLES = 500;
+const MAX_SLOW_LOGS = 25;
+const _dbPerf = {
+  totalQueries: 0,
+  slowCount: 0,
+  maxMs: 0,
+  samples: [],
+  slowQueries: [],
+};
+
+function sanitizeSql(sql) {
+  return String(sql || '').replace(/\s+/g, ' ').trim().slice(0, 140);
+}
+
+function recordDbQuery(op, sql, durationMs) {
+  const ms = Number(durationMs.toFixed(1));
+  _dbPerf.totalQueries += 1;
+  if (ms > _dbPerf.maxMs) _dbPerf.maxMs = ms;
+  _dbPerf.samples.push(ms);
+  if (_dbPerf.samples.length > MAX_LATENCY_SAMPLES) _dbPerf.samples.shift();
+  if (ms >= SLOW_QUERY_MS) {
+    _dbPerf.slowCount += 1;
+    const vnTime = new Date(Date.now() + 7 * 3600000).toISOString().slice(11, 19);
+    _dbPerf.slowQueries.unshift({ op, ms, time: vnTime, sql: sanitizeSql(sql) });
+    if (_dbPerf.slowQueries.length > MAX_SLOW_LOGS) _dbPerf.slowQueries.pop();
+  }
+}
+
+export function getDbPerfStats() {
+  const arr = [..._dbPerf.samples].sort((a, b) => a - b);
+  const pct = (p) => {
+    if (!arr.length) return 0;
+    const idx = Math.min(arr.length - 1, Math.floor((p / 100) * arr.length));
+    return arr[idx];
+  };
+  const avg = arr.length ? Number((arr.reduce((s, x) => s + x, 0) / arr.length).toFixed(1)) : 0;
+  return {
+    total_queries: _dbPerf.totalQueries,
+    sample_size: arr.length,
+    avg_ms: avg,
+    p50_ms: pct(50),
+    p95_ms: pct(95),
+    p99_ms: pct(99),
+    max_ms: _dbPerf.maxMs,
+    slow_threshold_ms: SLOW_QUERY_MS,
+    slow_count: _dbPerf.slowCount,
+    slow_queries: _dbPerf.slowQueries.slice(0, 15),
+  };
+}
+
 async function withDbRetry(opName, fn) {
   let lastErr;
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -64,25 +116,45 @@ async function withDbRetry(opName, fn) {
 }
 
 export async function dbAll(sql, args = []) {
-  const res = await withDbRetry('dbAll', () => getClient().execute({ sql, args }));
-  return res.rows.map(normalizeRow);
+  const t0 = performance.now();
+  try {
+    const res = await withDbRetry('dbAll', () => getClient().execute({ sql, args }));
+    return res.rows.map(normalizeRow);
+  } finally {
+    recordDbQuery('dbAll', sql, performance.now() - t0);
+  }
 }
 
 export async function dbGet(sql, args = []) {
-  const res = await withDbRetry('dbGet', () => getClient().execute({ sql, args }));
-  return res.rows.length ? normalizeRow(res.rows[0]) : undefined;
+  const t0 = performance.now();
+  try {
+    const res = await withDbRetry('dbGet', () => getClient().execute({ sql, args }));
+    return res.rows.length ? normalizeRow(res.rows[0]) : undefined;
+  } finally {
+    recordDbQuery('dbGet', sql, performance.now() - t0);
+  }
 }
 
 export async function dbRun(sql, args = []) {
-  const res = await withDbRetry('dbRun', () => getClient().execute({ sql, args }));
-  return {
-    rowsAffected: res.rowsAffected,
-    lastInsertRowid: res.lastInsertRowid !== undefined ? Number(res.lastInsertRowid) : 0,
-  };
+  const t0 = performance.now();
+  try {
+    const res = await withDbRetry('dbRun', () => getClient().execute({ sql, args }));
+    return {
+      rowsAffected: res.rowsAffected,
+      lastInsertRowid: res.lastInsertRowid !== undefined ? Number(res.lastInsertRowid) : 0,
+    };
+  } finally {
+    recordDbQuery('dbRun', sql, performance.now() - t0);
+  }
 }
 
 export async function dbBatch(statements) {
-  return withDbRetry('dbBatch', () => getClient().batch(statements, 'write'));
+  const t0 = performance.now();
+  try {
+    return await withDbRetry('dbBatch', () => getClient().batch(statements, 'write'));
+  } finally {
+    recordDbQuery('dbBatch', `BATCH(${statements?.length || 0}): ${statements?.[0]?.sql || ''}`, performance.now() - t0);
+  }
 }
 
 /**

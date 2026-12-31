@@ -70,6 +70,7 @@ const ENTITY_OPTIONS_EN = [
   ['STAFF_KPI', 'Staff Sales KPI Targets'],
   ['ORDER_CHANNEL', 'Order Channel & Sales Rep'],
   ['SALES_BONUS', 'Staff Bonus (BEN-SAL-Bonus)'],
+  ['GP_ADJUSTMENT', 'GP% Adjustments (Monthly Claimback)'],
   ['ALLOWANCE', 'Tech Allowance Lock/Unlock'],
   ['DELIVERY_3PL', '3PL Fees (POS)'],
   ['shipping_tariffs', '3PL Shipping Tariffs'],
@@ -168,8 +169,8 @@ export default function AuditLogModal({ onClose, onToast }: Props) {
                     <div className="text-[#2A1E15] font-medium">{l.summary}</div>
                     {(l.before_json || l.after_json) && (
                       <div className="text-[10px] font-mono text-[#6e5543] bg-[#FAF7F2] px-2 py-1 rounded border border-[#EFE7DC] break-all">
-                        {l.before_json ? <span>Trước: {l.before_json} </span> : null}
-                        {l.after_json ? <span>→ Sau: {l.after_json}</span> : null}
+                        {l.before_json ? <span>{t('Trước:', 'Before:')} {l.before_json} </span> : null}
+                        {l.after_json ? <span>{t('→ Sau:', '→ After:')} {l.after_json}</span> : null}
                       </div>
                     )}
                   </div>
