@@ -199,7 +199,7 @@ export default function AllTransactionsOrdersPanel({ user, onToast, onNavigate }
   const delDeltaMsg = (prevDel: boolean, nextDel: boolean, slipNo: string, tr: typeof t) => {
     if (prevDel !== nextDel) {
       return nextDel
-        ? tr(`Đã chuyển đơn ${slipNo} sang Delivery (Action → Operations)`, `Switched ${slipNo} to Delivery (Action → Operations)`)
+        ? tr(`Đã chuyển đơn ${slipNo} sang Delivery (Thao tác → Shipments)`, `Switched ${slipNo} to Delivery (Action → Shipments)`)
         : tr(`Đã chuyển đơn ${slipNo} sang Non-Delivery`, `Switched ${slipNo} to Non-Delivery`);
     }
     return tr(`Đã lưu cập nhật đơn ${slipNo}`, `Saved updates for ${slipNo}`);
@@ -455,9 +455,9 @@ export default function AllTransactionsOrdersPanel({ user, onToast, onNavigate }
                           type="button"
                           onClick={() => jumpToOperations(row)}
                           className="px-2 py-1 rounded-lg bg-blue-50 border border-blue-200 text-[#224B85] text-[10px] font-bold hover:bg-blue-100 inline-flex items-center gap-0.5 cursor-pointer"
-                          title={t('Mở thông tin giao hàng & lắp đặt bên Operations ở tab mới', 'Open Delivery & Install in Operations (new tab)')}
+                          title={t('Mở thông tin giao hàng & lắp đặt bên Shipments Tracking & 3PL ở tab mới', 'Open Delivery & Install in Shipments Tracking & 3PL (new tab)')}
                         >
-                          Operations <ArrowUpRight className="w-3 h-3" />
+                          Shipments <ArrowUpRight className="w-3 h-3" />
                         </button>
                       )}
                     </div>
@@ -546,7 +546,7 @@ export default function AllTransactionsOrdersPanel({ user, onToast, onNavigate }
                       onClick={() => jumpToOperations(selectedRow)}
                       className="px-3 py-1.5 rounded-lg bg-[#224B85] text-white font-bold hover:bg-[#1a3a68] inline-flex items-center gap-1 cursor-pointer"
                     >
-                      {t('Xem bên Operations (Giao & Lắp)', 'Open in Operations')} <ArrowUpRight className="w-3.5 h-3.5" />
+                      {t('Xem bên Shipments (Giao & Lắp)', 'Open in Shipments')} <ArrowUpRight className="w-3.5 h-3.5" />
                     </button>
                   )}
                 </div>
@@ -577,8 +577,8 @@ export default function AllTransactionsOrdersPanel({ user, onToast, onNavigate }
                   </select>
                   <div className="text-[10.5px] text-[#7A6656] mt-1">
                     {t(
-                      'Mẹo: Đơn không freeship hoặc không có dòng phí ship trong hóa đơn có thể chỉnh tay sang Delivery — cột Action sẽ tự chuyển sang Operations.',
-                      'Tip: Orders without a shipping fee line can be switched manually to Delivery — the Action column switches to Operations automatically.'
+                      'Mẹo: Đơn không freeship hoặc không có dòng phí ship trong hóa đơn có thể chỉnh tay sang Delivery — cột Thao tác sẽ tự hiện nút Shipments.',
+                      'Tip: Orders without a shipping fee line can be switched manually to Delivery — the Action column switches to Shipments automatically.'
                     )}
                   </div>
                 </div>

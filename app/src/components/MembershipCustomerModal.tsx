@@ -469,10 +469,10 @@ export default function MembershipCustomerModal({
                                       const url = `${window.location.origin}/#orders?sub=orders&invoice=${encodeURIComponent(o.slip_no)}`;
                                       window.open(url, '_blank', 'noopener');
                                     }}
-                                    title={t('Mở đơn hàng trong Operations ở tab mới', 'Open order in Operations in a new tab')}
+                                    title={t('Mở đơn hàng trong Shipments Tracking & 3PL ở tab mới', 'Open order in Shipments Tracking & 3PL in a new tab')}
                                     className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 text-[10px] font-bold cursor-pointer"
                                   >
-                                    Ops ↗
+                                    Shipments ↗
                                   </button>
                                 )}
                                 {canUpdate && (
