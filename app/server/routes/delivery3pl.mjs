@@ -686,7 +686,7 @@ delivery3plRouter.post('/api/delivery-tracking/upload-pos', uploadDisk.single('f
   }
 }));
 
-delivery3plRouter.get('/api/delivery-tracking/:slipNo/detail', requireAnyPerm(['delivery3pl', 'view'], ['sales', 'view']), wrap(async (req, res) => {
+delivery3plRouter.get('/api/delivery-tracking/:slipNo/detail', requireAnyPerm(['delivery3pl', 'view'], ['sales', 'view'], ['warranty', 'view']), wrap(async (req, res) => {
   const slipNo = String(req.params.slipNo || '').trim();
   if (!slipNo) return res.status(400).json({ error: 'Thiếu mã hóa đơn (Slip No.)' });
 

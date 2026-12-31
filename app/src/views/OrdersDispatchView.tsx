@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import {
   BarChart3, Calculator, Calendar, Check, CheckCircle2, ClipboardCheck, Edit3, FileOutput, GitMerge,
-  Plus, Printer, Search, Smartphone, Star, Trash2, Truck, X
+  Plus, Printer, Search, ShieldCheck, Smartphone, Star, Trash2, Truck, X
 } from 'lucide-react';
 import { apiGet, apiGetPage, apiSend, AuthUser, canDo, fmtVnd, NavIntent, normalizeRole, PrintDoc } from '../api';
 import type { KtvEntry } from '../components/KtvListPicker';
@@ -1064,14 +1064,39 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                         )}
                       </td>
                       <td className="py-2.5 px-2 text-center">
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          o.status === 'Merged' ? 'bg-purple-100 text-purple-900' :
-                          o.status === 'Cancelled' ? 'bg-red-50 text-[#9A2B26]' :
-                          o.status === 'Done' ? 'bg-emerald-50 text-[#234E36]' :
-                          o.status === 'In Transit' ? 'bg-blue-50 text-[#224B85]' : 'bg-amber-50 text-amber-800'
-                        }`}>
-                          {tr(o.status)}
-                        </span>
+                        <div className="flex flex-col items-center gap-1">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            o.status === 'Merged' ? 'bg-purple-100 text-purple-900' :
+                            o.status === 'Cancelled' ? 'bg-red-50 text-[#9A2B26]' :
+                            o.status === 'Done' ? 'bg-emerald-50 text-[#234E36]' :
+                            o.status === 'In Transit' ? 'bg-blue-50 text-[#224B85]' : 'bg-amber-50 text-amber-800'
+                          }`}>
+                            {tr(o.status)}
+                          </span>
+                          {Array.isArray(o.warranties) && o.warranties.length > 0 && (
+                            <div className="flex flex-wrap justify-center gap-1">
+                              {o.warranties.map((w: any) => {
+                                const done = w.status === 'Resolved' || w.status === 'Closed';
+                                return (
+                                  <button
+                                    type="button"
+                                    key={w.id || w.ticket_no}
+                                    onClick={() => window.open(`/#warranty?sub=warranty&ticket=${encodeURIComponent(w.ticket_no)}`, '_blank', 'noopener')}
+                                    className={`px-1.5 py-0.5 rounded border text-[9px] font-bold inline-flex items-center gap-0.5 cursor-pointer hover:opacity-85 ${
+                                      done
+                                        ? 'bg-emerald-50 text-[#234E36] border-emerald-200'
+                                        : 'bg-rose-50 text-[#9A2B26] border-rose-200'
+                                    }`}
+                                    title={`${w.ticket_no} • ${w.product_name || ''} • ${w.status} (Cấp ${w.service_level || 'C1'})`}
+                                  >
+                                    <ShieldCheck className="w-2.5 h-2.5 shrink-0" />
+                                    {done ? t('Đã BH', 'Warr. Done') : t('Đang BH', 'In Warr.')} {w.ticket_no}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
                       </td>
                       <td className="py-2.5 px-3 text-right whitespace-nowrap space-x-1">
                         {canManageOrders && (
@@ -1122,6 +1147,16 @@ export default function OrdersDispatchView({ user, onToast, onPrint, onNavigate,
                           </button>
                         ) : (
                           <span className="text-[10px] text-[#6e5543]">{t('Chưa có BB', 'No doc')}</span>
+                        )}
+                        {canDo(user, 'warranty', 'view') && o.invoice_no && (
+                          <button
+                            type="button"
+                            onClick={() => window.open(`/#warranty?sub=warranty&newForInvoice=${encodeURIComponent(o.invoice_no)}`, '_blank', 'noopener')}
+                            className="ml-1 px-2 py-1 rounded bg-emerald-50 border border-emerald-200 text-[#234E36] hover:bg-emerald-100 text-[10px] font-semibold cursor-pointer align-middle inline-flex items-center gap-0.5"
+                            title={t('Tạo phiếu Bảo hành BM-02 tự động điền hóa đơn & sản phẩm', 'Create BM-02 Warranty Ticket prefilled with this invoice')}
+                          >
+                            <ShieldCheck className="w-3 h-3" /> {t('Bảo hành', 'Warranty')}
+                          </button>
                         )}
                         {onNavigate && canDo(user, 'sales', 'view') && (
                           <button

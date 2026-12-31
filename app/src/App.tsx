@@ -93,6 +93,10 @@ function parseHashLocation(): { tab: string; intent: NavIntent | null } {
   if (invoice) intent.searchInvoice = invoice;
   const orderId = Number(params.get('orderId'));
   if (Number.isFinite(orderId) && orderId > 0) intent.openOrderId = orderId;
+  const newForInvoice = params.get('newForInvoice');
+  if (newForInvoice) intent.newForInvoice = newForInvoice;
+  const ticket = params.get('ticket');
+  if (ticket) intent.openTicketNo = ticket;
   return { tab: resolvedTab, intent };
 }
 
@@ -627,73 +631,41 @@ export default function App() {
       });
     }
 
-    // 6. QC & Hậu mãi
+    // 6. QC & Hậu mãi (3 nhóm chuẩn SOD: Bảo hành [BM-02/03/04] • QC Nhà cung cấp [Trả xưởng & AQL] • Support)
     if (canDo(user, 'warranty', 'view')) {
       const warrantyChildren = [
-        {
+        ...(canDo(user, 'warranty.warranty', 'view') || canDo(user, 'warranty.bm03', 'view') || canDo(user, 'warranty.bm04', 'view') ? [{
           id: 'warranty:warranty',
-          perm: 'warranty.warranty',
-          labelVi: 'Bảo hành BM-02',
-          labelEn: 'Warranty BM-02',
+          labelVi: 'Bảo hành (BM-02/03/04)',
+          labelEn: 'Warranty (BM-02/03/04)',
           icon: ShieldCheck,
           toneClass: 'bg-[#E8F1EC] text-[#234E36]',
           onSelect: () => navigateTo('warranty', { subTab: 'warranty' }),
-        },
-        {
-          id: 'warranty:bm03',
-          perm: 'warranty.bm03',
-          labelVi: 'Kiểm định BM-03',
-          labelEn: 'Inspection BM-03',
-          icon: ClipboardList,
-          toneClass: 'bg-[#E8EFF8] text-[#224B85]',
-          onSelect: () => navigateTo('warranty', { subTab: 'bm03' }),
-        },
-        {
-          id: 'warranty:bm04',
-          perm: 'warranty.bm04',
-          labelVi: 'Sự cố 3PL BM-04',
-          labelEn: '3PL Claims BM-04',
-          icon: AlertOctagon,
-          toneClass: 'bg-[#F8E7E6] text-[#9A2B26]',
-          onSelect: () => navigateTo('warranty', { subTab: 'bm04' }),
-        },
-        {
-          id: 'warranty:qc',
-          perm: 'warranty.qc',
-          labelVi: 'QC Trả xưởng NCC',
-          labelEn: 'Factory QC Returns',
+        }] : []),
+        ...(canDo(user, 'warranty.qc', 'view') || canDo(user, 'warranty.qc_lot', 'view') ? [{
+          id: 'warranty:qc_supplier',
+          labelVi: 'QC Nhà cung cấp',
+          labelEn: 'Supplier QC (Factory & AQL)',
           icon: Factory,
           toneClass: 'bg-[#F8ECE0] text-[#9E5619]',
-          onSelect: () => navigateTo('warranty', { subTab: 'qc' }),
-        },
-        {
-          id: 'warranty:qc_lot',
-          perm: 'warranty.qc_lot',
-          labelVi: 'QC Kiểm hàng Lô (AQL & CAPA)',
-          labelEn: 'QC Lot Inspection (AQL & CAPA)',
-          icon: ClipboardCheck,
-          toneClass: 'bg-[#E6F1EE] text-[#1D544A]',
-          onSelect: () => navigateTo('warranty', { subTab: 'qc_lot' }),
-        },
-        {
+          onSelect: () => navigateTo('warranty', { subTab: 'qc_supplier' }),
+        }] : []),
+        ...(canDo(user, 'warranty.support', 'view') ? [{
           id: 'warranty:support',
-          perm: 'warranty.support',
           labelVi: 'Giờ Support chéo',
           labelEn: 'Cross-Team Support',
           icon: Clock,
           toneClass: 'bg-[#EFE8DF] text-[#3B281A]',
           onSelect: () => navigateTo('warranty', { subTab: 'support' }),
-        },
-      ]
-        .filter(item => canDo(user, item.perm, 'view'))
-        .map(({ perm: _perm, ...rest }) => rest);
+        }] : []),
+      ];
 
       boxes.push({
         id: 'warranty',
         labelVi: 'QC & Hậu mãi',
         labelEn: 'QC & Warranty',
-        subtitleVi: 'BM-02 • BM-03 • BM-04 • QC Xưởng & AQL • Support',
-        subtitleEn: 'BM-02 • BM-03 • BM-04 • Factory QC & AQL • Support',
+        subtitleVi: 'Bảo hành (BM-02/03/04) • QC Nhà cung cấp • Support',
+        subtitleEn: 'Warranty (BM-02/03/04) • Supplier QC • Support',
         icon: ShieldCheck,
         toneClass: 'bg-[#F8E7E6] text-[#9A2B26]',
         children: warrantyChildren.length > 0 ? warrantyChildren : undefined,

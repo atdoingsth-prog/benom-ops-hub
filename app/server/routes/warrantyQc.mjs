@@ -71,7 +71,16 @@ warrantyQcRouter.get('/api/warranty/counts', requirePerm('warranty', 'view'), wr
 warrantyQcRouter.get('/api/warranty', requirePerm('warranty', 'view'), wrap(async (_req, res) => {
   const cached = getServerCache('warranty:list');
   if (cached) return res.json(cached);
-  res.json(setServerCache('warranty:list', await dbAll('SELECT * FROM warranty_tickets ORDER BY id DESC'), 45000));
+  const rows = await dbAll(`
+    SELECT wt.*,
+           COALESCE(p.category, '') as product_category,
+           COALESCE(p.product_family, '') as product_family,
+           COALESCE(p.supplier_name, '') as supplier_name
+    FROM warranty_tickets wt
+    LEFT JOIN products p ON p.barcode = wt.barcode
+    ORDER BY wt.id DESC
+  `);
+  res.json(setServerCache('warranty:list', rows, 45000));
 }));
 
 warrantyQcRouter.post('/api/warranty', requirePerm('warranty', 'create'), wrap(async (req, res) => {
@@ -79,6 +88,10 @@ warrantyQcRouter.post('/api/warranty', requirePerm('warranty', 'create'), wrap(a
   const ticketNo = await nextTicketNo();
   const lvl = b.service_level || 'C1';
   const resolveHrs = lvl === 'C3' ? 240 : 48;
+  const inWarranty = b.is_in_warranty ? 1 : 0;
+  const feeService = b.fee_service !== undefined && b.fee_service !== ''
+    ? num(b.fee_service)
+    : (inWarranty ? 0 : 100000);
 
   const r = await dbRun(`
     INSERT INTO warranty_tickets (
@@ -90,11 +103,13 @@ warrantyQcRouter.post('/api/warranty', requirePerm('warranty', 'create'), wrap(a
   `, [
     ticketNo, b.invoice_no || '', b.handover_no || '', b.customer_name || '', b.customer_phone || '',
     b.address || '', b.barcode || '', b.product_name || '', b.channel || 'Zalo OA',
-    b.issue_desc || '', lvl, b.is_in_warranty ? 1 : 0,
-    b.is_in_warranty ? 0 : (num(b.fee_service) || 100000), num(b.fee_parts), num(b.fee_ship),
+    b.issue_desc || '', lvl, inWarranty,
+    feeService, num(b.fee_parts), num(b.fee_ship),
     b.ktv_assigned || 'Trần Anh Tuyến', 'New',
     getVnDateTime(2), getVnDateTime(24), getVnDateTime(resolveHrs)
   ]);
+  clearServerCache({ keepRawAnalytics: true });
+  await logAudit(req, 'CREATE_WARRANTY', 'WARRANTY', ticketNo, `Tạo ticket bảo hành ${ticketNo} (${lvl}) — HĐ ${b.invoice_no || 'N/A'} • ${b.product_name || b.barcode}`);
   res.json({ id: r.lastInsertRowid, ticket_no: ticketNo });
 }));
 
@@ -107,11 +122,31 @@ warrantyQcRouter.put('/api/warranty/:id', requirePerm('warranty', 'update'), wra
   const nextStatus = b.status || existing.status;
   const respondedAt = existing.responded_at || (nextStatus !== 'New' ? nowVn : '');
   const resolvedAt = existing.resolved_at || (['Resolved', 'Closed'].includes(nextStatus) ? nowVn : '');
+  const nextInWarranty = b.is_in_warranty !== undefined ? (b.is_in_warranty ? 1 : 0) : existing.is_in_warranty;
+  const nextFeeService = b.fee_service !== undefined ? num(b.fee_service) : num(existing.fee_service);
+  const nextFeeParts = b.fee_parts !== undefined ? num(b.fee_parts) : num(existing.fee_parts);
+  const nextFeeShip = b.fee_ship !== undefined ? num(b.fee_ship) : num(existing.fee_ship);
 
   await dbRun(
-    `UPDATE warranty_tickets SET status=?, service_level=?, ktv_assigned=?, resolution_note=?, bm03_no=?, bm04_no=?, responded_at=?, resolved_at=? WHERE id=?`,
-    [nextStatus, b.service_level || existing.service_level, b.ktv_assigned ?? existing.ktv_assigned, b.resolution_note ?? existing.resolution_note, b.bm03_no ?? existing.bm03_no, b.bm04_no ?? existing.bm04_no, respondedAt, resolvedAt, req.params.id]
+    `UPDATE warranty_tickets SET status=?, service_level=?, is_in_warranty=?, fee_service=?, fee_parts=?, fee_ship=?, ktv_assigned=?, resolution_note=?, bm03_no=?, bm04_no=?, responded_at=?, resolved_at=? WHERE id=?`,
+    [
+      nextStatus,
+      b.service_level || existing.service_level,
+      nextInWarranty,
+      nextFeeService,
+      nextFeeParts,
+      nextFeeShip,
+      b.ktv_assigned ?? existing.ktv_assigned,
+      b.resolution_note ?? existing.resolution_note,
+      b.bm03_no ?? existing.bm03_no,
+      b.bm04_no ?? existing.bm04_no,
+      respondedAt,
+      resolvedAt,
+      req.params.id,
+    ]
   );
+  clearServerCache({ keepRawAnalytics: true });
+  await logAudit(req, 'UPDATE_WARRANTY', 'WARRANTY', existing.ticket_no, `Cập nhật ${existing.ticket_no}: ${existing.status} → ${nextStatus}`);
   res.json({ ok: true, responded_at: respondedAt, resolved_at: resolvedAt });
 }));
 

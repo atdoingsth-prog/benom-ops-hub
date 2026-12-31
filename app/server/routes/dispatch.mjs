@@ -164,11 +164,12 @@ dispatchRouter.get('/api/orders', requirePerm('orders', 'view'), wrap(async (req
   const orderIds = orders.map(o => o.id);
   const invoiceNos = Array.from(new Set(orders.map(o => o.invoice_no).filter(Boolean)));
 
-  const [allItems, allHos, mergedChildren, allSlips] = await Promise.all([
+  const [allItems, allHos, mergedChildren, allSlips, allWarranties] = await Promise.all([
     batchQueryByIds(`SELECT id, order_id, barcode, product_name, unit, qty, net_weight_g, source_warehouse, moving_no, orig_order_id, orig_invoice FROM order_items WHERE order_id IN`, orderIds),
     batchQueryByIds(`SELECT id, doc_no, doc_type, invoice_no, status, csat_rating FROM handovers WHERE invoice_no IN`, invoiceNos),
     batchQueryByIds(`SELECT id, invoice_no, customer_name, customer_paid_fee, shipping_fee_3pl, merged_into_order_id FROM orders WHERE merged_into_order_id IN`, orderIds),
     batchQueryByIds(`SELECT id, slip_no, slip_type, ref_invoice, status FROM warehouse_slips WHERE ref_invoice IN`, invoiceNos),
+    batchQueryByIds(`SELECT id, ticket_no, invoice_no, barcode, product_name, service_level, status, is_in_warranty, fee_service, fee_parts, fee_ship, resolved_at, bm03_no, bm04_no FROM warranty_tickets WHERE invoice_no IN`, invoiceNos),
   ]);
 
   const itemMap = new Map();
@@ -195,6 +196,12 @@ dispatchRouter.get('/api/orders', requirePerm('orders', 'view'), wrap(async (req
     arr.push(ws);
     slipMap.set(ws.ref_invoice, arr);
   }
+  const warrantyMap = new Map();
+  for (const wt of allWarranties) {
+    const arr = warrantyMap.get(wt.invoice_no) || [];
+    arr.push(wt);
+    warrantyMap.set(wt.invoice_no, arr);
+  }
 
   const result = orders.map(o => {
     const items = itemMap.get(o.id) || [];
@@ -203,6 +210,7 @@ dispatchRouter.get('/api/orders', requirePerm('orders', 'view'), wrap(async (req
       ...o,
       ktvs: parseKtvs(o),
       items,
+      warranties: warrantyMap.get(o.invoice_no) || [],
       handovers: hoMap.get(o.invoice_no) || [],
       warehouse_slips: slipMap.get(o.invoice_no) || [],
       merged_children: mergedMap.get(o.id) || [],

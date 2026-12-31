@@ -328,6 +328,7 @@ export interface NavIntent {
   openTicketNo?: string;
   openBm03No?: string;
   openBm04No?: string;
+  newForInvoice?: string;
   // Sales & Customer Insight ('sales')
   openInvoice?: string;
   salesPerfView?: 'all' | 'bestsellers' | 'slowmoving';
