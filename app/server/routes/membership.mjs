@@ -1480,8 +1480,7 @@ membershipRouter.post('/api/membership/assign-slip-customer', wrap(async (req, r
       `UPDATE orders SET
         customer_name = ?,
         customer_phone = ?,
-        address = CASE WHEN ? != '' THEN ? ELSE address END,
-        updated_at = datetime('now', '+7 hours')
+        address = CASE WHEN ? != '' THEN ? ELSE address END
        WHERE id = ?`,
       [fullName || member.full_name, phone || member.phone, address || member.address || '', address || member.address || '', ord.id]
     );
