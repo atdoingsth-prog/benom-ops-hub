@@ -74,15 +74,77 @@ publicAuthRouter.get('/api/health/ready', async (_req, res) => {
   }
 });
 
+// Shield 3: Login Brute-Force Rate Limiter (10 failed attempts / 15 min per IP+email; 25 / 15 min per IP)
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_PER_KEY = 10;
+const LOGIN_MAX_PER_IP = 25;
+const loginFailures = new Map();
+
+function pruneLoginFailures(now) {
+  if (loginFailures.size < 200) return;
+  for (const [k, v] of loginFailures.entries()) {
+    if (now - v.firstAt > LOGIN_WINDOW_MS) loginFailures.delete(k);
+  }
+}
+
+function getClientIp(req) {
+  const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return xff || req.ip || req.socket?.remoteAddress || 'unknown';
+}
+
+function checkLoginLimit(key, maxCount, now) {
+  const rec = loginFailures.get(key);
+  if (!rec) return { blocked: false, retryAfterSec: 0 };
+  if (now - rec.firstAt > LOGIN_WINDOW_MS) {
+    loginFailures.delete(key);
+    return { blocked: false, retryAfterSec: 0 };
+  }
+  if (rec.count >= maxCount) {
+    return { blocked: true, retryAfterSec: Math.max(1, Math.ceil((LOGIN_WINDOW_MS - (now - rec.firstAt)) / 1000)) };
+  }
+  return { blocked: false, retryAfterSec: 0 };
+}
+
+function recordLoginFailure(key, now) {
+  const rec = loginFailures.get(key);
+  if (!rec || now - rec.firstAt > LOGIN_WINDOW_MS) {
+    loginFailures.set(key, { count: 1, firstAt: now });
+  } else {
+    rec.count += 1;
+  }
+}
+
 publicAuthRouter.post('/api/auth/login', wrap(async (req, res) => {
   const email = String(req.body.email || '').trim().toLowerCase();
   const password = String(req.body.password || '');
   if (!email || !password) return res.status(400).json({ error: 'Vui lòng nhập Email và Mật khẩu.' });
 
+  const now = Date.now();
+  pruneLoginFailures(now);
+  const ip = getClientIp(req);
+  const pairKey = `${ip}|${email}`;
+  const ipKey = `ip|${ip}`;
+
+  const pairLim = checkLoginLimit(pairKey, LOGIN_MAX_PER_KEY, now);
+  const ipLim = checkLoginLimit(ipKey, LOGIN_MAX_PER_IP, now);
+  if (pairLim.blocked || ipLim.blocked) {
+    const retrySec = Math.max(pairLim.retryAfterSec, ipLim.retryAfterSec);
+    const mins = Math.max(1, Math.ceil(retrySec / 60));
+    res.setHeader('Retry-After', String(retrySec));
+    console.warn(`[Security] Blocked brute-force login attempt: ip=${ip} email=${email}`);
+    return res.status(429).json({
+      error: `Quá nhiều lần đăng nhập sai. Vui lòng thử lại sau ${mins} phút.`,
+    });
+  }
+
   const user = await dbGet('SELECT * FROM users WHERE LOWER(email) = ?', [email]);
   if (!user || !user.active || !verifyPassword(password, user.password_hash)) {
+    recordLoginFailure(pairKey, now);
+    recordLoginFailure(ipKey, now);
     return res.status(401).json({ error: 'Email hoặc mật khẩu không đúng (hoặc tài khoản đã bị khóa).' });
   }
+
+  loginFailures.delete(pairKey);
   const token = signToken(user);
   res.json({
     token,

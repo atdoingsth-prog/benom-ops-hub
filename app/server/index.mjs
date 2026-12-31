@@ -35,7 +35,44 @@ const PORT = process.env.PORT || 3005;
 
 const app = express();
 app.disable('x-powered-by');
-app.use(cors({ exposedHeaders: ['X-Total-Count', 'Content-Disposition'] }));
+app.set('trust proxy', 1);
+
+// Shield 1: Security headers + block search engine indexing (internal brand hub)
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+  if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  next();
+});
+
+app.get('/robots.txt', (_req, res) => {
+  res.type('text/plain').send('User-agent: *\nDisallow: /\n');
+});
+
+// Shield 2: Strict CORS origin allowlist (benom domains, Render, localhost, or ALLOWED_ORIGINS env)
+const EXTRA_ALLOWED_ORIGINS = new Set(
+  String(process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map(s => s.trim().toLowerCase())
+    .filter(Boolean)
+);
+const ALLOWED_ORIGIN_RE = /^https?:\/\/(localhost(:\d+)?|127\.0\.0\.1(:\d+)?|[a-z0-9-]+\.onrender\.com|([a-z0-9-]+\.)?benom\.(vn|com\.vn))$/i;
+
+app.use(cors({
+  origin(origin, cb) {
+    if (!origin) return cb(null, true); // Same-origin / server-to-server / health probes
+    if (ALLOWED_ORIGIN_RE.test(origin) || EXTRA_ALLOWED_ORIGINS.has(origin.toLowerCase())) {
+      return cb(null, true);
+    }
+    return cb(null, false);
+  },
+  exposedHeaders: ['X-Total-Count', 'Content-Disposition'],
+}));
 app.use(express.json({ limit: '15mb' }));
 if (fs.existsSync(GUIDE_MEDIA_DIR)) {
   app.use('/guide-media', express.static(GUIDE_MEDIA_DIR, { maxAge: '7d', immutable: true }));
