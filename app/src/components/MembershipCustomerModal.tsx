@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Award, CheckCircle2, Gift, Link2, Plus, Receipt, Save, ShieldCheck, Sparkles, Ticket, Trash2, User, Wrench, X,
+  ArrowLeft, Award, CheckCircle2, Gift, Link2, Plus, Receipt, Save, ShieldCheck, Sparkles, Ticket, Trash2, User, Wrench, X,
 } from 'lucide-react';
 import { apiGet, apiSend, AuthUser, canDo, fmtNum, fmtVnd, NavIntent } from '../api';
 import { useI18n } from '../i18n';
@@ -20,6 +20,7 @@ const TIER_BADGE: Record<string, string> = {
   Gold: 'bg-[#B57335] text-white',
   Silver: 'bg-[#64748B] text-white',
   Bronze: 'bg-[#9A6343] text-white',
+  Internal: 'bg-stone-200 text-stone-700',
   Excluded: 'bg-stone-200 text-stone-700',
 };
 
@@ -49,6 +50,25 @@ export default function MembershipCustomerModal({
   // Link slip form
   const [newSlipNo, setNewSlipNo] = useState('');
   const [newSlipChannel, setNewSlipChannel] = useState('Store');
+
+  // In-modal Invoice Detail drill-down (stays inside Customer Detail modal)
+  const [activeSlipOrder, setActiveSlipOrder] = useState<any>(null);
+  const [slipDetail, setSlipDetail] = useState<any>(null);
+  const [loadingSlipDetail, setLoadingSlipDetail] = useState(false);
+
+  const openSlipDetail = async (ordRow: any) => {
+    setActiveSlipOrder(ordRow);
+    setSlipDetail(null);
+    setLoadingSlipDetail(true);
+    try {
+      const res = await apiGet(`/api/delivery-tracking/${encodeURIComponent(ordRow.slip_no)}/detail`, { cacheMs: 30000 });
+      setSlipDetail(res);
+    } catch (e: any) {
+      onToast(e?.message || t('Không tải được chi tiết hóa đơn', 'Failed to load invoice details'), 'err');
+    } finally {
+      setLoadingSlipDetail(false);
+    }
+  };
 
   // Quick assign voucher
   const [assignVoucherId, setAssignVoucherId] = useState('');
@@ -402,6 +422,162 @@ export default function MembershipCustomerModal({
                   )}
 
                   <div className="bg-white rounded-xl border border-[#E6DDD1] overflow-x-auto">
+                    {activeSlipOrder ? (
+                      <div className="p-4 space-y-3.5 text-xs">
+                        {/* Drill-down Back Header */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#EFE6D8]">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => { setActiveSlipOrder(null); setSlipDetail(null); }}
+                              className="px-3 py-1.5 rounded-lg bg-[#FAF7F2] hover:bg-[#EFE7DC] border border-[#D6BCA5] text-[#3B281A] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <ArrowLeft className="w-3.5 h-3.5" />
+                              {t(`Quay lại Lịch sử Đơn hàng (${detail.orders.length})`, `Back to Order History (${detail.orders.length})`)}
+                            </button>
+                            <span className="font-mono font-extrabold text-sm text-[#224B85]">
+                              {activeSlipOrder.slip_no}
+                            </span>
+                            {(activeSlipOrder.div_type === 'Return' || activeSlipOrder.net_sales_incl < 0) && (
+                              <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200 font-bold">
+                                Return
+                              </span>
+                            )}
+                            <span className="text-[11px] text-[#7A6656]">
+                              {activeSlipOrder.sales_date || '—'} • {activeSlipOrder.channel || 'Store'}
+                              {slipDetail?.receipt?.sales_staff ? ` • ${t('Thu ngân:', 'Cashier:')} ${slipDetail.receipt.sales_staff}` : ''}
+                            </span>
+                          </div>
+                          {activeSlipOrder.order_id && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const url = `${window.location.origin}/#orders?sub=orders&invoice=${encodeURIComponent(activeSlipOrder.slip_no)}`;
+                                window.open(url, '_blank', 'noopener');
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 text-[11px] font-bold cursor-pointer"
+                            >
+                              Shipments ↗
+                            </button>
+                          )}
+                        </div>
+
+                        {/* 4-KPI Invoice Summary Strip */}
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                          <div className="p-2.5 rounded-xl bg-[#FAF7F2] border border-[#E6DDD1]">
+                            <div className="text-[10px] text-[#7A6656] font-semibold">Net Sale (excl. Tax)</div>
+                            <div className="text-sm font-extrabold font-mono text-[#234E36] mt-0.5">
+                              {fmtVnd(slipDetail?.bill_summary?.net_bill_excl_tax ?? activeSlipOrder.net_sales_excl)}
+                            </div>
+                          </div>
+                          <div className="p-2.5 rounded-xl bg-[#FAF7F2] border border-[#E6DDD1]">
+                            <div className="text-[10px] text-[#7A6656] font-semibold">{t('Thực trả (+VAT)', 'Total Paid (+VAT)')}</div>
+                            <div className="text-sm font-extrabold font-mono text-[#3B281A] mt-0.5">
+                              {fmtVnd(slipDetail?.bill_summary?.gross_sales_incl ?? activeSlipOrder.net_sales_incl)}
+                            </div>
+                            {activeSlipOrder.service_fee_incl > 0 && (
+                              <div className="text-[10px] text-[#7A6656]">-{fmtVnd(activeSlipOrder.service_fee_incl)} ship/lắp</div>
+                            )}
+                          </div>
+                          <div className="p-2.5 rounded-xl bg-[#FAF7F2] border border-[#E6DDD1]">
+                            <div className="text-[10px] text-[#7A6656] font-semibold">{t('SL sản phẩm', 'Items Qty')}</div>
+                            <div className="text-sm font-extrabold font-mono text-[#3B281A] mt-0.5">
+                              {fmtNum(slipDetail?.line_items?.reduce((s: number, it: any) => s + Number(it.qty || 0), 0) || activeSlipOrder.items_count || 0)}
+                            </div>
+                          </div>
+                          <div className="p-2.5 rounded-xl bg-[#FAF7F2] border border-[#E6DDD1]">
+                            <div className="text-[10px] text-[#7A6656] font-semibold">{t('Giảm giá / Điểm 2027', 'Discount / 2027 Pts')}</div>
+                            <div className="text-sm font-extrabold font-mono text-[#B57335] mt-0.5">
+                              {activeSlipOrder.is_excluded ? '0 (Internal)' : `${activeSlipOrder.points >= 0 ? '+' : ''}${fmtNum(activeSlipOrder.points)} đ`}
+                            </div>
+                            {(slipDetail?.bill_summary?.discount_total || 0) > 0 && (
+                              <div className="text-[10px] text-amber-800 font-mono">CK: -{fmtVnd(slipDetail.bill_summary.discount_total)}</div>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Product Line Items Table (same data source as All Transactions) */}
+                        <div className="space-y-1.5">
+                          <div className="text-[10.5px] font-bold text-[#6e5543] uppercase">
+                            {t('Chi tiết sản phẩm hóa đơn (All Transactions • Net excl. Tax)', 'Invoice Product Line Items (All Transactions • Net excl. Tax)')}
+                          </div>
+                          {loadingSlipDetail ? (
+                            <div className="py-8 text-center text-[#7A6656] italic">
+                              {t('Đang tải chi tiết sản phẩm hóa đơn...', 'Loading invoice product details...')}
+                            </div>
+                          ) : slipDetail?.line_items?.length > 0 ? (
+                            <div className="overflow-x-auto rounded-xl border border-[#E6DDD1] bg-white">
+                              <table className="w-full text-[11px] text-left">
+                                <thead>
+                                  <tr className="bg-[#FAF7F2] border-b border-[#E6DDD1] text-[#6e5543] text-[10px] uppercase">
+                                    <th className="py-2 px-2.5">Barcode</th>
+                                    <th className="py-2 px-2.5">{t('Tên sản phẩm', 'Product Name')}</th>
+                                    <th className="py-2 px-2.5 text-center">SL</th>
+                                    <th className="py-2 px-2.5 text-right">{t('Giá bán', 'Price')}</th>
+                                    <th className="py-2 px-2.5 text-right">{t('Giảm giá', 'Discount')}</th>
+                                    <th className="py-2 px-2.5 text-right">{t('Sau giảm giá', 'After Disc.')}</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-[#F0E9DF]">
+                                  {slipDetail.line_items.map((it: any, idx: number) => (
+                                    <tr key={`${it.barcode}-${idx}`} className="hover:bg-[#FAF7F2]">
+                                      <td className="py-1.5 px-2.5 font-mono text-[10px] text-[#563C28] whitespace-nowrap">{it.barcode || '—'}</td>
+                                      <td className="py-1.5 px-2.5 font-medium text-[#3B281A]">{it.product_name}</td>
+                                      <td className="py-1.5 px-2.5 text-center font-mono">{fmtNum(it.qty)}</td>
+                                      <td className="py-1.5 px-2.5 text-right font-mono">{it.unit_price > 0 ? fmtVnd(it.unit_price) : '—'}</td>
+                                      <td className="py-1.5 px-2.5 text-right font-mono text-amber-800">{it.discount > 0 ? `-${fmtVnd(it.discount)}` : '—'}</td>
+                                      <td className={`py-1.5 px-2.5 text-right font-mono font-bold ${it.total_after_discount < 0 ? 'text-rose-700' : 'text-[#234E36]'}`}>
+                                        {it.total_after_discount !== 0 ? fmtVnd(it.total_after_discount) : '—'}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                                <tfoot className="bg-[#FBF7F0] border-t-2 border-[#DCCBB6]">
+                                  <tr>
+                                    <td colSpan={4} className="py-2 px-2.5 font-bold text-[#3B281A] uppercase text-[10px]">
+                                      {t('Tổng Bill (Net Sale excl. Tax)', 'Total Bill (Net Sale excl. Tax)')}
+                                    </td>
+                                    <td className="py-2 px-2.5 text-right font-mono font-bold text-amber-800">
+                                      {(slipDetail.bill_summary?.discount_total || 0) > 0 ? `-${fmtVnd(slipDetail.bill_summary.discount_total)}` : '—'}
+                                    </td>
+                                    <td className="py-2 px-2.5 text-right font-mono text-sm font-extrabold text-[#234E36]">
+                                      {fmtVnd(slipDetail.bill_summary?.net_bill_excl_tax ?? activeSlipOrder.net_sales_excl)}
+                                    </td>
+                                  </tr>
+                                </tfoot>
+                              </table>
+                            </div>
+                          ) : slipDetail?.order_items?.length > 0 ? (
+                            <div className="overflow-x-auto rounded-xl border border-[#E6DDD1] bg-white">
+                              <table className="w-full text-[11px] text-left">
+                                <thead>
+                                  <tr className="bg-[#FAF7F2] border-b border-[#E6DDD1] text-[#6e5543] text-[10px] uppercase">
+                                    <th className="py-2 px-2.5">Barcode</th>
+                                    <th className="py-2 px-2.5">{t('Tên sản phẩm', 'Product Name')}</th>
+                                    <th className="py-2 px-2.5 text-center">SL</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-[#F0E9DF]">
+                                  {slipDetail.order_items.map((it: any, idx: number) => (
+                                    <tr key={`${it.barcode}-${idx}`}>
+                                      <td className="py-1.5 px-2.5 font-mono text-[10px] text-[#563C28]">{it.barcode || '—'}</td>
+                                      <td className="py-1.5 px-2.5 font-medium text-[#3B281A]">{it.product_name}</td>
+                                      <td className="py-1.5 px-2.5 text-center font-mono">{fmtNum(it.qty)}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          ) : (
+                            <div className="p-4 rounded-xl bg-[#FAF7F2] border border-[#E6DDD1] text-[#7A6656] italic">
+                              {activeSlipOrder.items_summary
+                                ? `${t('Tóm tắt SP:', 'Items summary:')} ${activeSlipOrder.items_summary}`
+                                : t('Chưa có dữ liệu SKU chi tiết từ Journal Transaction_Detail cho hóa đơn này.', 'No detailed SKU rows from Journal Transaction_Detail for this slip yet.')}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
                     <table className="w-full text-xs">
                       <thead className="bg-[#FAF7F2] text-[#6e5543] border-b border-[#E6DDD1]">
                         <tr>
@@ -422,7 +598,14 @@ export default function MembershipCustomerModal({
                           <tr key={o.slip_no} className="hover:bg-[#FAF7F2]">
                             <td className="px-3 py-2 font-mono whitespace-nowrap">{o.sales_date || '—'}</td>
                             <td className="px-3 py-2 font-mono font-bold text-[#224B85] whitespace-nowrap">
-                              {o.slip_no}
+                              <button
+                                type="button"
+                                onClick={() => openSlipDetail(o)}
+                                className="hover:underline cursor-pointer text-left font-mono font-bold text-[#224B85]"
+                                title={t('Bấm để xem chi tiết sản phẩm trong hóa đơn', 'Click to view invoice product details')}
+                              >
+                                {o.slip_no}
+                              </button>
                               {(o.div_type === 'Return' || o.net_sales_incl < 0) && (
                                 <span className="ml-1.5 text-[9.5px] px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-200 font-sans font-bold">
                                   Return
@@ -436,7 +619,13 @@ export default function MembershipCustomerModal({
                             </td>
                             <td className="px-3 py-2 whitespace-nowrap">{o.channel}</td>
                             <td className="px-3 py-2 max-w-[240px] text-[#563C28]" title={o.items_summary}>
-                              <div className="truncate">{o.items_summary || (o.items_count ? `${o.items_count} SP` : '—')}</div>
+                              <button
+                                type="button"
+                                onClick={() => openSlipDetail(o)}
+                                className="truncate block max-w-full text-left hover:text-[#224B85] hover:underline cursor-pointer"
+                              >
+                                {o.items_summary || (o.items_count ? `${o.items_count} SP` : '—')}
+                              </button>
                               {Boolean(o.is_different_recipient) && o.recipient_name && (
                                 <span
                                   className={`inline-block mt-0.5 px-1.5 py-0 rounded text-[10px] font-semibold ${
@@ -458,7 +647,7 @@ export default function MembershipCustomerModal({
                               )}
                             </td>
                             <td className={`px-3 py-2 text-right font-mono font-extrabold ${o.points < 0 ? 'text-rose-700' : 'text-[#B57335]'}`}>
-                              {o.is_excluded ? '0 (Loại trừ)' : `${o.points >= 0 ? '+' : ''}${fmtNum(o.points)}`}
+                              {o.is_excluded ? '0 (Internal)' : `${o.points >= 0 ? '+' : ''}${fmtNum(o.points)}`}
                             </td>
                             <td className="px-3 py-2 text-center whitespace-nowrap">
                               <div className="inline-flex items-center gap-1">
@@ -491,6 +680,7 @@ export default function MembershipCustomerModal({
                         ))}
                       </tbody>
                     </table>
+                    )}
                   </div>
                 </div>
               )}
@@ -910,7 +1100,7 @@ export default function MembershipCustomerModal({
                     </label>
                     <label className="inline-flex items-center gap-1.5 cursor-pointer text-rose-700">
                       <input type="checkbox" checked={form.is_excluded} onChange={e => setForm({ ...form, is_excluded: e.target.checked })} />
-                      <span>{t('Loại trừ xét hạng (B2B / Sỉ / Nội bộ — Điều 9)', 'Exclude from Tiering (B2B / Staff — Rule #9)')}</span>
+                      <span>{t('Nhóm Internal (Nội bộ / B2B / Sỉ — không tích điểm)', 'Internal Group (Staff / B2B / Wholesale — no points)')}</span>
                     </label>
                   </div>
                   <div className="flex items-center justify-between pt-2 border-t border-[#EFE6DA]">

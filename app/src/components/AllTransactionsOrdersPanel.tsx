@@ -31,7 +31,20 @@ export default function AllTransactionsOrdersPanel({ user, onToast, onNavigate }
   // Detail / Edit Modal State
   const [selectedRow, setSelectedRow] = useState<any | null>(null);
   const [modalDraft, setModalDraft] = useState({ channel: 'Offline', online_platform: '', sales_care_staff: '', order_type_override: '', is_delivery: false, note: '' });
-  const [custDraft, setCustDraft] = useState({ phone: '', full_name: '', address: '', area: 'HCM' });
+  const [custDraft, setCustDraft] = useState({
+    phone: '',
+    full_name: '',
+    email: '',
+    birthday: '',
+    address: '',
+    area: 'HCM',
+    tags: '',
+    notes: '',
+    is_jcch: false,
+    jcch_company: '',
+    is_excluded: false, // false = Customer, true = Internal
+  });
+  const [matchedMemberCode, setMatchedMemberCode] = useState<string>('');
   const [savingModal, setSavingModal] = useState(false);
   const [slipDetail, setSlipDetail] = useState<any | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
@@ -73,20 +86,66 @@ export default function AllTransactionsOrdersPanel({ user, onToast, onNavigate }
       note: row.note || '',
     });
     setSlipDetail(null);
-    setCustDraft({ phone: '', full_name: '', address: '', area: 'HCM' });
+    setMatchedMemberCode('');
+    setCustDraft({
+      phone: '',
+      full_name: '',
+      email: '',
+      birthday: '',
+      address: '',
+      area: 'HCM',
+      tags: '',
+      notes: '',
+      is_jcch: false,
+      jcch_company: '',
+      is_excluded: false,
+    });
     setLoadingDetail(true);
     apiGet(`/api/delivery-tracking/${encodeURIComponent(row.slip_no)}/detail`, { cacheMs: 20000 })
       .then((res: any) => {
         setSlipDetail(res);
+        setMatchedMemberCode(res?.member?.member_code || '');
         setCustDraft({
           phone: res?.member?.phone || res?.order?.customer_phone || '',
           full_name: res?.member?.full_name || res?.order?.customer_name || '',
+          email: res?.member?.email || '',
+          birthday: res?.member?.birthday || '',
           address: res?.member?.address || res?.order?.address || '',
           area: res?.member?.area || res?.order?.region || 'HCM',
+          tags: res?.member?.tags || '',
+          notes: res?.member?.notes || '',
+          is_jcch: Boolean(res?.member?.is_jcch),
+          jcch_company: res?.member?.jcch_company || '',
+          is_excluded: Boolean(res?.member?.is_excluded),
         });
       })
       .catch(() => setSlipDetail(null))
       .finally(() => setLoadingDetail(false));
+  };
+
+  const lookupExistingMemberByPhone = async (rawPhone: string) => {
+    const clean = rawPhone.replace(/\D/g, '');
+    if (clean.length < 8) return;
+    try {
+      const res = await apiGet(`/api/membership/lookup-phone?phone=${encodeURIComponent(rawPhone.trim())}`);
+      if (res?.member) {
+        const m = res.member;
+        setMatchedMemberCode(m.member_code || '');
+        setCustDraft(prev => ({
+          ...prev,
+          full_name: m.full_name || prev.full_name,
+          email: m.email || prev.email,
+          birthday: m.birthday || prev.birthday,
+          address: m.address || prev.address,
+          area: m.area || prev.area || 'HCM',
+          tags: m.tags || prev.tags,
+          notes: m.notes || prev.notes,
+          is_jcch: Boolean(m.is_jcch),
+          jcch_company: m.jcch_company || prev.jcch_company,
+          is_excluded: Boolean(m.is_excluded),
+        }));
+      }
+    } catch { /* ignore */ }
   };
 
   const jumpToOperations = async (row: any) => {
@@ -217,8 +276,15 @@ export default function AllTransactionsOrdersPanel({ user, onToast, onNavigate }
           slip_no: selectedRow.slip_no,
           phone: custDraft.phone.trim(),
           full_name: custDraft.full_name.trim(),
+          email: custDraft.email.trim(),
+          birthday: custDraft.birthday.trim(),
           address: custDraft.address.trim(),
           area: custDraft.area.trim() || 'HCM',
+          tags: custDraft.tags.trim(),
+          notes: custDraft.notes.trim(),
+          is_jcch: Boolean(custDraft.is_jcch),
+          jcch_company: custDraft.is_jcch ? custDraft.jcch_company.trim() : '',
+          is_excluded: Boolean(custDraft.is_excluded),
           channel: modalDraft.channel === 'Online' ? (modalDraft.online_platform || 'Website') : 'Store',
           is_delivery: Boolean(modalDraft.is_delivery),
         });
@@ -229,8 +295,8 @@ export default function AllTransactionsOrdersPanel({ user, onToast, onNavigate }
             : '';
         onToast(
           t(
-            `Đã đồng bộ khách ${res.member_code} (${res.full_name}) • Hạng ${res.tier}${vNote}${res.created_order ? ' • Đã tạo đơn bên Operations' : res.synced_order ? ' • Đã cập nhật Operations' : ''}`,
-            `Synced member ${res.member_code} (${res.full_name}) • Tier ${res.tier}${vNote}${res.created_order ? ' • Created Ops order' : res.synced_order ? ' • Synced Ops' : ''}`
+            `Đã đồng bộ ${res.member_code} (${res.full_name}) • Nhóm ${res.tier}${vNote}${res.created_order ? ' • Đã tạo đơn bên Shipments' : res.synced_order ? ' • Đã cập nhật Shipments' : ''}`,
+            `Synced ${res.member_code} (${res.full_name}) • Tier ${res.tier}${vNote}${res.created_order ? ' • Created Shipments order' : res.synced_order ? ' • Synced Shipments' : ''}`
           )
         );
       }
@@ -639,35 +705,75 @@ export default function AllTransactionsOrdersPanel({ user, onToast, onNavigate }
                 </div>
               </div>
 
-              {/* Customer Info Block — Syncs directly into Membership (Points + Auto-Voucher + Return) & Operations */}
+              {/* Customer Info Block — Full CRM Profile (Syncs Membership Customer Directory & Operations Shipments) */}
               <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-[11px] font-extrabold text-[#234E36] uppercase">
-                    {t('Thông tin Khách hàng (Đồng bộ Membership & Operations)', 'Customer Info (Syncs Membership & Operations)')}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="text-[11px] font-extrabold text-[#234E36] uppercase">
+                      {t('Thông tin Khách hàng (Đồng bộ Membership & Shipments)', 'Customer Profile (Syncs Membership & Shipments)')}
+                    </div>
+                    {(matchedMemberCode || slipDetail?.member?.member_code) && (
+                      <span className="px-2 py-0.5 rounded-full bg-[#234E36] text-white text-[10px] font-bold font-mono">
+                        ✓ {matchedMemberCode || slipDetail?.member?.member_code}
+                      </span>
+                    )}
                   </div>
-                  {slipDetail?.member && (
-                    <span className="px-2 py-0.5 rounded-full bg-[#234E36] text-white text-[10px] font-bold font-mono">
-                      ✓ {slipDetail.member.member_code} • {slipDetail.member.full_name}
-                    </span>
-                  )}
+                  {/* 2 Toggle Checkboxes: Customer vs Internal */}
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={!canEdit}
+                      onClick={() => setCustDraft(c => ({ ...c, is_excluded: false }))}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer inline-flex items-center gap-1.5 ${
+                        !custDraft.is_excluded
+                          ? 'bg-[#234E36] text-white border-[#234E36]'
+                          : 'bg-white text-[#563C28] border-[#D6BCA5] hover:bg-[#FAF7F2]'
+                      }`}
+                    >
+                      <span className={`w-3 h-3 rounded-sm border flex items-center justify-center text-[9px] ${!custDraft.is_excluded ? 'bg-white text-[#234E36] border-white' : 'border-[#9C8877]'}`}>
+                        {!custDraft.is_excluded ? '✓' : ''}
+                      </span>
+                      Customer
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canEdit}
+                      onClick={() => setCustDraft(c => ({ ...c, is_excluded: true }))}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer inline-flex items-center gap-1.5 ${
+                        custDraft.is_excluded
+                          ? 'bg-[#3B281A] text-white border-[#3B281A]'
+                          : 'bg-white text-[#563C28] border-[#D6BCA5] hover:bg-[#FAF7F2]'
+                      }`}
+                    >
+                      <span className={`w-3 h-3 rounded-sm border flex items-center justify-center text-[9px] ${custDraft.is_excluded ? 'bg-white text-[#3B281A] border-white' : 'border-[#9C8877]'}`}>
+                        {custDraft.is_excluded ? '✓' : ''}
+                      </span>
+                      Internal
+                    </button>
+                  </div>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+
+                {/* Row 1: Phone, Full Name, Area */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <div>
                     <label className="block text-[10px] font-bold text-[#6e5543] mb-0.5">
-                      {t('Số điện thoại (Tích điểm & Hạng)', 'Phone Number (Member ID)')}
+                      {t('Số điện thoại * (Định danh)', 'Phone Number * (ID)')}
                     </label>
                     <input
+                      disabled={!canEdit}
                       value={custDraft.phone}
                       onChange={e => setCustDraft(c => ({ ...c, phone: e.target.value }))}
+                      onBlur={e => lookupExistingMemberByPhone(e.target.value)}
                       placeholder="09xxxxxxxx"
                       className="w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white font-mono text-xs"
                     />
                   </div>
                   <div>
                     <label className="block text-[10px] font-bold text-[#6e5543] mb-0.5">
-                      {t('Họ và tên Khách hàng', 'Customer Full Name')}
+                      {t('Họ và tên *', 'Full Name *')}
                     </label>
                     <input
+                      disabled={!canEdit}
                       value={custDraft.full_name}
                       onChange={e => setCustDraft(c => ({ ...c, full_name: e.target.value }))}
                       placeholder={t('VD: Anh Minh / Chị Lan...', 'e.g. Mr. Minh / Ms. Lan...')}
@@ -676,21 +782,111 @@ export default function AllTransactionsOrdersPanel({ user, onToast, onNavigate }
                   </div>
                   <div>
                     <label className="block text-[10px] font-bold text-[#6e5543] mb-0.5">
-                      {t('Địa chỉ / Khu vực', 'Address / Area')}
+                      {t('Khu vực', 'Area')}
                     </label>
                     <input
-                      value={custDraft.address}
-                      onChange={e => setCustDraft(c => ({ ...c, address: e.target.value }))}
-                      placeholder={t('Địa chỉ giao hàng (nếu có)...', 'Delivery address (optional)...')}
+                      disabled={!canEdit}
+                      value={custDraft.area}
+                      onChange={e => setCustDraft(c => ({ ...c, area: e.target.value }))}
+                      placeholder="HCM, Bình Dương, Hà Nội..."
                       className="w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs"
                     />
                   </div>
                 </div>
+
+                {/* Row 2: Email, Birthday, Delivery Address */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-bold text-[#6e5543] mb-0.5">Email</label>
+                    <input
+                      type="email"
+                      disabled={!canEdit}
+                      value={custDraft.email}
+                      onChange={e => setCustDraft(c => ({ ...c, email: e.target.value }))}
+                      placeholder="name@email.com"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-[#6e5543] mb-0.5">
+                      {t('Ngày sinh', 'Birthday')}
+                    </label>
+                    <input
+                      type="date"
+                      disabled={!canEdit}
+                      value={custDraft.birthday}
+                      onChange={e => setCustDraft(c => ({ ...c, birthday: e.target.value }))}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-[#6e5543] mb-0.5">
+                      {t('Địa chỉ giao hàng', 'Delivery Address')}
+                    </label>
+                    <input
+                      disabled={!canEdit}
+                      value={custDraft.address}
+                      onChange={e => setCustDraft(c => ({ ...c, address: e.target.value }))}
+                      placeholder={t('Số nhà, đường, quận/huyện...', 'Street, ward, district...')}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs"
+                    />
+                  </div>
+                </div>
+
+                {/* Row 3: Tags + JCCH Card */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-end">
+                  <div>
+                    <label className="block text-[10px] font-bold text-[#6e5543] mb-0.5">
+                      {t('Nhãn phân nhóm (Tags)', 'Customer Tags')}
+                    </label>
+                    <input
+                      disabled={!canEdit}
+                      value={custDraft.tags}
+                      onChange={e => setCustDraft(c => ({ ...c, tags: e.target.value }))}
+                      placeholder={t('VD: VIP, Kiến trúc sư, Chung cư, Quà tặng...', 'e.g. VIP, Architect, Condo, Gift...')}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs"
+                    />
+                  </div>
+                  <div className="rounded-lg border border-rose-200 bg-rose-50/60 px-2.5 py-1.5 space-y-1">
+                    <label className="flex items-center gap-1.5 text-[11px] font-bold text-rose-900 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        disabled={!canEdit}
+                        checked={custDraft.is_jcch}
+                        onChange={e => setCustDraft(c => ({ ...c, is_jcch: e.target.checked }))}
+                      />
+                      <span>{t('Thẻ Hội viên JCCH (-5%)', 'JCCH Member Card (-5%)')}</span>
+                    </label>
+                    {custDraft.is_jcch && (
+                      <input
+                        disabled={!canEdit}
+                        value={custDraft.jcch_company}
+                        onChange={e => setCustDraft(c => ({ ...c, jcch_company: e.target.value }))}
+                        placeholder={t('Tên doanh nghiệp hội viên JCCH...', 'JCCH member company name...')}
+                        className="w-full px-2 py-1 rounded border border-rose-200 bg-white text-[11px]"
+                      />
+                    )}
+                  </div>
+                </div>
+
+                {/* Row 4: Customer Tracking Notes */}
+                <div>
+                  <label className="block text-[10px] font-bold text-[#6e5543] mb-0.5">
+                    {t('Ghi chú theo dõi khách hàng (Membership)', 'Customer Follow-up Notes (Membership)')}
+                  </label>
+                  <input
+                    disabled={!canEdit}
+                    value={custDraft.notes}
+                    onChange={e => setCustDraft(c => ({ ...c, notes: e.target.value }))}
+                    placeholder={t('Sở thích nội thất, lưu ý chăm sóc, lịch hẹn liên hệ lại...', 'Furniture preferences, care notes, follow-up reminders...')}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-[#D6BCA5] bg-white text-xs"
+                  />
+                </div>
+
                 <div className="text-[10.5px] text-[#563C28]">
-                  {t(
-                    'Khi nhập SĐT và bấm Lưu: tự động tích điểm (+VAT) & cấp E-Voucher theo Thể lệ 2027 (hoặc giảm trừ điểm & thu hồi voucher nếu là đơn Return), đồng thời cập nhật sang Operations.',
-                    'Entering phone & saving auto-calculates +VAT points & 2027 E-Vouchers (or deducts & revokes on Return slips) and syncs to Operations.'
-                  )}
+                  {custDraft.is_excluded
+                    ? t('Đang chọn Internal: lưu vào nhóm Internal (không tích điểm, không cấp voucher) và đồng bộ sang Membership & Shipments.', 'Internal selected: saves to Internal group (no points/vouchers) and syncs to Membership & Shipments.')
+                    : t('Kênh bán hàng phía trên tự động lưu vào hồ sơ khách. Bấm Lưu để đồng bộ ngay sang Membership (Customer Directory) và Operations (Shipments).', 'Sales channel above is saved automatically. Click Save to sync immediately to Membership (Customer Directory) and Operations (Shipments).')}
                 </div>
               </div>
 

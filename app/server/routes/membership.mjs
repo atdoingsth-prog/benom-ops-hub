@@ -323,10 +323,36 @@ function addDaysIso(isoDate, days) {
   return d.toISOString().slice(0, 10);
 }
 
+const RESET_DATE_2027 = '2027-01-01';
+const DIAMOND_150K_CODE = 'BN-DIAMOND-150K';
+const DIAMOND_150K_EXPIRY = '2027-03-31';
+
+const DIAMOND_150K_VOUCHER = {
+  code: DIAMOND_150K_CODE,
+  name: 'Voucher Tri ân Diamond 150.000đ',
+  name_en: 'Diamond Appreciation Voucher 150,000 VND',
+  voucher_type: 'TIER_GIFT',
+  discount_type: 'FIXED',
+  discount_value: 150000,
+  max_discount_vnd: 150000,
+  min_order_vnd: 1500000,
+  target_tier: 'Diamond',
+  valid_from: '2026-12-31',
+  valid_to: DIAMOND_150K_EXPIRY,
+  validity_days: 90,
+  usage_limit_total: 13,
+  usage_limit_per_member: 1,
+  stackable_with_tier: 1,
+  stackable_with_voucher: 0,
+  exclude_discount_30pct: 0,
+  max_total_discount_pct: 20,
+  description: 'Voucher tri ân 13 khách hạng Diamond: trị giá 150.000đ/khách. Áp dụng cho đơn nguyên giá hoặc có sản phẩm giảm giá mà giá của sản phẩm đó từ 1.500.000đ. Hạn sử dụng đến 31/03/2027.',
+};
+
 function classifyTier(points12m, isExcluded, policy = DEFAULT_MEMBERSHIP_POLICY) {
   if (isExcluded) {
     return {
-      tier: 'Excluded',
+      tier: 'Internal',
       order_discount_pct: 0,
       birthday_discount_pct: 0,
       birthday_max_vnd: 0,
@@ -438,6 +464,102 @@ async function ensureMembershipSeeded() {
       }
     }
   }
+
+  // One-time idempotent migration (2026-12-31):
+  // 1) Cancel all existing unredeemed vouchers across all tiers.
+  // 2) Create BN-DIAMOND-150K (150k, min 1.5M full-price or discounted item >= 1.5M, valid until 2027-03-31).
+  // 3) Issue 1 BN-DIAMOND-150K voucher to each current Diamond member (13 members).
+  const migKey = 'membership_v2027_diamond150k_v1';
+  const migDone = await dbGet(`SELECT value FROM schema_meta WHERE key = ?`, [migKey]);
+  if (!migDone) {
+    // Cancel all existing unredeemed vouchers
+    await dbRun(`DELETE FROM member_vouchers WHERE status != 'Redeemed'`);
+
+    // Upsert BN-DIAMOND-150K voucher definition
+    const dv = DIAMOND_150K_VOUCHER;
+    await dbRun(`
+      INSERT INTO vouchers (
+        code, name, name_en, voucher_type, discount_type, discount_value,
+        max_discount_vnd, min_order_vnd, target_tier, valid_from, valid_to, validity_days,
+        usage_limit_total, usage_limit_per_member, stackable_with_tier,
+        stackable_with_voucher, exclude_discount_30pct, max_total_discount_pct,
+        active, description, created_by
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)
+      ON CONFLICT(code) DO UPDATE SET
+        name = excluded.name,
+        name_en = excluded.name_en,
+        discount_value = excluded.discount_value,
+        max_discount_vnd = excluded.max_discount_vnd,
+        min_order_vnd = excluded.min_order_vnd,
+        valid_from = excluded.valid_from,
+        valid_to = excluded.valid_to,
+        validity_days = excluded.validity_days,
+        usage_limit_total = excluded.usage_limit_total,
+        usage_limit_per_member = excluded.usage_limit_per_member,
+        exclude_discount_30pct = excluded.exclude_discount_30pct,
+        active = 1,
+        description = excluded.description
+    `, [
+      dv.code, dv.name, dv.name_en, dv.voucher_type, dv.discount_type, dv.discount_value,
+      dv.max_discount_vnd, dv.min_order_vnd, dv.target_tier, dv.valid_from, dv.valid_to, dv.validity_days,
+      dv.usage_limit_total, dv.usage_limit_per_member, dv.stackable_with_tier,
+      dv.stackable_with_voucher, dv.exclude_discount_30pct, dv.max_total_discount_pct,
+      dv.description, 'system_2026_diamond_gift',
+    ]);
+
+    const dVoucher = await dbGet('SELECT id FROM vouchers WHERE code = ?', [DIAMOND_150K_CODE]);
+    if (dVoucher?.id) {
+      // Compute 2026 Diamond members (rolling 12m as of 2026-12-31, >= 2,000 points, non-Internal)
+      const [allMembers, allSlips, posReceipts, posSlips] = await Promise.all([
+        dbAll('SELECT id, member_code, is_excluded FROM members WHERE COALESCE(is_excluded, 0) = 0 ORDER BY id ASC'),
+        dbAll('SELECT member_id, slip_no, sales_date, amount_incl_fallback, delivery_fee_incl, install_fee_incl, is_excluded FROM member_slips'),
+        loadPosReceiptsLean(),
+        dbAll('SELECT slip_no, delivery_cust_pay, install_cust_pay FROM pos_slips'),
+      ]);
+      const rcptMap = new Map(posReceipts.filter(r => r.div_type === 'Sales' || r.div_type === 'Return').map(r => [String(r.slip_no).trim(), r]));
+      const psMap = new Map(posSlips.map(s => [String(s.slip_no).trim(), s]));
+      const win2026From = addDaysIso('2026-12-31', -365);
+      const ptsByMember = new Map();
+      for (const ms of allSlips) {
+        const slipNo = String(ms.slip_no).trim();
+        const rcpt = rcptMap.get(slipNo);
+        const ps = psMap.get(slipNo);
+        const salesDate = rcpt?.sales_date || ms.sales_date || '';
+        if (!salesDate || salesDate < win2026From || salesDate > '2026-12-31') continue;
+        const grossIncl = rcpt ? num(rcpt.net_sales_incl) : num(ms.amount_incl_fallback);
+        const isB2b = rcpt && num(rcpt.receivable) > 0 && num(rcpt.receivable) >= Math.abs(grossIncl) * 0.9;
+        if (ms.is_excluded || isB2b || grossIncl === 0) continue;
+        const svcFee = (ps ? Math.abs(num(ps.delivery_cust_pay)) : Math.abs(num(ms.delivery_fee_incl)))
+          + (ps ? Math.abs(num(ps.install_cust_pay)) : Math.abs(num(ms.install_fee_incl)));
+        const pt = grossIncl > 0
+          ? Math.floor(Math.max(0, grossIncl - svcFee) / 10000)
+          : -Math.floor(Math.max(0, Math.abs(grossIncl) - svcFee) / 10000);
+        ptsByMember.set(ms.member_id, (ptsByMember.get(ms.member_id) || 0) + pt);
+      }
+      const diamondMembers = allMembers.filter(m => (ptsByMember.get(m.id) || 0) >= 2000);
+      const issueRows = diamondMembers.map((m, idx) => [
+        m.id,
+        dVoucher.id,
+        DIAMOND_150K_CODE,
+        `${DIAMOND_150K_CODE}-${m.member_code}-${String(idx + 1).padStart(2, '0')}`,
+        'Available',
+        '2026-12-31',
+        DIAMOND_150K_EXPIRY,
+        'DIAMOND_2026_GIFT',
+        'Voucher Tri ân Diamond 150.000đ (đơn nguyên giá hoặc SP giảm giá từ 1.500.000đ, HSD 31/03/2027)',
+      ]);
+      if (issueRows.length > 0) {
+        await dbBulkWrite(
+          'member_vouchers',
+          ['member_id', 'voucher_id', 'voucher_code', 'serial_code', 'status', 'issued_at', 'expires_at', 'issued_by', 'notes'],
+          issueRows,
+          { mode: 'INSERT OR IGNORE' }
+        );
+      }
+    }
+    await dbRun(`INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?, ?)`, [migKey, getVnIsoDate()]);
+  }
+
   _seededChecked = true;
 }
 
@@ -451,7 +573,12 @@ async function computeMembershipDataset() {
     const vndPerPt = Math.max(1000, Number(policy?.vnd_per_point) || 10000);
     const rollingDays = Math.max(30, Math.round((Number(policy?.rolling_months) || 12) * 30.42));
     const today = getVnIsoDate();
-    const rolling12mFrom = addDaysIso(today, -rollingDays);
+    const rawRollingFrom = addDaysIso(today, -rollingDays);
+    // 2027-01-01 Reset Rule: starting 2027-01-01, tier points only count orders from 2027-01-01 onward
+    // (all members without 2027 orders reset to Bronze 0 pts; 2025-2026 history stays in lifetime totals).
+    const rolling12mFrom = today >= RESET_DATE_2027 && rawRollingFrom < RESET_DATE_2027
+      ? RESET_DATE_2027
+      : rawRollingFrom;
     const currentYear = Number(today.slice(0, 4)) || 2027;
 
     const [
@@ -571,8 +698,15 @@ async function computeMembershipDataset() {
 
     const vouchersByMember = new Map();
     for (const mv of memberVouchers) {
+      const expiredByDate = Boolean(mv.expires_at && mv.expires_at < today);
+      const expiredBy2027Reset = Boolean(
+        today >= RESET_DATE_2027 &&
+        mv.voucher_code !== DIAMOND_150K_CODE &&
+        mv.issued_at &&
+        mv.issued_at < RESET_DATE_2027
+      );
       const effectiveStatus =
-        mv.status === 'Available' && mv.expires_at && mv.expires_at < today
+        mv.status === 'Available' && (expiredByDate || expiredBy2027Reset)
           ? 'Expired'
           : mv.status;
       if (!vouchersByMember.has(mv.member_id)) vouchersByMember.set(mv.member_id, []);
@@ -906,10 +1040,13 @@ membershipRouter.get('/api/membership/dashboard', requirePerm('membership.dashbo
     dbGet(`
       SELECT
         COUNT(*) as total_issued,
-        SUM(CASE WHEN status = 'Available' AND (expires_at = '' OR expires_at >= ?) THEN 1 ELSE 0 END) as available,
+        SUM(CASE WHEN status = 'Available'
+          AND (expires_at = '' OR expires_at >= ?)
+          AND NOT (? >= ? AND voucher_code != ? AND issued_at != '' AND issued_at < ?)
+        THEN 1 ELSE 0 END) as available,
         SUM(CASE WHEN status = 'Redeemed' THEN 1 ELSE 0 END) as redeemed
       FROM member_vouchers
-    `, [ds.today]),
+    `, [ds.today, ds.today, RESET_DATE_2027, DIAMOND_150K_CODE, RESET_DATE_2027]),
   ]);
 
   res.json({
@@ -967,7 +1104,10 @@ membershipRouter.get('/api/membership/customers', requirePerm('membership.custom
   const ds = await computeMembershipDataset();
   let rows = ds.profiles;
 
-  if (tier && tier !== 'ALL') rows = rows.filter(m => m.tier === tier);
+  if (tier && tier !== 'ALL') {
+    const normTier = tier === 'Excluded' ? 'Internal' : tier;
+    rows = rows.filter(m => m.tier === normTier);
+  }
   if (channel && channel !== 'ALL') rows = rows.filter(m => (m.source_channel || 'Store') === channel);
   if (nearOnly) rows = rows.filter(m => m.near_upgrade);
   if (jcchOnly) rows = rows.filter(m => Boolean(m.is_jcch));
@@ -991,7 +1131,16 @@ membershipRouter.get('/api/membership/customers', requirePerm('membership.custom
   });
 }));
 
-const TIER_RANK = { Excluded: -1, Bronze: 0, Silver: 1, Gold: 2, Diamond: 3 };
+// Quick phone lookup for Transaction Detail Customer auto-fill
+membershipRouter.get('/api/membership/lookup-phone', wrap(async (req, res) => {
+  await ensureMembershipSeeded();
+  const phone = normalizePhone(req.query.phone);
+  if (!phone || phone.length < 8) return res.json({ member: null });
+  const m = await dbGet('SELECT * FROM members WHERE phone = ?', [phone]);
+  res.json({ member: m || null });
+}));
+
+const TIER_RANK = { Internal: -1, Excluded: -1, Bronze: 0, Silver: 1, Gold: 2, Diamond: 3 };
 const TIER_WELCOME_MAP = {
   Bronze: { code: 'BN-WELCOME-20K', qty: 1 },
   Silver: { code: 'BN-SILVER-50K', qty: 1 },
@@ -1038,9 +1187,12 @@ export async function syncMemberTierAndVouchers(memberId, reasonNote = '') {
   ]);
 
   const today = getVnIsoDate();
-  const currentYear = Number(today.slice(0, 4)) || 2026;
+  const currentYear = Number(today.slice(0, 4)) || 2027;
   const rollingDays = Math.max(30, (Number(policy?.rolling_months) || 12) * 30 + 5);
-  const rolling12mFrom = addDaysIso(today, -rollingDays);
+  const rawRollingFrom = addDaysIso(today, -rollingDays);
+  const rolling12mFrom = today >= RESET_DATE_2027 && rawRollingFrom < RESET_DATE_2027
+    ? RESET_DATE_2027
+    : rawRollingFrom;
   const vndPerPt = Math.max(1000, Number(policy?.vnd_per_point) || 10000);
 
   const rcptBySlip = new Map(posReceipts.map(r => [r.slip_no, r]));
@@ -1084,7 +1236,7 @@ export async function syncMemberTierAndVouchers(memberId, reasonNote = '') {
     const vTier = def?.target_tier || '';
     const vRank = TIER_RANK[vTier];
     if (vRank === undefined) continue;
-    const shouldRevoke = newTier === 'Excluded' || vRank > newRank || (def?.voucher_type === 'BIRTHDAY' && vTier !== newTier);
+    const shouldRevoke = newTier === 'Internal' || vRank > newRank || (def?.voucher_type === 'BIRTHDAY' && vTier !== newTier);
     if (shouldRevoke) {
       const note = reasonNote || `Thu hồi tự động do điều chỉnh hạng (${vTier} → ${newTier})`;
       await dbRun(`UPDATE member_vouchers SET status = 'Revoked', notes = ? WHERE id = ?`, [note, mv.id]);
@@ -1092,8 +1244,9 @@ export async function syncMemberTierAndVouchers(memberId, reasonNote = '') {
     }
   }
 
-  // 2) Auto-issue eligible Tier Welcome/Upgrade E-Voucher + Birthday E-Voucher (idempotent)
-  if (newTier !== 'Excluded') {
+  // 2) Auto-issue eligible Tier Welcome/Upgrade E-Voucher + Birthday E-Voucher ONLY from 2027-01-01 onward
+  // (Before 2027-01-01, only the 13 Diamond 150k appreciation vouchers are active; all old tier vouchers are cancelled.)
+  if (newTier !== 'Internal' && today >= RESET_DATE_2027) {
     const tierCfg = TIER_WELCOME_MAP[newTier];
     if (tierCfg) {
       const def = vByCode.get(tierCfg.code);
@@ -1145,9 +1298,9 @@ membershipRouter.get('/api/membership/customers/:id', requirePerm('membership.cu
   let profile = ds.profiles.find(p => p.id === id);
   if (!profile) return res.status(404).json({ error: 'Không tìm thấy khách hàng.' });
 
-  // Lazy auto-sync entitled E-Vouchers (Tier + Birthday) if member has none auto-issued yet
+  // Lazy auto-sync entitled E-Vouchers (Tier + Birthday) only from 2027-01-01 onward
   const curVouchers = ds.vouchersByMember.get(id) || [];
-  if (!profile.is_excluded && !curVouchers.some(v => String(v.issued_by || '').startsWith('AUTO_'))) {
+  if (ds.today >= RESET_DATE_2027 && !profile.is_excluded && !curVouchers.some(v => String(v.issued_by || '').startsWith('AUTO_'))) {
     const syncRes = await syncMemberTierAndVouchers(id);
     if (syncRes.issued > 0 || syncRes.revoked > 0) {
       clearServerCache({ keepRawAnalytics: true });
@@ -1404,9 +1557,16 @@ membershipRouter.post('/api/membership/assign-slip-customer', wrap(async (req, r
 
   const phone = normalizePhone(req.body?.phone);
   const fullName = String(req.body?.full_name || '').trim();
+  const email = req.body?.email !== undefined ? String(req.body.email || '').trim() : undefined;
+  const birthday = req.body?.birthday !== undefined ? String(req.body.birthday || '').trim() : undefined;
   const address = String(req.body?.address || '').trim();
   const area = String(req.body?.area || 'HCM').trim();
   const channel = String(req.body?.channel || 'Store').trim();
+  const tags = req.body?.tags !== undefined ? String(req.body.tags || '').trim() : undefined;
+  const memberNotes = req.body?.notes !== undefined ? String(req.body.notes || '').trim() : undefined;
+  const isJcch = req.body?.is_jcch !== undefined ? (req.body.is_jcch ? 1 : 0) : undefined;
+  const jcchCompany = req.body?.jcch_company !== undefined ? String(req.body.jcch_company || '').trim() : undefined;
+  const isExcluded = req.body?.is_excluded !== undefined ? (req.body.is_excluded ? 1 : 0) : undefined;
   let memberId = Number(req.body?.member_id) || 0;
 
   let member = memberId ? await dbGet('SELECT * FROM members WHERE id = ?', [memberId]) : null;
@@ -1423,35 +1583,66 @@ membershipRouter.post('/api/membership/assign-slip-customer', wrap(async (req, r
     const memberCode = `BM-${String((Number(lastRow?.max_id || 0) + 1)).padStart(4, '0')}`;
     const regDate = getVnIsoDate();
     const ins = await dbRun(
-      `INSERT INTO members (member_code, phone, full_name, email, birthday, address, area, source_channel, registered_date, is_jcch, jcch_company, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO members (
+        member_code, phone, full_name, email, birthday, address, area, source_channel,
+        registered_date, is_excluded, exclusion_reason, is_jcch, jcch_company, tags, notes, created_by
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         memberCode,
         phone,
         fullName,
-        String(req.body?.email || '').trim(),
-        String(req.body?.birthday || '').trim(),
+        email || '',
+        birthday || '',
         address,
         area,
         channel,
         regDate,
-        req.body?.is_jcch ? 1 : 0,
-        String(req.body?.jcch_company || '').trim(),
+        isExcluded ? 1 : 0,
+        isExcluded ? 'Internal' : '',
+        isJcch ? 1 : 0,
+        jcchCompany || '',
+        tags || '',
+        memberNotes || '',
         req.user?.full_name || req.user?.email || 'sales',
       ]
     );
     member = await dbGet('SELECT * FROM members WHERE id = ?', [Number(ins.lastInsertRowid)]);
     createdNewMember = true;
-  } else if (fullName || address) {
-    // Gently fill blank fields on existing member if provided
+  } else {
+    const nextIsExcluded = isExcluded !== undefined ? isExcluded : (member.is_excluded || 0);
     await dbRun(
       `UPDATE members SET
-        full_name = CASE WHEN COALESCE(full_name,'') = '' THEN ? ELSE full_name END,
-        address = CASE WHEN COALESCE(address,'') = '' AND ? != '' THEN ? ELSE address END,
+        full_name = CASE WHEN ? != '' THEN ? ELSE full_name END,
+        email = ?,
+        birthday = ?,
+        address = CASE WHEN ? != '' THEN ? ELSE address END,
+        area = CASE WHEN ? != '' THEN ? ELSE area END,
+        source_channel = CASE WHEN ? != '' THEN ? ELSE source_channel END,
+        is_excluded = ?,
+        exclusion_reason = CASE WHEN ? = 1 AND COALESCE(exclusion_reason,'') = '' THEN 'Internal' WHEN ? = 0 THEN '' ELSE exclusion_reason END,
+        is_jcch = ?,
+        jcch_company = ?,
+        tags = ?,
+        notes = ?,
         updated_at = datetime('now', '+7 hours')
        WHERE id = ?`,
-      [fullName || member.full_name, address, address, member.id]
+      [
+        fullName, fullName,
+        email !== undefined ? email : (member.email || ''),
+        birthday !== undefined ? birthday : (member.birthday || ''),
+        address, address,
+        area, area,
+        channel, channel,
+        nextIsExcluded,
+        nextIsExcluded, nextIsExcluded,
+        isJcch !== undefined ? isJcch : (member.is_jcch || 0),
+        jcchCompany !== undefined ? jcchCompany : (member.jcch_company || ''),
+        tags !== undefined ? tags : (member.tags || ''),
+        memberNotes !== undefined ? memberNotes : (member.notes || ''),
+        member.id,
+      ]
     );
+    member = await dbGet('SELECT * FROM members WHERE id = ?', [member.id]);
   }
 
   const rcpt = await dbGet('SELECT sales_date, div_type, net_sales_incl FROM pos_receipts WHERE slip_no = ?', [slipNo]);
@@ -1463,8 +1654,8 @@ membershipRouter.post('/api/membership/assign-slip-customer', wrap(async (req, r
   const prevLink = await dbGet('SELECT member_id FROM member_slips WHERE slip_no = ?', [slipNo]);
   await dbRun(
     `INSERT OR REPLACE INTO member_slips (member_id, slip_no, sales_date, channel, amount_incl_fallback, is_excluded, source, notes)
-     VALUES (?, ?, ?, ?, ?, 0, 'tx_assign', '')`,
-    [member.id, slipNo, salesDate, channel, fallbackAmt]
+     VALUES (?, ?, ?, ?, ?, ?, 'tx_assign', '')`,
+    [member.id, slipNo, salesDate, channel, fallbackAmt, member.is_excluded ? 1 : 0]
   );
 
   // Also sync customer info to Operations order (update if exists; auto-create if Delivery Order!)

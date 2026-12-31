@@ -686,7 +686,7 @@ delivery3plRouter.post('/api/delivery-tracking/upload-pos', uploadDisk.single('f
   }
 }));
 
-delivery3plRouter.get('/api/delivery-tracking/:slipNo/detail', requireAnyPerm(['delivery3pl', 'view'], ['sales', 'view'], ['warranty', 'view']), wrap(async (req, res) => {
+delivery3plRouter.get('/api/delivery-tracking/:slipNo/detail', requireAnyPerm(['delivery3pl', 'view'], ['sales', 'view'], ['warranty', 'view'], ['membership', 'view']), wrap(async (req, res) => {
   const slipNo = String(req.params.slipNo || '').trim();
   if (!slipNo) return res.status(400).json({ error: 'Thiếu mã hóa đơn (Slip No.)' });
 
@@ -698,7 +698,7 @@ delivery3plRouter.get('/api/delivery-tracking/:slipNo/detail', requireAnyPerm(['
     dbAll(`SELECT id, slip_no, slip_type, slip_date, expected_date, warehouse_code, carrier, purpose, status, notes FROM warehouse_slips WHERE ref_invoice = ? ORDER BY id DESC`, [slipNo]),
     dbAll(`SELECT id, ticket_no, created_at, product_name, service_level, issue_desc, status FROM warranty_tickets WHERE invoice_no = ? ORDER BY id DESC`, [slipNo]),
     dbAll(`SELECT * FROM delivery_tracking WHERE merged_into = ? ORDER BY sales_day ASC, slip_no ASC`, [slipNo]),
-    dbGet(`SELECT m.id, m.member_code, m.full_name, m.phone, m.address, m.area, m.is_jcch, ms.channel as slip_channel FROM member_slips ms JOIN members m ON m.id = ms.member_id WHERE ms.slip_no = ? LIMIT 1`, [slipNo]).catch(() => null),
+    dbGet(`SELECT m.id, m.member_code, m.full_name, m.phone, m.email, m.birthday, m.address, m.area, m.is_jcch, m.jcch_company, m.tags, m.notes, m.is_excluded, ms.channel as slip_channel FROM member_slips ms JOIN members m ON m.id = ms.member_id WHERE ms.slip_no = ? LIMIT 1`, [slipNo]).catch(() => null),
   ]);
 
   let orderItems = [];

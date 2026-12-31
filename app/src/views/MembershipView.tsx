@@ -27,6 +27,7 @@ const TIER_STYLES: Record<string, { badge: string; dot: string }> = {
   Gold: { badge: 'bg-[#B57335] text-white', dot: '#B57335' },
   Silver: { badge: 'bg-[#64748B] text-white', dot: '#64748B' },
   Bronze: { badge: 'bg-[#9A6343] text-white', dot: '#9A6343' },
+  Internal: { badge: 'bg-stone-200 text-stone-700', dot: '#9CA3AF' },
   Excluded: { badge: 'bg-stone-200 text-stone-700', dot: '#9CA3AF' },
 };
 
@@ -753,7 +754,7 @@ export default function MembershipView({ user, onToast, onNavigate, navIntent, o
               </div>
 
               <div className="flex flex-wrap items-center gap-1">
-                {['ALL', 'Diamond', 'Gold', 'Silver', 'Bronze', 'Excluded'].map(tr => (
+                {['ALL', 'Diamond', 'Gold', 'Silver', 'Bronze', 'Internal'].map(tr => (
                   <button
                     key={tr}
                     type="button"
