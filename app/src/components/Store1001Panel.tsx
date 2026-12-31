@@ -1,19 +1,23 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
-  AlertTriangle, Check, CheckCircle2, CreditCard, Download, Lightbulb,
+  AlertTriangle, ArrowRightLeft, Check, CheckCircle2, CreditCard, Download, Lightbulb,
   Package, Pencil, Plus, Receipt, RefreshCw, Search, Store, Trash2, UploadCloud, X
 } from 'lucide-react';
-import { apiDownload, apiGet, apiSend, apiUpload, AuthUser, canDo, fmtMonth, fmtNum, fmtVnd } from '../api';
+import { apiDownload, apiGet, apiSend, apiUpload, AuthUser, canDo, fmtMonth, fmtNum, fmtVnd, NavIntent, PrintDoc } from '../api';
 import { useI18n } from '../i18n';
+
+const WarehouseSlipsPanel = lazy(() => import('./WarehouseSlipsPanel'));
 
 interface Props {
   user: AuthUser;
   onToast: (msg: string, tone?: 'ok' | 'err') => void;
+  onPrint?: (doc: PrintDoc) => void;
+  onNavigate?: (tab: string, intent?: NavIntent) => void;
 }
 
-type SubMode = 'stock' | 'pos' | 'solution';
+type SubMode = 'stock' | 'slips' | 'pos' | 'solution';
 
-export default function Store1001Panel({ user, onToast }: Props) {
+export default function Store1001Panel({ user, onToast, onPrint, onNavigate }: Props) {
   const { t, pName } = useI18n();
   const canEdit = canDo(user, 'warehouse.store1001', 'update') || canDo(user, 'warehouse', 'update');
   const canDelete = canDo(user, 'warehouse.store1001', 'delete') || canDo(user, 'warehouse', 'delete');
@@ -247,6 +251,13 @@ export default function Store1001Panel({ user, onToast }: Props) {
           </button>
           <button
             type="button"
+            onClick={() => setSubMode('slips')}
+            className={`px-3 py-1.5 rounded-md font-semibold cursor-pointer inline-flex items-center gap-1 ${subMode === 'slips' ? 'bg-[#224B85] text-white' : 'text-[#3B281A]'}`}
+          >
+            <ArrowRightLeft className="w-3.5 h-3.5" /> {t('Phiếu NK/XK & Chuyển kho', 'Slips & Transfer')}
+          </button>
+          <button
+            type="button"
             onClick={() => setSubMode('pos')}
             className={`px-3 py-1.5 rounded-md font-semibold cursor-pointer inline-flex items-center gap-1 ${subMode === 'pos' ? 'bg-[#224B85] text-white' : 'text-[#3B281A]'}`}
           >
@@ -280,6 +291,20 @@ export default function Store1001Panel({ user, onToast }: Props) {
           )}
         </div>
       </div>
+
+      {/* TAB 1B: STORE 1001 SLIPS & INTER-WAREHOUSE TRANSFERS (1001 <-> 3001 <-> 9005) */}
+      {subMode === 'slips' && (
+        <Suspense fallback={<div className="bg-white rounded-xl border border-[#E6DDD1] p-6 text-center text-xs text-[#6e5543]">{t('Đang tải phiếu kho 1001...', 'Loading Store 1001 slips...')}</div>}>
+          <WarehouseSlipsPanel
+            user={user}
+            warehouseCode="1001"
+            onToast={onToast}
+            onPrint={onPrint || (() => {})}
+            onNavigate={onNavigate}
+            onStockChanged={() => load(true)}
+          />
+        </Suspense>
+      )}
 
       {/* TAB 1: STOCK & Cloud 3001 RECONCILIATION */}
       {subMode === 'stock' && (

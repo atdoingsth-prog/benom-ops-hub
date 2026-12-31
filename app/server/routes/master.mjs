@@ -161,10 +161,11 @@ masterRouter.get('/api/master/products', wrap(async (req, res) => {
   const status = (req.query.status || '').trim();
   const includeStock = req.query.include_stock_9005 === '1';
   const includeStock3001 = req.query.include_stock_3001 === '1';
+  const includeStock1001 = req.query.include_stock_1001 === '1';
   const includeAllStock = req.query.include_all_stock === '1';
   const includeDims = req.query.include_dims === '1';
-  const defaultLimit = (includeStock || includeStock3001 || includeAllStock) ? 20 : 50;
-  const maxLimit = (includeStock || includeStock3001 || includeAllStock) ? 300 : 2000;
+  const defaultLimit = (includeStock || includeStock3001 || includeStock1001 || includeAllStock) ? 20 : 50;
+  const maxLimit = (includeStock || includeStock3001 || includeStock1001 || includeAllStock) ? 300 : 2000;
   const limit = Math.max(1, Math.min(maxLimit, Number(req.query.limit) || defaultLimit));
   const offset = Math.max(0, Number(req.query.offset) || 0);
 
@@ -259,6 +260,15 @@ masterRouter.get('/api/master/products', wrap(async (req, res) => {
     const g = guideMap.get(String(p.barcode || '').trim());
     return g ? { ...p, ...g } : p;
   };
+  if (includeStock1001 && prods.length > 0 && !includeAllStock) {
+    const bcs = prods.map(p => p.barcode);
+    const s1001Rows = await dbAll(
+      `SELECT barcode, scan_qty FROM store_1001_stock WHERE barcode IN (${bcs.map(() => '?').join(',')})`,
+      bcs
+    ).catch(() => []);
+    const map1001 = new Map(s1001Rows.map(r => [String(r.barcode || '').trim(), Number(r.scan_qty) || 0]));
+    return res.json(prods.map(p => ({ ...attachGuide(p), stock_1001: map1001.get(String(p.barcode || '').trim()) || 0 })));
+  }
   if (!includeAllStock || prods.length === 0) return res.json(prods.map(attachGuide));
 
   const latestByStore = await dbAll(`SELECT store_code, MAX(target_month) as m FROM erp_snapshots WHERE store_code IN ('9005','3001','1001') GROUP BY store_code`);

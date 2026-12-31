@@ -110,6 +110,160 @@ warehouseRouter.get('/api/slips/:id', requirePerm('warehouse', 'view'), wrap(asy
   res.json({ ...slip, items });
 }));
 
+const WH_NAMES = {
+  '9005': 'Kho 9005 (DC Toàn Nhất)',
+  '3001': 'Store 3001 (Showroom)',
+  '1001': 'Store 1001 (Aeon Mall Bình Tân)',
+};
+
+async function applyStore1001StockDelta(slip, items) {
+  if (!slip || String(slip.warehouse_code) !== '1001') return;
+  if (!Array.isArray(items) || items.length === 0) return;
+  const isNk = slip.slip_type === 'NK';
+  const nowStr = getVnDateTime();
+  for (const it of items) {
+    const bc = String(it.barcode || '').trim();
+    const qty = Math.abs(num(it.actual_qty !== null && it.actual_qty !== undefined ? it.actual_qty : it.qty));
+    if (!bc || qty <= 0) continue;
+    if (isNk) {
+      await dbRun(
+        `INSERT INTO store_1001_stock (barcode, product_name, scan_qty, note, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(barcode) DO UPDATE SET
+           scan_qty = store_1001_stock.scan_qty + excluded.scan_qty,
+           product_name = COALESCE(NULLIF(store_1001_stock.product_name, ''), excluded.product_name),
+           note = ?,
+           updated_at = excluded.updated_at`,
+        [bc, String(it.product_name || '').trim(), qty, `Nhập từ phiếu ${slip.slip_no}`, nowStr, `Cộng +${qty} từ ${slip.slip_no}`]
+      );
+    } else {
+      await dbRun(
+        `UPDATE store_1001_stock SET scan_qty = MAX(0, scan_qty - ?), note = ?, updated_at = ? WHERE barcode = ?`,
+        [qty, `Trừ -${qty} từ ${slip.slip_no}`, nowStr, bc]
+      );
+    }
+  }
+}
+
+// ─── INTER-WAREHOUSE TRANSFER (9005 <-> 3001 <-> 1001): Creates linked XK (source) + NK (target) ───
+warehouseRouter.post('/api/slips/transfer', requirePerm('warehouse', 'create'), wrap(async (req, res) => {
+  const b = req.body || {};
+  const fromWh = String(b.from_warehouse || '').trim();
+  const toWh = String(b.to_warehouse || '').trim();
+  const validWhs = new Set(['9005', '3001', '1001']);
+  if (!validWhs.has(fromWh) || !validWhs.has(toWh)) {
+    return res.status(400).json({ error: 'Kho xuất / Kho nhận không hợp lệ (chọn 9005, 3001 hoặc 1001).' });
+  }
+  if (fromWh === toWh) {
+    return res.status(400).json({ error: 'Kho xuất và Kho nhận phải khác nhau.' });
+  }
+  const slipItems = Array.isArray(b.items) ? b.items : [];
+  if (slipItems.length === 0) {
+    return res.status(400).json({ error: 'Vui lòng thêm ít nhất 1 sản phẩm để chuyển kho.' });
+  }
+
+  const barcodes = Array.from(new Set(slipItems.map(it => String(it.barcode || '').trim()).filter(Boolean)));
+  const prodRows = await batchQueryByIds(
+    `SELECT barcode, name_vn, COALESCE(boxes_per_unit, 1) as boxes_per_unit, COALESCE(units_per_box, 1) as units_per_box, COALESCE(box_components_json, '') as box_components_json FROM products WHERE barcode IN`,
+    barcodes
+  );
+  const prodMap = new Map(prodRows.map(p => [String(p.barcode || '').trim(), p]));
+
+  const xkPrepared = [];
+  const nkPrepared = [];
+  for (const it of slipItems) {
+    const bc = String(it.barcode || '').trim();
+    const qty = Math.abs(num(it.qty));
+    if (!bc || qty <= 0) continue;
+    const prod = prodMap.get(bc);
+    const bpu = Math.max(1, Number(prod?.boxes_per_unit) || 1);
+    const upb = Math.max(1, Number(prod?.units_per_box) || 1);
+    const name = String(it.product_name || prod?.name_vn || bc).trim();
+    if (fromWh === '9005' && upb > 1 && qty % upb !== 0) {
+      return res.status(400).json({
+        error: `Mã ${bc} (${name}) đóng ${upb} pcs/thùng — Kho 9005 xuất nguyên thùng, vui lòng nhập bội số ${upb} pcs.`,
+      });
+    }
+    const comps = parseBoxComponents(prod?.box_components_json);
+    const packXk = fromWh === '9005' ? calcPackingForQty(qty, bpu, upb, comps) : { boxes_per_unit: 1, units_per_box: 1, wh_cartons_req: qty, part_counts_json: [] };
+    const packNk = toWh === '9005' ? calcPackingForQty(qty, bpu, upb, comps) : { boxes_per_unit: 1, units_per_box: 1, wh_cartons_req: qty, part_counts_json: [] };
+    const unit = String(it.unit || 'Cái').trim();
+    const note = String(it.note || '').trim();
+    xkPrepared.push({ barcode: bc, product_name: name, unit, qty, note, ...packXk });
+    nkPrepared.push({ barcode: bc, product_name: name, unit, qty, note, ...packNk });
+  }
+  if (xkPrepared.length === 0) {
+    return res.status(400).json({ error: 'Vui lòng nhập số lượng > 0 cho ít nhất 1 sản phẩm.' });
+  }
+
+  const today = getVnIsoDate();
+  const slipDate = String(b.slip_date || '').trim() || today;
+  const expectedDate = String(b.expected_date || '').trim() || today;
+  const expectedTime = String(b.expected_time || '09:00').trim();
+  const carrier = String(b.carrier || 'Nội bộ / Ahamove').trim();
+  const notes = String(b.notes || '').trim();
+  const createdBy = b.created_by || req.user.full_name || req.user.email;
+
+  const xkSlipNo = await nextSlipNo('XK');
+  const nkSlipNo = await nextSlipNo('NK');
+  const cutoffWarn = fromWh === '9005' ? evaluateToanNhatCutoff(expectedDate, expectedTime) : '';
+
+  const xkIns = await dbRun(`
+    INSERT INTO warehouse_slips (slip_no, slip_type, slip_date, expected_date, expected_time, created_by, partner_code, partner_name, carrier, warehouse_code, target_warehouse, linked_slip_no, purpose, ref_invoice, ref_po, status, cutoff_warning, notes)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+  `, [
+    xkSlipNo, 'XK', slipDate, expectedDate, expectedTime, createdBy,
+    toWh, WH_NAMES[toWh] || `Kho ${toWh}`, carrier,
+    fromWh, toWh, nkSlipNo,
+    `Chuyển kho nội bộ (${fromWh} → ${toWh})`,
+    '', '', 'Sent', cutoffWarn, notes,
+  ]);
+  const xkId = Number(xkIns.lastInsertRowid);
+
+  const nkIns = await dbRun(`
+    INSERT INTO warehouse_slips (slip_no, slip_type, slip_date, expected_date, expected_time, created_by, partner_code, partner_name, carrier, warehouse_code, target_warehouse, linked_slip_no, purpose, ref_invoice, ref_po, status, cutoff_warning, notes)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+  `, [
+    nkSlipNo, 'NK', slipDate, expectedDate, expectedTime, createdBy,
+    fromWh, WH_NAMES[fromWh] || `Kho ${fromWh}`, carrier,
+    toWh, fromWh, xkSlipNo,
+    `Nhận hàng chuyển kho (${fromWh} → ${toWh})`,
+    '', '', 'Sent', '', notes,
+  ]);
+  const nkId = Number(nkIns.lastInsertRowid);
+
+  await dbBatch([
+    ...xkPrepared.map(it => ({
+      sql: `INSERT INTO warehouse_slip_items (slip_id, barcode, product_name, unit, qty, boxes_per_unit, units_per_box, wh_cartons_req, part_counts_json, note) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+      args: [xkId, it.barcode, it.product_name, it.unit, it.qty, it.boxes_per_unit, it.units_per_box, it.wh_cartons_req, JSON.stringify(it.part_counts_json), it.note],
+    })),
+    ...nkPrepared.map(it => ({
+      sql: `INSERT INTO warehouse_slip_items (slip_id, barcode, product_name, unit, qty, boxes_per_unit, units_per_box, wh_cartons_req, part_counts_json, note) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+      args: [nkId, it.barcode, it.product_name, it.unit, it.qty, it.boxes_per_unit, it.units_per_box, it.wh_cartons_req, JSON.stringify(it.part_counts_json), it.note],
+    })),
+  ]);
+
+  await logAudit(
+    req,
+    'CREATE_TRANSFER',
+    'WAREHOUSE_SLIP',
+    `${xkSlipNo}↔${nkSlipNo}`,
+    `Tạo lệnh chuyển kho ${fromWh} → ${toWh}: Xuất ${xkSlipNo} & Nhập ${nkSlipNo} (${xkPrepared.length} SKU)`
+  );
+  clearServerCache();
+  res.status(201).json({
+    ok: true,
+    xk_id: xkId,
+    xk_slip_no: xkSlipNo,
+    nk_id: nkId,
+    nk_slip_no: nkSlipNo,
+    from_warehouse: fromWh,
+    to_warehouse: toWh,
+    items_count: xkPrepared.length,
+    cutoff_warning: cutoffWarn,
+  });
+}));
+
 warehouseRouter.post('/api/slips', requirePerm('warehouse', 'create'), wrap(async (req, res) => {
   const b = req.body;
   const slipType = b.slip_type === 'NK' ? 'NK' : 'XK';
@@ -277,6 +431,9 @@ warehouseRouter.put('/api/slips/:id/approve', requirePerm('warehouse', 'approve'
     `UPDATE warehouse_slips SET status='Completed', approved_by=?, approved_at=?, approval_note=?, counted_by=COALESCE(NULLIF(counted_by,''), ?), counted_at=COALESCE(NULLIF(counted_at,''), ?) WHERE id=?`,
     [req.user.full_name || req.user.email, nowStr, approvalNote, req.user.full_name || req.user.email, nowStr, id]
   );
+  if (slip.status !== 'Completed') {
+    await applyStore1001StockDelta(slip, curItems);
+  }
   await logAudit(req, 'APPROVE_SLIP', 'WAREHOUSE_SLIP', slip.slip_no, `Công đoạn 3 — Xác nhận cuối & Khóa phiếu ${slip.slip_no}${approvalNote ? ` (${approvalNote})` : ''}`, { status: slip.status }, { status: 'Completed', approved_by: req.user.full_name });
   clearServerCache();
   res.json({ ok: true, status: 'Completed', approved_by: req.user.full_name || req.user.email, approved_at: nowStr });

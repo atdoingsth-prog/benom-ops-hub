@@ -501,7 +501,7 @@ export default function WarehouseErpView({ user, onToast, onPrint, onNavigate, n
       {/* TAB 2B: STORE 1001 (AEON MALL BÌNH TÂN POP-UP) */}
       {subTab === 'store1001' && (
         <Suspense fallback={<div className="bg-white rounded-xl p-6 border border-[#E6DDD1] text-center text-xs text-[#6e5543]">{t('Đang tải phân hệ Store 1001...', 'Loading Store 1001 module...')}</div>}>
-          <Store1001Panel user={user} onToast={onToast} />
+          <Store1001Panel user={user} onToast={onToast} onPrint={onPrint} onNavigate={onNavigate} />
         </Suspense>
       )}
 

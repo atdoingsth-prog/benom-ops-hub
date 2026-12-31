@@ -1,21 +1,23 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import {
-  AlertTriangle, ArrowUpRight, Ban, ClipboardCheck, Mail, Plus, Printer, X
+  AlertTriangle, ArrowRightLeft, ArrowUpRight, Ban, ClipboardCheck, Mail, Plus, Printer, X
 } from 'lucide-react';
 import { apiGet, apiGetPage, apiSend, AuthUser, canDo, NavIntent, PrintDoc } from '../api';
 import { useI18n } from '../i18n';
 import NumberInput from './NumberInput';
 
 const SlipEmailModal = lazy(() => import('./SlipEmailModal'));
+const WarehouseTransferModal = lazy(() => import('./WarehouseTransferModal'));
 const SLIP_PAGE_SIZE = 40;
 
 interface Props {
   user: AuthUser;
-  warehouseCode: '9005' | '3001';
+  warehouseCode: '9005' | '3001' | '1001';
   onToast: (msg: string, tone?: 'ok' | 'err') => void;
   onPrint: (doc: PrintDoc) => void;
   onNavigate?: (tab: string, intent?: NavIntent) => void;
   openSlipTrigger?: { id?: number; slipNo?: string; nonce: number } | null;
+  onStockChanged?: () => void;
 }
 
 export default function WarehouseSlipsPanel({
@@ -25,12 +27,14 @@ export default function WarehouseSlipsPanel({
   onPrint,
   onNavigate,
   openSlipTrigger,
+  onStockChanged,
 }: Props) {
   const { t, pName } = useI18n();
   const canEditSlips = canDo(user, 'warehouse', 'create') || canDo(user, 'warehouse', 'update');
   const canApproveSlips = canDo(user, 'warehouse', 'approve');
   const is9005 = warehouseCode === '9005';
   const is3001 = warehouseCode === '3001';
+  const is1001 = warehouseCode === '1001';
 
   const [slips, setSlips] = useState<any[]>([]);
   const [totalSlips, setTotalSlips] = useState(0);
@@ -38,15 +42,16 @@ export default function WarehouseSlipsPanel({
   const [slipFilter, setSlipFilter] = useState('');
   const [stageFilter, setStageFilter] = useState('');
   const [showNewSlip, setShowNewSlip] = useState(false);
+  const [showTransfer, setShowTransfer] = useState(false);
 
   const defaultSlipForm = () => ({
-    slip_type: is3001 ? 'NK' : 'XK',
-    expected_date: new Date(Date.now() + (is3001 ? 0 : 86400000)).toISOString().slice(0, 10),
+    slip_type: (is3001 || is1001) ? 'NK' : 'XK',
+    expected_date: new Date(Date.now() + ((is3001 || is1001) ? 0 : 86400000)).toISOString().slice(0, 10),
     expected_time: '09:00',
     warehouse_code: warehouseCode,
-    partner_name: is3001 ? 'NCC Giao trực tiếp (Store 3001)' : 'Toàn Nhất Logistics',
-    carrier: is3001 ? 'NCC giao trực tiếp' : 'Ahamove',
-    purpose: is3001 ? 'Nhập hàng Traffic / PO về Store 3001' : 'Giao khách',
+    partner_name: is1001 ? 'Store 3001 / Kho 9005' : is3001 ? 'NCC Giao trực tiếp (Store 3001)' : 'Toàn Nhất Logistics',
+    carrier: is1001 ? 'Nội bộ / Ahamove' : is3001 ? 'NCC giao trực tiếp' : 'Ahamove',
+    purpose: is1001 ? 'Nhập / Xuất hàng Store 1001 (Aeon Bình Tân)' : is3001 ? 'Nhập hàng Traffic / PO về Store 3001' : 'Giao khách',
     ref_invoice: '',
     notes: '',
     items: [] as any[],
@@ -108,7 +113,7 @@ export default function WarehouseSlipsPanel({
     setSkuSearch(val);
     if (val.trim().length < 2) { setSkuResults([]); return; }
     try {
-      const stockParam = is3001 ? 'include_stock_3001=1' : 'include_stock_9005=1';
+      const stockParam = is1001 ? 'include_stock_1001=1' : is3001 ? 'include_stock_3001=1' : 'include_stock_9005=1';
       const res = await apiGet(`/api/master/products?q=${encodeURIComponent(val.trim())}&${stockParam}`);
       setSkuResults(res.slice(0, 8));
     } catch { /* ignore */ }
@@ -124,7 +129,7 @@ export default function WarehouseSlipsPanel({
     } else if (is9005 && upb > 1) {
       defaultNote = `Nguyên thùng tính CBM (${upb} pcs/thùng — không khui thùng tại 9005)`;
     }
-    const stockVal = is3001 ? Number(p.stock_3001 || 0) : Number(p.stock_9005 || 0);
+    const stockVal = is1001 ? Number(p.stock_1001 || 0) : is3001 ? Number(p.stock_3001 || 0) : Number(p.stock_9005 || 0);
     setNewSlip((prev: any) => ({
       ...prev,
       items: [
@@ -357,14 +362,29 @@ export default function WarehouseSlipsPanel({
           </div>
         </div>
         {canEditSlips && (
-          <button
-            type="button"
-            onClick={() => { setNewSlip(defaultSlipForm()); setShowNewSlip(true); }}
-            className={`px-3.5 py-2 rounded-lg text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${is3001 ? 'bg-[#234E36] hover:bg-[#1b3d2a]' : 'bg-[#3B281A] hover:bg-[#563C28]'}`}
-          >
-            <Plus className="w-4 h-4" />
-            {is3001 ? t('CĐ 1: Lập phiếu NK / XK 3001', 'Stage 1: New 3001 Slip') : t('CĐ 1: Lập phiếu NK / XK', 'Stage 1: New Slip (NK/XK)')}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowTransfer(true)}
+              className="px-3.5 py-2 rounded-lg bg-[#224B85] hover:bg-[#193968] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              title={t('Chuyển hàng giữa Kho 9005, Store 3001 và Store 1001 (tạo đồng thời phiếu XK & NK)', 'Transfer stock between WH 9005, Store 3001, and Store 1001')}
+            >
+              <ArrowRightLeft className="w-3.5 h-3.5" />
+              {t('Chuyển kho (9005 ↔ 3001 ↔ 1001)', 'Transfer Stock')}
+            </button>
+            <button
+              type="button"
+              onClick={() => { setNewSlip(defaultSlipForm()); setShowNewSlip(true); }}
+              className={`px-3.5 py-2 rounded-lg text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${is3001 ? 'bg-[#234E36] hover:bg-[#1b3d2a]' : is1001 ? 'bg-[#8F4F1B] hover:bg-[#703d14]' : 'bg-[#3B281A] hover:bg-[#563C28]'}`}
+            >
+              <Plus className="w-4 h-4" />
+              {is1001
+                ? t('CĐ 1: Lập phiếu NK / XK 1001', 'Stage 1: New 1001 Slip')
+                : is3001
+                  ? t('CĐ 1: Lập phiếu NK / XK 3001', 'Stage 1: New 3001 Slip')
+                  : t('CĐ 1: Lập phiếu NK / XK', 'Stage 1: New Slip (NK/XK)')}
+            </button>
+          </div>
         )}
       </div>
 
@@ -401,7 +421,15 @@ export default function WarehouseSlipsPanel({
                     {s.expected_date && <div className="text-[10px] text-[#6e5543]">{t('Hẹn:', 'Slot:')} {s.expected_date} {s.expected_time}</div>}
                   </td>
                   <td className="py-2.5 px-3">
-                    <div className="font-semibold text-[#3B281A]">{s.purpose}</div>
+                    <div className="font-semibold text-[#3B281A] flex flex-wrap items-center gap-1.5">
+                      <span>{s.purpose}</span>
+                      {s.target_warehouse && (
+                        <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-mono font-bold">
+                          ⇄ {s.slip_type === 'XK' ? `→ ${s.target_warehouse}` : `← ${s.target_warehouse}`}
+                          {s.linked_slip_no ? ` (${s.linked_slip_no})` : ''}
+                        </span>
+                      )}
+                    </div>
                     <div className="text-[11px] text-[#6e5543]">
                       {s.partner_name}
                       {s.ref_invoice ? (
@@ -1010,6 +1038,21 @@ export default function WarehouseSlipsPanel({
             </div>
           </form>
         </div>
+      )}
+
+      {showTransfer && (
+        <Suspense fallback={null}>
+          <WarehouseTransferModal
+            defaultFrom={warehouseCode}
+            onClose={() => setShowTransfer(false)}
+            onPrint={onPrint}
+            onSuccess={() => {
+              loadSlips(0, false);
+              onStockChanged?.();
+            }}
+            onToast={onToast}
+          />
+        </Suspense>
       )}
 
       {emailSlipId !== null && (

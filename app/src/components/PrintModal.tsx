@@ -88,17 +88,37 @@ export default function PrintModal({ doc, onClose }: Props) {
                   <div>{t('Ngày:', 'Date:')} <strong>{doc.data.handover_date || '____/____/2026'}</strong></div>
                 </>
               )}
-              {doc.type === 'SLIP' && (
-                <>
-                  <div className="font-bold text-[#3B281A] text-sm">
-                    {doc.data.slip_type === 'NK'
-                      ? t('PHIẾU YÊU CẦU NHẬP KHO (NK)', 'WAREHOUSE INBOUND REQUEST (NK)')
-                      : t('PHIẾU YÊU CẦU XUẤT KHO (XK)', 'WAREHOUSE OUTBOUND REQUEST (XK)')}
-                  </div>
-                  <div>{t('Số phiếu:', 'Slip No.:')} <strong>{doc.data.slip_no}</strong></div>
-                  <div>{t('Kho:', 'Warehouse:')} <strong>{doc.data.warehouse_code === '3001' ? 'Store 3001 (Parkson Lê Thánh Tôn)' : `${doc.data.warehouse_code || '9005'} (Toàn Nhất BD02)`}</strong></div>
-                </>
-              )}
+              {doc.type === 'SLIP' && (() => {
+                const isTransfer = Boolean(doc.data.target_warehouse);
+                const whName = (code: string) =>
+                  code === '3001' ? 'Store 3001 (Parkson Lê Thánh Tôn)'
+                    : code === '1001' ? 'Store 1001 (Aeon Mall Bình Tân)'
+                      : `${code || '9005'} (Toàn Nhất BD02)`;
+                const fromWh = doc.data.slip_type === 'XK' ? (doc.data.warehouse_code || '9005') : doc.data.target_warehouse;
+                const toWh = doc.data.slip_type === 'XK' ? doc.data.target_warehouse : (doc.data.warehouse_code || '9005');
+                return (
+                  <>
+                    <div className="font-bold text-[#3B281A] text-sm">
+                      {isTransfer
+                        ? (doc.data.slip_type === 'NK'
+                            ? t('PHIẾU NHẬP CHUYỂN KHO NỘI BỘ (NK)', 'INTERNAL TRANSFER INBOUND SLIP (NK)')
+                            : t('PHIẾU XUẤT CHUYỂN KHO NỘI BỘ (XK)', 'INTERNAL TRANSFER OUTBOUND SLIP (XK)'))
+                        : (doc.data.slip_type === 'NK'
+                            ? t('PHIẾU YÊU CẦU NHẬP KHO (NK)', 'WAREHOUSE INBOUND REQUEST (NK)')
+                            : t('PHIẾU YÊU CẦU XUẤT KHO (XK)', 'WAREHOUSE OUTBOUND REQUEST (XK)'))}
+                    </div>
+                    <div>
+                      {t('Số phiếu:', 'Slip No.:')} <strong>{doc.data.slip_no}</strong>
+                      {doc.data.linked_slip_no ? <> • {t('Đối ứng:', 'Linked:')} <strong>{doc.data.linked_slip_no}</strong></> : null}
+                    </div>
+                    {isTransfer ? (
+                      <div>{t('Tuyến chuyển:', 'Route:')} <strong>{whName(fromWh)} → {whName(toWh)}</strong></div>
+                    ) : (
+                      <div>{t('Kho:', 'Warehouse:')} <strong>{whName(doc.data.warehouse_code || '9005')}</strong></div>
+                    )}
+                  </>
+                );
+              })()}
               {doc.type === 'WARRANTY' && (
                 <>
                   <div className="font-bold text-[#3B281A] text-sm">{t('PHIẾU TIẾP NHẬN BẢO HÀNH (BM-02)', 'WARRANTY INTAKE FORM (BM-02)')}</div>
@@ -253,16 +273,35 @@ export default function PrintModal({ doc, onClose }: Props) {
             </div>
           )}
 
-          {/* WAREHOUSE SLIP (NK / XK) */}
-          {doc.type === 'SLIP' && (
+          {/* WAREHOUSE SLIP (NK / XK / INTERNAL TRANSFER) */}
+          {doc.type === 'SLIP' && (() => {
+            const isTransfer = Boolean(doc.data.target_warehouse);
+            const whShort = (code: string) =>
+              code === '3001' ? 'Store 3001 (Showroom)'
+                : code === '1001' ? 'Store 1001 (Aeon Bình Tân)'
+                  : 'Kho 9005 (Toàn Nhất BD02)';
+            const fromWh = doc.data.slip_type === 'XK' ? (doc.data.warehouse_code || '9005') : doc.data.target_warehouse;
+            const toWh = doc.data.slip_type === 'XK' ? doc.data.target_warehouse : (doc.data.warehouse_code || '9005');
+            return (
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-3 bg-[#F8F4EC] p-3.5 rounded-lg border border-[#E6DDD1]">
                 <div><strong>{t('Ngày lập phiếu:', 'Slip Date:')}</strong> {doc.data.slip_date}</div>
                 <div><strong>{t('Ngày/Giờ hẹn kho:', 'Scheduled WH Slot:')}</strong> {doc.data.expected_date || '—'} {doc.data.expected_time || ''}</div>
-                <div><strong>{t('Đối tác / Kho:', 'Partner / Warehouse:')}</strong> {doc.data.partner_name}</div>
-                <div><strong>{t('Đơn vị vận chuyển:', 'Carrier:')}</strong> {doc.data.carrier || '—'}</div>
-                <div><strong>{t('Mục đích:', 'Purpose:')}</strong> {doc.data.purpose}</div>
-                <div><strong>{t('Chứng từ tham chiếu:', 'Reference Doc:')}</strong> {doc.data.ref_invoice || doc.data.ref_po || '—'}</div>
+                {isTransfer ? (
+                  <>
+                    <div><strong>{t('Kho Xuất (Bên giao):', 'Source Warehouse:')}</strong> {whShort(fromWh)}</div>
+                    <div><strong>{t('Kho Nhận (Bên nhận):', 'Destination Warehouse:')}</strong> {whShort(toWh)}</div>
+                    <div><strong>{t('Đơn vị vận chuyển:', 'Carrier:')}</strong> {doc.data.carrier || '—'}</div>
+                    <div><strong>{t('Phiếu đối ứng (XK ↔ NK):', 'Linked Transfer Slip:')}</strong> <span className="font-mono font-bold">{doc.data.linked_slip_no || '—'}</span></div>
+                  </>
+                ) : (
+                  <>
+                    <div><strong>{t('Đối tác / Kho:', 'Partner / Warehouse:')}</strong> {doc.data.partner_name}</div>
+                    <div><strong>{t('Đơn vị vận chuyển:', 'Carrier:')}</strong> {doc.data.carrier || '—'}</div>
+                    <div><strong>{t('Mục đích:', 'Purpose:')}</strong> {doc.data.purpose}</div>
+                    <div><strong>{t('Chứng từ tham chiếu:', 'Reference Doc:')}</strong> {doc.data.ref_invoice || doc.data.ref_po || '—'}</div>
+                  </>
+                )}
                 <div className="col-span-2"><strong>{t('Ghi chú:', 'Notes:')}</strong> {doc.data.notes || '—'}</div>
               </div>
 
@@ -279,7 +318,7 @@ export default function PrintModal({ doc, onClose }: Props) {
                     <th className="border border-[#cbb7a2] p-2 text-left w-32">{t('Mã hàng (Cloud)', 'Barcode / SKU')}</th>
                     <th className="border border-[#cbb7a2] p-2 text-left">{t('Tên sản phẩm & Ghi chú dòng', 'Product Name & Line Note')}</th>
                     <th className="border border-[#cbb7a2] p-2 text-center w-16">{t('SL Cloud (pcs)', 'Cloud Qty')}</th>
-                    <th className="border border-[#cbb7a2] p-2 text-center w-24">{t('Kho TN (Kiện/Thùng)', 'WH Cartons (CBM)')}</th>
+                    <th className="border border-[#cbb7a2] p-2 text-center w-24">{t('Kiện / Thùng', 'Cartons')}</th>
                     <th className="border border-[#cbb7a2] p-2 text-center w-16">{t('Thực tế', 'Actual')}</th>
                   </tr>
                 </thead>
@@ -309,34 +348,62 @@ export default function PrintModal({ doc, onClose }: Props) {
                 </tbody>
               </table>
 
-              <div className="grid grid-cols-4 gap-4 pt-6 text-center text-xs">
-                <div>
-                  <div className="font-bold">{t('CĐ 1: NGƯỜI LẬP PHIẾU', 'S1: PREPARED BY')}</div>
-                  <div className="text-gray-500 mb-14">{t('(Ký, ghi rõ họ tên)', '(Signature)')}</div>
-                  <div className="font-semibold">{doc.data.created_by || 'Trần Anh Tuyến'}</div>
-                </div>
-                <div>
-                  <div className="font-bold">{t('CĐ 2: KIỂM ĐẾM THỰC TẾ', 'S2: COUNTED BY')}</div>
-                  <div className="text-gray-500 mb-14">{doc.data.counted_at || t('(Ký, ghi rõ họ tên)', '(Signature)')}</div>
-                  <div className="font-semibold">{doc.data.counted_by || '___________________'}</div>
-                </div>
-                <div>
-                  <div className="font-bold">{t('CĐ 3: XÁC NHẬN CUỐI', 'S3: APPROVED BY')}</div>
-                  <div className="text-gray-500 mb-14">{doc.data.approved_at || t('(Người có quyết định)', '(Decision-Maker)')}</div>
-                  <div className="font-semibold">{doc.data.approved_by || '___________________'}</div>
-                </div>
-                <div>
-                  <div className="font-bold">
-                    {doc.data.warehouse_code === '3001'
-                      ? t('CỬA HÀNG 3001 / NCC GIAO HÀNG', 'STORE 3001 / SUPPLIER')
-                      : t('THỦ KHO TOÀN NHẤT (BD02)', 'TOÀN NHẤT WH (BD02)')}
+              {isTransfer ? (
+                <div className="grid grid-cols-4 gap-4 pt-6 text-center text-xs">
+                  <div>
+                    <div className="font-bold">{t('NGƯỜI LẬP PHIẾU', 'PREPARED BY')}</div>
+                    <div className="text-gray-500 mb-14">{t('(Ký, ghi rõ họ tên)', '(Signature)')}</div>
+                    <div className="font-semibold">{doc.data.created_by || 'Trần Anh Tuyến'}</div>
                   </div>
-                  <div className="text-gray-500 mb-14">{t('(Ký, đóng dấu)', '(Signature & Stamp)')}</div>
-                  <div>___________________</div>
+                  <div>
+                    <div className="font-bold">{t(`BÊN GIAO (${fromWh})`, `SENDER (${fromWh})`)}</div>
+                    <div className="text-gray-500 mb-14">{t('(Ký, ghi rõ họ tên)', '(Signature)')}</div>
+                    <div>___________________</div>
+                  </div>
+                  <div>
+                    <div className="font-bold">{t('NGƯỜI VẬN CHUYỂN', 'CARRIER / DRIVER')}</div>
+                    <div className="text-gray-500 mb-14">{t('(Ký, ghi rõ họ tên)', '(Signature)')}</div>
+                    <div>___________________</div>
+                  </div>
+                  <div>
+                    <div className="font-bold">{t(`BÊN NHẬN (${toWh})`, `RECEIVER (${toWh})`)}</div>
+                    <div className="text-gray-500 mb-14">{t('(Ký, xác nhận đủ SL)', '(Signature & Verify)')}</div>
+                    <div>___________________</div>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="grid grid-cols-4 gap-4 pt-6 text-center text-xs">
+                  <div>
+                    <div className="font-bold">{t('CĐ 1: NGƯỜI LẬP PHIẾU', 'S1: PREPARED BY')}</div>
+                    <div className="text-gray-500 mb-14">{t('(Ký, ghi rõ họ tên)', '(Signature)')}</div>
+                    <div className="font-semibold">{doc.data.created_by || 'Trần Anh Tuyến'}</div>
+                  </div>
+                  <div>
+                    <div className="font-bold">{t('CĐ 2: KIỂM ĐẾM THỰC TẾ', 'S2: COUNTED BY')}</div>
+                    <div className="text-gray-500 mb-14">{doc.data.counted_at || t('(Ký, ghi rõ họ tên)', '(Signature)')}</div>
+                    <div className="font-semibold">{doc.data.counted_by || '___________________'}</div>
+                  </div>
+                  <div>
+                    <div className="font-bold">{t('CĐ 3: XÁC NHẬN CUỐI', 'S3: APPROVED BY')}</div>
+                    <div className="text-gray-500 mb-14">{doc.data.approved_at || t('(Người có quyết định)', '(Decision-Maker)')}</div>
+                    <div className="font-semibold">{doc.data.approved_by || '___________________'}</div>
+                  </div>
+                  <div>
+                    <div className="font-bold">
+                      {doc.data.warehouse_code === '3001'
+                        ? t('CỬA HÀNG 3001 / NCC GIAO HÀNG', 'STORE 3001 / SUPPLIER')
+                        : doc.data.warehouse_code === '1001'
+                          ? t('CỬA HÀNG 1001 (AEON BÌNH TÂN)', 'STORE 1001 (AEON BINH TAN)')
+                          : t('THỦ KHO TOÀN NHẤT (BD02)', 'TOÀN NHẤT WH (BD02)')}
+                    </div>
+                    <div className="text-gray-500 mb-14">{t('(Ký, đóng dấu)', '(Signature & Stamp)')}</div>
+                    <div>___________________</div>
+                  </div>
+                </div>
+              )}
             </div>
-          )}
+            );
+          })()}
 
           {/* WARRANTY (BM-02) */}
           {doc.type === 'WARRANTY' && (
