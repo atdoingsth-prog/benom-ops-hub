@@ -885,7 +885,7 @@ export default function AllTransactionsOrdersPanel({ user, onToast, onNavigate }
 
                 <div className="text-[10.5px] text-[#563C28]">
                   {custDraft.is_excluded
-                    ? t('Đang chọn Internal: lưu vào nhóm Internal (không tích điểm, không cấp voucher) và đồng bộ sang Membership & Shipments.', 'Internal selected: saves to Internal group (no points/vouchers) and syncs to Membership & Shipments.')
+                    ? t('Đang chọn Internal: vẫn tích điểm, phân hạng & thống kê doanh thu như Customer, nhưng không tự sinh E-Voucher.', 'Internal selected: earns points, tiering & revenue tracking like Customer, but no auto E-Vouchers.')
                     : t('Kênh bán hàng phía trên tự động lưu vào hồ sơ khách. Bấm Lưu để đồng bộ ngay sang Membership (Customer Directory) và Operations (Shipments).', 'Sales channel above is saved automatically. Click Save to sync immediately to Membership (Customer Directory) and Operations (Shipments).')}
                 </div>
               </div>

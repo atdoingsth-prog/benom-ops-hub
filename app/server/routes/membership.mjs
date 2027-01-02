@@ -349,21 +349,19 @@ const DIAMOND_150K_VOUCHER = {
   description: 'Voucher tri ân 13 khách hạng Diamond: trị giá 150.000đ/khách. Áp dụng cho đơn nguyên giá hoặc có sản phẩm giảm giá mà giá của sản phẩm đó từ 1.500.000đ. Hạn sử dụng đến 31/03/2027.',
 };
 
-function classifyTier(points12m, isExcluded, policy = DEFAULT_MEMBERSHIP_POLICY) {
-  if (isExcluded) {
-    return {
-      tier: 'Internal',
-      order_discount_pct: 0,
-      birthday_discount_pct: 0,
-      birthday_max_vnd: 0,
-      home_care_quota: 0,
-      next_tier: null,
-      points_to_next: 0,
-      spend_to_next: 0,
-      progress_pct: 0,
-      near_upgrade: false,
-    };
-  }
+function hasValidBirthday(birthday) {
+  const s = String(birthday || '').trim();
+  if (!s) return false;
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$|^(\d{2})\/(\d{2})(?:\/\d{4})?$/);
+  if (!m) return false;
+  const month = m[2] ? Number(m[2]) : Number(m[5]);
+  const day = m[3] ? Number(m[3]) : Number(m[4]);
+  return month >= 1 && month <= 12 && day >= 1 && day <= 31;
+}
+
+function classifyTier(points12m, _isInternal, policy = DEFAULT_MEMBERSHIP_POLICY) {
+  // Both Customer and Internal accumulate points and classify into Bronze/Silver/Gold/Diamond.
+  // Internal members are blocked ONLY from auto-issuing E-Vouchers (handled in syncMemberTierAndVouchers).
   const vndPerPt = Math.max(1000, Number(policy?.vnd_per_point) || 10000);
   const tiersDesc = [...(policy?.tiers || DEFAULT_MEMBERSHIP_POLICY.tiers)]
     .sort((a, b) => (Number(b.min_points) || 0) - (Number(a.min_points) || 0));
@@ -558,6 +556,54 @@ async function ensureMembershipSeeded() {
       }
     }
     await dbRun(`INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?, ?)`, [migKey, getVnIsoDate()]);
+  }
+
+  // One-time idempotent audit cleanup migration (2027-01-02):
+  // 1) Expire any non-Diamond-150k Available vouchers for pre-2027 members with no 2027 revenue.
+  // 2) Delete accidental AUTO birthday vouchers for members without a valid birthday (e.g. BM-0272).
+  // 3) Delete accidental AUTO vouchers for Internal members & unmask tx_assign slips so Internal earns points/tier.
+  const auditFixKey = 'membership_v2027_audit_fix_v2';
+  const auditFixDone = await dbGet(`SELECT value FROM schema_meta WHERE key = ?`, [auditFixKey]);
+  if (!auditFixDone) {
+    await dbRun(`UPDATE member_slips SET is_excluded = 0 WHERE source = 'tx_assign'`);
+    const [availMvs, allSlips27, posReceipts27] = await Promise.all([
+      dbAll(`
+        SELECT mv.id, mv.member_id, mv.voucher_code, mv.issued_by, m.registered_date, m.created_at, m.birthday, m.is_excluded
+        FROM member_vouchers mv
+        JOIN members m ON m.id = mv.member_id
+        WHERE mv.status = 'Available' AND mv.voucher_code != ?
+      `, [DIAMOND_150K_CODE]),
+      dbAll(`SELECT member_id, slip_no, sales_date, amount_incl_fallback, is_excluded FROM member_slips`),
+      loadPosReceiptsLean(),
+    ]);
+    const rcpt27Map = new Map(posReceipts27.filter(r => r.div_type === 'Sales' || r.div_type === 'Return').map(r => [String(r.slip_no).trim(), r]));
+    const membersWith2027Rev = new Set();
+    for (const ms of allSlips27) {
+      if (ms.is_excluded) continue;
+      const rcpt = rcpt27Map.get(String(ms.slip_no).trim());
+      const sd = rcpt?.sales_date || ms.sales_date || '';
+      const amt = rcpt ? num(rcpt.net_sales_incl) : num(ms.amount_incl_fallback);
+      if (sd >= RESET_DATE_2027 && amt > 0) membersWith2027Rev.add(ms.member_id);
+    }
+    for (const mv of availMvs) {
+      const isAuto = String(mv.issued_by || '').startsWith('AUTO_');
+      const isInternal = Boolean(mv.is_excluded);
+      const isBday = String(mv.voucher_code || '').startsWith('BN-BDAY-');
+      const regFrom2027 = String(mv.registered_date || '').slice(0, 10) >= RESET_DATE_2027
+        || String(mv.created_at || '').slice(0, 10) >= RESET_DATE_2027;
+      const hasRev2027 = membersWith2027Rev.has(mv.member_id);
+      if (isInternal && isAuto) {
+        await dbRun(`DELETE FROM member_vouchers WHERE id = ?`, [mv.id]);
+      } else if (isBday && !hasValidBirthday(mv.birthday)) {
+        await dbRun(`DELETE FROM member_vouchers WHERE id = ?`, [mv.id]);
+      } else if (!regFrom2027 && !hasRev2027) {
+        await dbRun(
+          `UPDATE member_vouchers SET status = 'Expired', notes = ? WHERE id = ?`,
+          ['Hết hạn theo mốc Reset 01/01/2027 (chưa phát sinh mới từ 01/01/2027)', mv.id]
+        );
+      }
+    }
+    await dbRun(`INSERT OR REPLACE INTO schema_meta (key, value) VALUES (?, ?)`, [auditFixKey, getVnIsoDate()]);
   }
 
   _seededChecked = true;
@@ -845,8 +891,10 @@ membershipRouter.get('/api/membership/dashboard', requirePerm('membership.dashbo
   const hasCustomRange = Boolean(rawFrom && rawTo && rawFrom <= rawTo);
 
   const ds = await computeMembershipDataset();
-  const activeMembers = ds.profiles.filter(p => !p.is_excluded);
-  const excludedCount = ds.profiles.length - activeMembers.length;
+  // Both Customer and Internal count toward tier distribution & revenue tracking per Sales feedback (2027-01-02).
+  // excluded_members tracks how many of them are tagged Internal (no auto E-Voucher).
+  const activeMembers = ds.profiles;
+  const excludedCount = ds.profiles.filter(p => Boolean(p.is_excluded)).length;
 
   // Group member slips by period
   const periodMap = new Map();
@@ -1105,8 +1153,11 @@ membershipRouter.get('/api/membership/customers', requirePerm('membership.custom
   let rows = ds.profiles;
 
   if (tier && tier !== 'ALL') {
-    const normTier = tier === 'Excluded' ? 'Internal' : tier;
-    rows = rows.filter(m => m.tier === normTier);
+    if (tier === 'Internal' || tier === 'Excluded') {
+      rows = rows.filter(m => Boolean(m.is_excluded));
+    } else {
+      rows = rows.filter(m => m.tier === tier);
+    }
   }
   if (channel && channel !== 'ALL') rows = rows.filter(m => (m.source_channel || 'Store') === channel);
   if (nearOnly) rows = rows.filter(m => m.near_upgrade);
@@ -1200,6 +1251,7 @@ export async function syncMemberTierAndVouchers(memberId, reasonNote = '') {
   const psBySlip = new Map(posSlipsRows.map(r => [r.slip_no, r]));
 
   let points12m = 0;
+  let has2027Revenue = false;
   for (const ms of memberSlips) {
     const rcpt = rcptBySlip.get(ms.slip_no);
     const dt = dtBySlip.get(ms.slip_no);
@@ -1212,23 +1264,30 @@ export async function syncMemberTierAndVouchers(memberId, reasonNote = '') {
     const svcFee = num(dt?.delivery_cust_pay ?? ps?.delivery_cust_pay) + num(dt?.install_cust_pay ?? ps?.install_cust_pay);
     if (grossIncl > 0) {
       points12m += Math.floor(Math.max(0, grossIncl - svcFee) / vndPerPt);
+      if (salesDate >= RESET_DATE_2027) has2027Revenue = true;
     } else if (grossIncl < 0) {
       points12m -= Math.floor(Math.max(0, Math.abs(grossIncl) - svcFee) / vndPerPt);
     }
   }
   points12m = Math.max(0, points12m);
 
-  const tierInfo = classifyTier(points12m, Boolean(member.is_excluded), policy);
+  const isInternal = Boolean(member.is_excluded);
+  const tierInfo = classifyTier(points12m, isInternal, policy);
   const newTier = tierInfo.tier;
   const newRank = TIER_RANK[newTier] ?? 0;
   const vByCode = new Map(voucherDefs.map(v => [v.code, v]));
   const vById = new Map(voucherDefs.map(v => [v.id, v]));
   const existingSerials = new Set(existingMvs.map(mv => mv.serial_code));
+  const birthdayOk = hasValidBirthday(member.birthday);
+  const isRegisteredFrom2027 =
+    String(member.registered_date || '').slice(0, 10) >= RESET_DATE_2027 ||
+    String(member.created_at || '').slice(0, 10) >= RESET_DATE_2027;
+  const eligibleFor2027Voucher = today >= RESET_DATE_2027 && !isInternal && (isRegisteredFrom2027 || has2027Revenue);
 
   let issued = 0;
   let revoked = 0;
 
-  // 1) Auto-revoke unused higher-tier vouchers when downgraded (e.g. Return) or Excluded
+  // 1) Auto-revoke unused AUTO vouchers when downgraded (e.g. Return), marked Internal, or missing birthday
   for (const mv of existingMvs) {
     if (mv.status !== 'Available') continue;
     if (!String(mv.issued_by || '').startsWith('AUTO_')) continue;
@@ -1236,17 +1295,27 @@ export async function syncMemberTierAndVouchers(memberId, reasonNote = '') {
     const vTier = def?.target_tier || '';
     const vRank = TIER_RANK[vTier];
     if (vRank === undefined) continue;
-    const shouldRevoke = newTier === 'Internal' || vRank > newRank || (def?.voucher_type === 'BIRTHDAY' && vTier !== newTier);
+    const shouldRevoke =
+      isInternal ||
+      vRank > newRank ||
+      (def?.voucher_type === 'BIRTHDAY' && (vTier !== newTier || !birthdayOk));
     if (shouldRevoke) {
-      const note = reasonNote || `Thu hồi tự động do điều chỉnh hạng (${vTier} → ${newTier})`;
+      const note = reasonNote || (isInternal
+        ? 'Thu hồi tự động do chuyển sang nhóm Internal (không áp dụng E-Voucher)'
+        : !birthdayOk && def?.voucher_type === 'BIRTHDAY'
+          ? 'Thu hồi do hồ sơ chưa có ngày sinh nhật'
+          : `Thu hồi tự động do điều chỉnh hạng (${vTier} → ${newTier})`);
       await dbRun(`UPDATE member_vouchers SET status = 'Revoked', notes = ? WHERE id = ?`, [note, mv.id]);
       revoked += 1;
     }
   }
 
-  // 2) Auto-issue eligible Tier Welcome/Upgrade E-Voucher + Birthday E-Voucher ONLY from 2027-01-01 onward
-  // (Before 2027-01-01, only the 13 Diamond 150k appreciation vouchers are active; all old tier vouchers are cancelled.)
-  if (newTier !== 'Internal' && today >= RESET_DATE_2027) {
+  // 2) Auto-issue eligible Tier Welcome/Upgrade E-Voucher + Birthday E-Voucher ONLY when:
+  //    - Date >= 2027-01-01
+  //    - Member is Customer (NOT Internal)
+  //    - Member was registered from 2027-01-01 OR has actual 2027 revenue
+  //    - Birthday voucher requires a valid birthday on file!
+  if (eligibleFor2027Voucher) {
     const tierCfg = TIER_WELCOME_MAP[newTier];
     if (tierCfg) {
       const def = vByCode.get(tierCfg.code);
@@ -1267,15 +1336,13 @@ export async function syncMemberTierAndVouchers(memberId, reasonNote = '') {
     }
 
     const bdayCode = TIER_BDAY_MAP[newTier];
-    if (bdayCode) {
+    if (bdayCode && birthdayOk) {
       const bDef = vByCode.get(bdayCode);
       if (bDef && bDef.active !== 0) {
         const bSerial = `AUTO-${bDef.code}-${member.member_code}-${currentYear}`;
         if (!existingSerials.has(bSerial)) {
           const bExp = computeBirthdayExpiry(member.birthday, currentYear);
-          const bNote = member.birthday
-            ? `Ưu đãi tháng sinh nhật (${member.birthday}) — hạng ${newTier}`
-            : `Ưu đãi tháng sinh nhật — hạng ${newTier} (cập nhật ngày sinh để chốt hạn tháng)`;
+          const bNote = `Ưu đãi tháng sinh nhật (${member.birthday}) — hạng ${newTier}`;
           await dbRun(
             `INSERT OR IGNORE INTO member_vouchers (member_id, voucher_id, voucher_code, serial_code, status, issued_at, expires_at, issued_by, notes)
              VALUES (?, ?, ?, ?, 'Available', ?, ?, 'AUTO_BDAY_2027', ?)`,
@@ -1298,9 +1365,20 @@ membershipRouter.get('/api/membership/customers/:id', requirePerm('membership.cu
   let profile = ds.profiles.find(p => p.id === id);
   if (!profile) return res.status(404).json({ error: 'Không tìm thấy khách hàng.' });
 
-  // Lazy auto-sync entitled E-Vouchers (Tier + Birthday) only from 2027-01-01 onward
+  // Lazy auto-sync entitled E-Vouchers ONLY for Customer (not Internal) registered >= 2027-01-01 OR with 2027 revenue
   const curVouchers = ds.vouchersByMember.get(id) || [];
-  if (ds.today >= RESET_DATE_2027 && !profile.is_excluded && !curVouchers.some(v => String(v.issued_by || '').startsWith('AUTO_'))) {
+  const regFrom2027 =
+    String(profile.registered_date || '').slice(0, 10) >= RESET_DATE_2027 ||
+    String(profile.created_at || '').slice(0, 10) >= RESET_DATE_2027;
+  const has2027Rev = (ds.slipsByMember.get(id) || []).some(
+    s => !s.is_excluded && s.sales_date >= RESET_DATE_2027 && s.net_sales_incl > 0
+  );
+  if (
+    ds.today >= RESET_DATE_2027 &&
+    !profile.is_excluded &&
+    (regFrom2027 || has2027Rev) &&
+    !curVouchers.some(v => String(v.issued_by || '').startsWith('AUTO_'))
+  ) {
     const syncRes = await syncMemberTierAndVouchers(id);
     if (syncRes.issued > 0 || syncRes.revoked > 0) {
       clearServerCache({ keepRawAnalytics: true });
@@ -1652,10 +1730,11 @@ membershipRouter.post('/api/membership/assign-slip-customer', wrap(async (req, r
 
   // Check if slip was previously linked to another member so we can re-sync the previous member too
   const prevLink = await dbGet('SELECT member_id FROM member_slips WHERE slip_no = ?', [slipNo]);
+  // Internal members still earn points & tiering for revenue tracking; only E-Voucher auto-issuance is blocked.
   await dbRun(
     `INSERT OR REPLACE INTO member_slips (member_id, slip_no, sales_date, channel, amount_incl_fallback, is_excluded, source, notes)
-     VALUES (?, ?, ?, ?, ?, ?, 'tx_assign', '')`,
-    [member.id, slipNo, salesDate, channel, fallbackAmt, member.is_excluded ? 1 : 0]
+     VALUES (?, ?, ?, ?, ?, 0, 'tx_assign', '')`,
+    [member.id, slipNo, salesDate, channel, fallbackAmt]
   );
 
   // Also sync customer info to Operations order (update if exists; auto-create if Delivery Order!)

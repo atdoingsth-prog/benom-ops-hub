@@ -193,7 +193,11 @@ export default function MembershipView({ user, onToast, onNavigate, navIntent, o
   const filteredCustomers = useMemo(() => {
     const q = searchQ.trim().toLowerCase();
     let arr = custData.customers.filter(m => {
-      if (tierFilter !== 'ALL' && m.tier !== tierFilter) return false;
+      if (tierFilter === 'Internal') {
+        if (!m.is_excluded) return false;
+      } else if (tierFilter !== 'ALL' && m.tier !== tierFilter) {
+        return false;
+      }
       if (channelFilter !== 'ALL' && (m.source_channel || 'Store') !== channelFilter) return false;
       if (nearOnly && !m.near_upgrade) return false;
       if (jcchOnly && !m.is_jcch) return false;
@@ -882,9 +886,19 @@ export default function MembershipView({ user, onToast, onNavigate, navIntent, o
                       </div>
                     </td>
                     <td className="px-3 py-2.5 whitespace-nowrap">
-                      <span className={`text-[10.5px] font-bold px-2 py-0.5 rounded-full ${TIER_STYLES[m.tier]?.badge || TIER_STYLES.Bronze.badge}`}>
-                        {m.tier} {m.order_discount_pct > 0 ? `-${m.order_discount_pct}%` : ''}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className={`text-[10.5px] font-bold px-2 py-0.5 rounded-full ${TIER_STYLES[m.tier]?.badge || TIER_STYLES.Bronze.badge}`}>
+                          {m.tier} {m.order_discount_pct > 0 ? `-${m.order_discount_pct}%` : ''}
+                        </span>
+                        {Boolean(m.is_excluded) && (
+                          <span
+                            className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-stone-200 text-stone-700 border border-stone-300"
+                            title={t('Nhóm Internal: vẫn tích điểm & phân hạng, không tự cấp E-Voucher', 'Internal: earns points & tiering, no auto E-Vouchers')}
+                          >
+                            Internal
+                          </span>
+                        )}
+                      </div>
                       {m.near_upgrade && m.next_tier && (
                         <div className="text-[10px] text-[#B57335] font-semibold mt-0.5">
                           → {m.next_tier} ({m.progress_pct}%)

@@ -281,6 +281,14 @@ export default function MembershipCustomerModal({
                 <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${TIER_BADGE[c.tier] || TIER_BADGE.Bronze}`}>
                   {c.tier} {c.order_discount_pct > 0 ? `• -${c.order_discount_pct}%` : ''}
                 </span>
+                {Boolean(c.is_excluded) && (
+                  <span
+                    className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-stone-200 text-stone-800"
+                    title={t('Nhóm Internal: vẫn tích điểm & phân hạng, không tự cấp E-Voucher', 'Internal group: earns points & tiering, no auto E-Vouchers')}
+                  >
+                    Internal • {t('Không cấp E-Voucher', 'No E-Voucher')}
+                  </span>
+                )}
                 {Boolean(c.is_jcch) && (
                   <span
                     className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-rose-600 text-white"
@@ -350,7 +358,7 @@ export default function MembershipCustomerModal({
                 </div>
               </div>
 
-              {c.next_tier && !c.is_excluded && (
+              {c.next_tier && (
                 <div className="flex flex-wrap items-center gap-3 text-xs">
                   <span className="font-semibold text-[#563C28] inline-flex items-center gap-1">
                     <Sparkles className="w-3.5 h-3.5 text-[#B57335]" />
@@ -1100,7 +1108,7 @@ export default function MembershipCustomerModal({
                     </label>
                     <label className="inline-flex items-center gap-1.5 cursor-pointer text-rose-700">
                       <input type="checkbox" checked={form.is_excluded} onChange={e => setForm({ ...form, is_excluded: e.target.checked })} />
-                      <span>{t('Nhóm Internal (Nội bộ / B2B / Sỉ — không tích điểm)', 'Internal Group (Staff / B2B / Wholesale — no points)')}</span>
+                      <span>{t('Nhóm Internal (Vẫn tích điểm & phân hạng, không tự cấp E-Voucher)', 'Internal Group (Earns points & tiering, no auto E-Vouchers)')}</span>
                     </label>
                   </div>
                   <div className="flex items-center justify-between pt-2 border-t border-[#EFE6DA]">
