@@ -532,6 +532,9 @@ export default function MerchandiseView({
               setMode('po');
               setPoTab('list');
             }}
+            onCreatePrFromNpd={prefill => {
+              if (onNavigate) onNavigate('opex', { prefillPr: prefill } as any);
+            }}
           />
         </Suspense>
       )}

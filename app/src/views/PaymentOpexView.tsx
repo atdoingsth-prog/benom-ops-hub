@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle, CheckCircle2, Clock, Download, ExternalLink, FileSpreadsheet,
   Plus, Printer, Receipt, RefreshCw, Send, ShieldCheck, SlidersHorizontal,
   Sparkles, Trash2, Wallet, X, XCircle,
 } from 'lucide-react';
-import { apiDownload, apiGet, apiSend, AuthUser, canDo, fmtMonth, fmtVnd } from '../api';
+import { apiDownload, apiGet, apiSend, AuthUser, canDo, fmtMonth, fmtVnd, NavIntent } from '../api';
 import NumberInput from '../components/NumberInput';
 import { useI18n } from '../i18n';
 import { readSavedTab, writeSavedTab } from '../utils/tabPersistence';
@@ -13,7 +13,19 @@ import { buildPaymentRequestPrintHtml } from '../lib/opexPrint';
 interface Props {
   user: AuthUser;
   onToast: (msg: string, tone?: 'ok' | 'err') => void;
+  navIntent?: NavIntent | null;
+  onConsumeIntent?: () => void;
 }
+
+const DEPT_QUICK_PRESETS = [
+  { dept: 'PRODUCT', category: 'Chi phí Làm mẫu NPD & Thiết kế', labelVi: 'Product · Mẫu NPD / PO', labelEn: 'Product · NPD / PO', titleVi: 'Thanh toán chi phí làm mẫu NPD / Đặt cọc PO ' },
+  { dept: 'OPS', category: 'Vận chuyển 3PL & Lưu kho 9005', labelVi: 'Ops · Cước 3PL / Kho', labelEn: 'Ops · 3PL / WH', titleVi: 'Thanh toán cước vận chuyển 3PL / Chi phí Kho 9005 ' },
+  { dept: 'SALES', category: 'Phụ cấp & Thưởng Nhân viên', labelVi: 'Sales · Store / Thưởng', labelEn: 'Sales · Store / Bonus', titleVi: 'Đề nghị thanh toán chi phí Store 3001 / Thưởng NV ' },
+  { dept: 'MARKETING', category: 'Ngân sách Marketing & Ads', labelVi: 'MKT · Ads / POSM', labelEn: 'MKT · Ads / POSM', titleVi: 'Thanh toán ngân sách chiến dịch Marketing / POSM ' },
+  { dept: 'MEMBERSHIP', category: 'Voucher & Quà tặng Membership', labelVi: 'Membership · Quà / Voucher', labelEn: 'Membership · Gifts', titleVi: 'Chi phí quà tặng / chăm sóc khách hàng Thành viên ' },
+  { dept: 'QC_CS', category: 'Bảo trì, Bảo hành & Hậu mãi', labelVi: 'QC · Bảo hành / Linh kiện', labelEn: 'QC · Warranty Parts', titleVi: 'Chi phí linh kiện bảo hành / xử lý sự cố BM-02/04 ' },
+  { dept: 'BRAND_ADMIN', category: 'Mặt bằng & Tòa nhà', labelVi: 'Admin · Mặt bằng / VPP', labelEn: 'Admin · Facility / Office', titleVi: 'Thanh toán chi phí vận hành hành chính / Mặt bằng ' },
+];
 
 const STATUS_META: Record<string, { vi: string; en: string; cls: string; step: number }> = {
   Draft: { vi: 'Nháp (R)', en: 'Draft (R)', cls: 'bg-gray-100 text-gray-700 border-gray-200', step: 0 },
@@ -44,7 +56,7 @@ const EMPTY_FORM = (month: string) => ({
   submit_now: false,
 });
 
-export default function PaymentOpexView({ user, onToast }: Props) {
+export default function PaymentOpexView({ user, onToast, navIntent, onConsumeIntent }: Props) {
   const { lang, t } = useI18n();
   const canCreate = canDo(user, 'opex', 'create');
   const canUpdate = canDo(user, 'opex', 'update');
@@ -62,6 +74,7 @@ export default function PaymentOpexView({ user, onToast }: Props) {
   const [month, setMonth] = useState('');
   const [deptFilter, setDeptFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [scopeFilter, setScopeFilter] = useState<'all' | 'mine' | 'pending'>('all');
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
@@ -109,7 +122,29 @@ export default function PaymentOpexView({ user, onToast }: Props) {
   const summary = data?.summary || {};
   const depts: any[] = data?.depts || [];
   const categories: string[] = data?.categories || [];
-  const requests: any[] = data?.requests || [];
+  const rawRequests: any[] = data?.requests || [];
+  const requests = useMemo(() => {
+    if (scopeFilter === 'mine') {
+      const meName = String(user.full_name || '').trim().toLowerCase();
+      const meEmail = String(user.email || '').trim().toLowerCase();
+      return rawRequests.filter(r => {
+        const cb = String(r.created_by || '').trim().toLowerCase();
+        return cb && (cb === meName || cb === meEmail);
+      });
+    }
+    if (scopeFilter === 'pending') {
+      return rawRequests.filter(r => ['Submitted', 'BM_Approved', 'BOD_Approved'].includes(r.status));
+    }
+    return rawRequests;
+  }, [rawRequests, scopeFilter, user.full_name, user.email]);
+
+  useEffect(() => {
+    if (!navIntent?.nonce) return;
+    if ((navIntent as any).prefillPr) {
+      openNewForm((navIntent as any).prefillPr);
+      onConsumeIntent?.();
+    }
+  }, [navIntent?.nonce]);
 
   const openNewForm = (prefill?: Partial<ReturnType<typeof EMPTY_FORM>>) => {
     setForm({ ...EMPTY_FORM(activeMonth), ...prefill });
@@ -355,25 +390,66 @@ export default function PaymentOpexView({ user, onToast }: Props) {
             <div className="text-[10px] text-[#6e5543]">{t('Thiếu HĐ VAT:', 'No VAT inv:')} <strong>{summary.missing_vat_count || 0}</strong></div>
           </div>
         </div>
+        {/* Quick 1-Click Department PR Presets (All 7 Departments) */}
+        {canCreate && (
+          <div className="pt-2 border-t border-[#EFE6D8] flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-bold text-[#7A6656] mr-1">
+              {t('Lập nhanh PR theo bộ phận:', 'Quick PR by Dept:')}
+            </span>
+            {DEPT_QUICK_PRESETS.map(p => (
+              <button
+                key={p.dept}
+                type="button"
+                onClick={() => openNewForm({ dept: p.dept, category: p.category, title: p.titleVi })}
+                className="px-2.5 py-1 rounded-xl bg-[#F8F4EC] hover:bg-[#3B281A] text-[#3B281A] hover:text-[#FFFDF9] border border-[#E6DDD1] text-[11px] font-semibold transition-colors cursor-pointer"
+              >
+                + {lang === 'en' ? p.labelEn : p.labelVi}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Sub-tab & Filter Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex rounded-lg border border-[#D6BCA5] bg-white p-1 text-xs gap-1">
-          <button
-            type="button"
-            onClick={() => setTab('requests')}
-            className={`px-3 py-1.5 rounded-md font-bold cursor-pointer inline-flex items-center gap-1.5 ${tab === 'requests' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
-          >
-            <Receipt className="w-3.5 h-3.5" /> {t('Cổng Đề nghị Thanh toán', 'Payment Requests')} ({requests.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('budgets')}
-            className={`px-3 py-1.5 rounded-md font-bold cursor-pointer inline-flex items-center gap-1.5 ${tab === 'budgets' ? 'bg-[#224B85] text-white' : 'text-[#3B281A]'}`}
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" /> {t('OPEX Thực chi vs Dự chi', 'OPEX Budget vs Actual')}
-          </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-xl border border-[#E6DDD1] bg-[#FFFDF9] p-1 text-xs gap-1">
+            <button
+              type="button"
+              onClick={() => setTab('requests')}
+              className={`px-3 py-1.5 rounded-lg font-bold cursor-pointer inline-flex items-center gap-1.5 ${tab === 'requests' ? 'bg-[#3B281A] text-white' : 'text-[#3B281A]'}`}
+            >
+              <Receipt className="w-3.5 h-3.5" /> {t('Cổng Đề nghị Thanh toán', 'Payment Requests')} ({requests.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('budgets')}
+              className={`px-3 py-1.5 rounded-lg font-bold cursor-pointer inline-flex items-center gap-1.5 ${tab === 'budgets' ? 'bg-[#224B85] text-white' : 'text-[#3B281A]'}`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" /> {t('OPEX Thực chi vs Dự chi', 'OPEX Budget vs Actual')}
+            </button>
+          </div>
+
+          {tab === 'requests' && (
+            <div className="inline-flex rounded-xl border border-[#E6DDD1] bg-[#FFFDF9] p-1 text-[11px] gap-1">
+              {([
+                ['all', t('Tất cả', 'All')],
+                ['mine', t('Phiếu của tôi', 'My PRs')],
+                ['pending', t('Chờ duyệt', 'Pending Approval')],
+              ] as const).map(([k, lbl]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setScopeFilter(k)}
+                  className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer transition-colors ${
+                    scopeFilter === k ? 'bg-[#F3ECE1] text-[#3B281A]' : 'text-[#7A6656] hover:text-[#3B281A]'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {tab === 'requests' && (

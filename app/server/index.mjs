@@ -221,13 +221,21 @@ initDb().then(() => {
     console.log(`\n  benom Operations Hub (${isCloudDb() ? 'Turso Cloud' : 'Local SQLite'}) running at http://localhost:${PORT}\n`);
   });
 
-  // Graceful shutdown on Render deploy / container restart (drain in-flight requests cleanly)
+  // TCP / HTTP Keep-Alive & Timeout tuning for Render / Cloudflare Reverse Proxy (prevents 502 race & Slowloris)
+  server.keepAliveTimeout = 65000; // > 60s reverse-proxy idle timeout
+  server.headersTimeout = 66000;   // must exceed keepAliveTimeout
+  server.requestTimeout = 45000;   // allows large CSV/Backup while capping stuck connections
+
+  // Graceful shutdown on Render deploy / container restart (close idle keep-alives immediately, drain active writes)
   const shutdown = (sig) => {
     console.log(`[Process] Received ${sig}, draining active connections...`);
     server.close(() => {
       console.log('[Process] HTTP server closed cleanly.');
       process.exit(0);
     });
+    if (typeof server.closeIdleConnections === 'function') {
+      server.closeIdleConnections();
+    }
     setTimeout(() => {
       console.warn('[Process] Forced exit after 8s drain timeout.');
       process.exit(1);

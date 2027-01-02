@@ -3,11 +3,11 @@ import { Router } from 'express';
 import { dbAll, dbGet, dbRun, isCloudDb } from '../db.mjs';
 import {
   buildAuthUserPayload,
-  hashPassword,
+  hashPasswordAsync,
   invalidateAuthCache,
   requirePerm,
   signToken,
-  verifyPassword,
+  verifyPasswordAsync,
 } from '../auth.mjs';
 import { isMailerConfigured, sendInviteEmail } from '../mailer.mjs';
 import { getVnDateTime, logAudit, wrap } from '../lib/helpers.mjs';
@@ -138,7 +138,7 @@ publicAuthRouter.post('/api/auth/login', wrap(async (req, res) => {
   }
 
   const user = await dbGet('SELECT * FROM users WHERE LOWER(email) = ?', [email]);
-  if (!user || !user.active || !verifyPassword(password, user.password_hash)) {
+  if (!user || !user.active || !(await verifyPasswordAsync(password, user.password_hash))) {
     recordLoginFailure(pairKey, now);
     recordLoginFailure(ipKey, now);
     return res.status(401).json({ error: 'Email hoặc mật khẩu không đúng (hoặc tài khoản đã bị khóa).' });
@@ -164,10 +164,10 @@ usersRouter.post('/api/auth/change-password', wrap(async (req, res) => {
     return res.status(400).json({ error: 'Vui lòng nhập mật khẩu hiện tại và mật khẩu mới tối thiểu 6 ký tự.' });
   }
   const user = await dbGet('SELECT * FROM users WHERE id = ?', [req.user.id]);
-  if (!user || !verifyPassword(currentPwd, user.password_hash)) {
+  if (!user || !(await verifyPasswordAsync(currentPwd, user.password_hash))) {
     return res.status(400).json({ error: 'Mật khẩu hiện tại không chính xác.' });
   }
-  const newHash = hashPassword(newPwd);
+  const newHash = await hashPasswordAsync(newPwd);
   await dbRun('UPDATE users SET password_hash = ? WHERE id = ?', [newHash, req.user.id]);
   invalidateAuthCache(req.user.id);
   const freshToken = signToken({ ...user, password_hash: newHash });
@@ -235,9 +235,10 @@ usersRouter.post('/api/users', requirePerm('system', 'update'), wrap(async (req,
   const dup = await dbGet('SELECT id FROM users WHERE LOWER(email) = ?', [email]);
   if (dup) return res.status(409).json({ error: `Email ${email} đã tồn tại trong hệ thống.` });
 
+  const pwdHash = await hashPasswordAsync(password);
   const r = await dbRun(
     `INSERT INTO users (email, full_name, password_hash, role, department, permissions_json, active) VALUES (?,?,?,?,?,?,1)`,
-    [email, fullName, hashPassword(password), role, department, permissionsJson]
+    [email, fullName, pwdHash, role, department, permissionsJson]
   );
   const ovStats = countPermissionOverrides(role, permissionsJson);
   const ovNote = ovStats.total > 0 ? ` [+${ovStats.added}/-${ovStats.removed} quyền tùy chỉnh]` : '';
@@ -283,9 +284,10 @@ usersRouter.put('/api/users/:id', requirePerm('system', 'update'), wrap(async (r
   let emailResult = null;
   if (b.new_password && String(b.new_password).trim().length >= 4) {
     const newPwd = String(b.new_password).trim();
+    const newPwdHash = await hashPasswordAsync(newPwd);
     await dbRun(
       `UPDATE users SET full_name=?, role=?, department=?, permissions_json=?, active=?, password_hash=? WHERE id=?`,
-      [nextFullName, role, nextDept, nextPermJson, nextActive, hashPassword(newPwd), id]
+      [nextFullName, role, nextDept, nextPermJson, nextActive, newPwdHash, id]
     );
     if (isMailerConfigured()) {
       const origin = process.env.APP_URL || `${req.headers['x-forwarded-proto'] || req.protocol}://${req.get('host')}`;

@@ -1190,6 +1190,8 @@ export default function App() {
                   <PaymentOpexView
                     user={user}
                     onToast={showToast}
+                    navIntent={tab === 'opex' ? navIntent : null}
+                    onConsumeIntent={() => setNavIntent(null)}
                   />
                 </div>
               )}

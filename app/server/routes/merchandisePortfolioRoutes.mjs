@@ -273,9 +273,80 @@ merchandisePortfolioRouter.post('/api/merchandise/npd', requirePerm('merchandise
     String(b.notes || '').trim(),
     req.user.full_name || req.user.email,
   ]);
-  clearServerCache();
+  clearServerCache({ keepRawAnalytics: true });
   await logAudit(req, 'CREATE_NPD', 'NPD', projectCode, `Khởi tạo dự án NPD ${projectCode}: ${productName} (${stage})`);
   res.json({ id: r.lastInsertRowid, project_code: projectCode, ok: true });
+}));
+
+merchandisePortfolioRouter.get('/api/merchandise/npd/export', requirePerm('merchandise.npd', 'view'), wrap(async (req, res) => {
+  const rows = await dbAll(`SELECT * FROM npd_projects ORDER BY id DESC`);
+  const detailRows = rows.map(r => {
+    const cbm = (Number(r.box_w_cm) > 0 && Number(r.box_d_cm) > 0 && Number(r.box_h_cm) > 0)
+      ? Number(((Number(r.box_w_cm) * Number(r.box_d_cm) * Number(r.box_h_cm)) / 1000000).toFixed(4))
+      : 0;
+    const stackH = Number(r.box_h_cm || 0) * Math.max(1, Number(r.max_stack || 1));
+    return {
+      'Mã NPD': r.project_code,
+      'Tên sản phẩm (VI)': r.product_name,
+      'Tên (EN)': r.product_name_en || '',
+      'Bộ sưu tập': r.collection_name || '',
+      'Ngành hàng': r.category || '',
+      'Loại SP': r.product_type || '',
+      'Xưởng / NCC': r.supplier_name || '',
+      'Cổng hiện tại': r.stage,
+      'Số vòng mẫu': Number(r.sample_rounds || 0),
+      'QC Mẫu': r.qc_sample_status || 'Pending',
+      'COGS mục tiêu (VND)': Number(r.target_cogs || 0),
+      'Giá bán VAT (VND)': Number(r.target_retail || 0),
+      'Margin ex-VAT (%)': Number(r.target_margin_pct || 0),
+      'Box W×D×H (cm)': r.box_w_cm ? `${r.box_w_cm}×${r.box_d_cm}×${r.box_h_cm}` : '',
+      'CBM (m³)': cbm,
+      'Nặng (g)': Number(r.net_weight_g || 0),
+      'Max Stack': Number(r.max_stack || 1),
+      'Chiều cao chồng (cm)': stackH,
+      'Lịch ra mắt': r.target_launch_date || '',
+      'PD AM': r.owner_pd || '',
+      'Packaging/QC': r.owner_packaging || '',
+      'Master SKU': r.converted_barcode || '',
+      'Link 2D/3D': r.drawing_url || '',
+      'Link Dieline': r.dieline_url || '',
+      'Ghi chú CMF': r.cmf_notes || '',
+    };
+  });
+  const stageRows = NPD_STAGES.map(st => ({
+    'Cổng (Stage)': st,
+    'Số dự án': rows.filter(r => r.stage === st).length,
+  }));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(detailRows.length ? detailRows : [{ 'Thông báo': 'Chưa có dự án NPD' }]), 'NPD_Pipeline');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(stageRows), 'Stage_Summary');
+  const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="Benom_NPD_Pipeline_${getVnIsoDate()}.xlsx"`);
+  res.send(buf);
+}));
+
+merchandisePortfolioRouter.post('/api/merchandise/npd/:id/advance', requirePerm('merchandise.npd', 'update'), wrap(async (req, res) => {
+  const ex = await dbGet(`SELECT * FROM npd_projects WHERE id = ?`, [req.params.id]);
+  if (!ex) return res.status(404).json({ error: 'Không tìm thấy dự án NPD' });
+  const b = req.body || {};
+  const gateOrder = ['CONCEPT', 'DESIGN_2D3D', 'SAMPLING', 'COGS_MARGIN', 'QC_SAMPLE', 'READY_PO', 'LAUNCHED'];
+  let nextStage = ex.stage;
+  let nextRounds = Number(ex.sample_rounds || 0);
+  if (b.increment_sample) {
+    nextRounds += 1;
+    if (ex.stage === 'CONCEPT' || ex.stage === 'DESIGN_2D3D') nextStage = 'SAMPLING';
+  } else {
+    const idx = gateOrder.indexOf(ex.stage);
+    if (idx >= 0 && idx < gateOrder.length - 1) nextStage = gateOrder[idx + 1];
+  }
+  await dbRun(
+    `UPDATE npd_projects SET stage = ?, sample_rounds = ?, updated_at = ? WHERE id = ?`,
+    [nextStage, nextRounds, getVnDateTime(), req.params.id]
+  );
+  clearServerCache({ keepRawAnalytics: true });
+  await logAudit(req, 'UPDATE_NPD', 'NPD', ex.project_code, b.increment_sample ? `Ghi nhận vòng mẫu #${nextRounds} cho ${ex.project_code}` : `Chuyển cổng NPD ${ex.project_code}: ${ex.stage} -> ${nextStage}`);
+  res.json({ ok: true, stage: nextStage, sample_rounds: nextRounds });
 }));
 
 merchandisePortfolioRouter.put('/api/merchandise/npd/:id', requirePerm('merchandise.npd', 'update'), wrap(async (req, res) => {
@@ -325,7 +396,7 @@ merchandisePortfolioRouter.put('/api/merchandise/npd/:id', requirePerm('merchand
     getVnDateTime(),
     req.params.id,
   ]);
-  clearServerCache();
+  clearServerCache({ keepRawAnalytics: true });
   await logAudit(req, 'UPDATE_NPD', 'NPD', ex.project_code, `Cập nhật NPD ${ex.project_code}: cổng ${stage}, vòng mẫu ${b.sample_rounds ?? ex.sample_rounds}`);
   res.json({ ok: true });
 }));
@@ -362,7 +433,7 @@ merchandisePortfolioRouter.delete('/api/merchandise/npd/:id', requirePerm('merch
   const ex = await dbGet(`SELECT * FROM npd_projects WHERE id = ?`, [req.params.id]);
   if (!ex) return res.status(404).json({ error: 'Không tìm thấy dự án NPD' });
   await dbRun(`DELETE FROM npd_projects WHERE id = ?`, [req.params.id]);
-  clearServerCache();
+  clearServerCache({ keepRawAnalytics: true });
   await logAudit(req, 'DELETE_NPD', 'NPD', ex.project_code, `Xóa dự án NPD ${ex.project_code}`);
   res.json({ ok: true });
 }));

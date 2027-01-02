@@ -2,7 +2,7 @@ import { Router } from 'express';
 import * as XLSX from 'xlsx';
 import { dbAll, dbGet, dbRun } from '../db.mjs';
 import { requirePerm } from '../auth.mjs';
-import { getServerCache, setServerCache } from '../lib/cache.mjs';
+import { getOrComputeCache } from '../lib/cache.mjs';
 import {
   clearServerCache,
   getVnDateTime,
@@ -19,7 +19,9 @@ export const OPEX_DEPTS = [
   { code: 'OPS', labelVi: 'Vận hành & Logistics (Ops)', labelEn: 'Operations & Logistics' },
   { code: 'PRODUCT', labelVi: 'Sản phẩm & Thu mua (Product)', labelEn: 'Product & Merchandise' },
   { code: 'SALES', labelVi: 'Cửa hàng & Sales (Store 3001/1001)', labelEn: 'Sales & Retail Stores' },
-  { code: 'MARKETING', labelVi: 'Marketing & Partnership', labelEn: 'Marketing & Partnership' },
+  { code: 'MARKETING', labelVi: 'Branding & Marketing', labelEn: 'Branding & Marketing' },
+  { code: 'MEMBERSHIP', labelVi: 'Membership & CSKH', labelEn: 'Membership & Loyalty' },
+  { code: 'QC_CS', labelVi: 'QC & Hậu mãi', labelEn: 'QC & After-Sales' },
   { code: 'BRAND_ADMIN', labelVi: 'Brand Admin & Mặt bằng', labelEn: 'Brand Admin & Facility' },
 ];
 
@@ -30,10 +32,13 @@ export const OPEX_CATEGORIES = [
   'Gửi xe & Di chuyển',
   'Vận chuyển 3PL & Lưu kho 9005',
   'Đặt cọc & Thanh toán NCC (PO)',
+  'Chi phí Làm mẫu NPD & Thiết kế',
   'Ngân sách Marketing & Ads',
+  'Voucher & Quà tặng Membership',
   'Thanh toán Ký gửi (Consignment)',
   'Phụ cấp & Thưởng Nhân viên',
   'Bảo trì, Bảo hành & Hậu mãi',
+  'Hạ tầng IT, Phần mềm & Tên miền',
   'Khác',
 ];
 
@@ -194,10 +199,7 @@ opexRouter.get('/api/opex/summary', requirePerm('opex', 'view'), wrap(async (req
   const dept = String(req.query.dept || 'ALL').trim().toUpperCase();
   const status = String(req.query.status || 'ALL').trim();
   const cacheKey = `opex:summary:${month || 'LATEST'}:${dept}:${status}`;
-  const cached = getServerCache(cacheKey);
-  if (cached) return res.json(cached);
-  const data = await computeOpexSummary(month, dept, status);
-  setServerCache(cacheKey, data, 60000);
+  const data = await getOrComputeCache(cacheKey, 60000, () => computeOpexSummary(month, dept, status));
   res.json(data);
 }));
 
@@ -311,7 +313,7 @@ opexRouter.post('/api/opex/requests', requirePerm('opex', 'create'), wrap(async 
     initialStatus, actor, String(b.notes || '').trim(),
   ]);
 
-  clearServerCache();
+  clearServerCache({ keepRawAnalytics: true });
   await logAudit(req, 'CREATE_PAYMENT_REQUEST', 'PAYMENT_REQUEST', prNo, `Lập đề nghị thanh toán ${prNo} (${dept}): ${title} — ${amount.toLocaleString('vi-VN')} đ`);
   res.json({ ok: true, id: Number(r.lastInsertRowid), pr_no: prNo, status: initialStatus });
 }));
@@ -343,7 +345,7 @@ opexRouter.put('/api/opex/requests/:id', requirePerm('opex', 'update'), wrap(asy
     b.invoice_no ?? existing.invoice_no, b.doc_url ?? existing.doc_url,
     b.due_date ?? existing.due_date, b.notes ?? existing.notes, existing.id,
   ]);
-  clearServerCache();
+  clearServerCache({ keepRawAnalytics: true });
   await logAudit(req, 'UPDATE_PAYMENT_REQUEST', 'PAYMENT_REQUEST', existing.pr_no, `Cập nhật phiếu ${existing.pr_no}: ${amount.toLocaleString('vi-VN')} đ`);
   res.json({ ok: true });
 }));
@@ -416,7 +418,7 @@ opexRouter.put('/api/opex/requests/:id/transition', requirePerm('opex', 'update'
   }
 
   await dbRun(`UPDATE payment_requests SET ${updates} WHERE id = ?`, [...args, existing.id]);
-  clearServerCache();
+  clearServerCache({ keepRawAnalytics: true });
   await logAudit(req, `OPEX_${action.toUpperCase()}`, 'PAYMENT_REQUEST', existing.pr_no, auditSummary, { status: existing.status }, { status: nextStatus });
   res.json({ ok: true, status: nextStatus });
 }));
@@ -428,7 +430,7 @@ opexRouter.delete('/api/opex/requests/:id', requirePerm('opex', 'delete'), wrap(
     return res.status(423).json({ error: `Chỉ có thể xóa phiếu ở trạng thái Nháp hoặc Bị từ chối (hiện tại: ${existing.status}).` });
   }
   await dbRun(`DELETE FROM payment_requests WHERE id = ?`, [existing.id]);
-  clearServerCache();
+  clearServerCache({ keepRawAnalytics: true });
   await logAudit(req, 'DELETE_PAYMENT_REQUEST', 'PAYMENT_REQUEST', existing.pr_no, `Xóa phiếu đề nghị thanh toán ${existing.pr_no}`);
   res.json({ ok: true });
 }));
@@ -453,7 +455,7 @@ opexRouter.put('/api/opex/budgets', requirePerm('opex', 'update'), wrap(async (r
       updated_at = excluded.updated_at
   `, [opexMonth, dept, category, budgetVnd, String(b.note || '').trim(), actor]);
 
-  clearServerCache();
+  clearServerCache({ keepRawAnalytics: true });
   await logAudit(req, 'UPDATE_OPEX_BUDGET', 'OPEX_BUDGET', `${opexMonth}:${dept}`, `Cập nhật dự chi OPEX ${dept} (${opexMonth}): ${budgetVnd.toLocaleString('vi-VN')} đ`);
   res.json({ ok: true, opex_month: opexMonth, dept, category, budget_vnd: budgetVnd });
 }));

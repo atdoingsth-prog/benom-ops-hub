@@ -1,10 +1,13 @@
 import crypto from 'node:crypto';
+import { promisify } from 'node:util';
 import {
   hasPermission,
   normalizeRole,
   parsePermissionsOverride,
   resolveUserPermissions,
 } from '../shared/permissions.mjs';
+
+const scryptAsync = promisify(crypto.scrypt);
 
 const AUTH_SECRET = process.env.AUTH_SECRET || 'benom-ops-hub-local-secret-2026-kohnan-vn';
 const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -40,10 +43,25 @@ export function hashPassword(password) {
   return `${salt}:${hash}`;
 }
 
+export async function hashPasswordAsync(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = await scryptAsync(String(password), salt, 64);
+  return `${salt}:${Buffer.from(derived).toString('hex')}`;
+}
+
 export function verifyPassword(password, stored) {
   if (!stored || !stored.includes(':')) return false;
   const [salt, keyHex] = stored.split(':');
   const derived = crypto.scryptSync(String(password), salt, 64);
+  const keyBuf = Buffer.from(keyHex, 'hex');
+  if (derived.length !== keyBuf.length) return false;
+  return crypto.timingSafeEqual(derived, keyBuf);
+}
+
+export async function verifyPasswordAsync(password, stored) {
+  if (!stored || !stored.includes(':')) return false;
+  const [salt, keyHex] = stored.split(':');
+  const derived = Buffer.from(await scryptAsync(String(password), salt, 64));
   const keyBuf = Buffer.from(keyHex, 'hex');
   if (derived.length !== keyBuf.length) return false;
   return crypto.timingSafeEqual(derived, keyBuf);
